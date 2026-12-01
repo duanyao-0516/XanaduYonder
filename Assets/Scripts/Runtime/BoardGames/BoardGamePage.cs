@@ -591,7 +591,7 @@ namespace XanaduYonder.Runtime.BoardGames
 
         private void ClosePanel()
         {
-            if (settingsBack != null) settingsBack();
+            if (dismissSheet != null) dismissSheet();
             else ClosePanelImmediately();
         }
 

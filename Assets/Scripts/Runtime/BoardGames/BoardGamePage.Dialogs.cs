@@ -9,7 +9,8 @@ namespace XanaduYonder.Runtime.BoardGames
 {
     internal sealed partial class BoardGamePage
     {
-        private Action settingsBack;
+        private Action dismissSheet;
+        private DialogSheetLayout activeSheet;
         private RectTransform settingsBody;
         private bool confirmSettingsUndo;
         private float settingsPosition = 1;
@@ -17,15 +18,22 @@ namespace XanaduYonder.Runtime.BoardGames
         private void DrawPanel()
         {
             var block = DialogUi.ModalOverlay(view, "Board modal backdrop");
-            if (panel == PanelKind.Settings)
+            if (panel == PanelKind.Settings || panel == PanelKind.Lessons)
             {
-                settingsBody = DialogSheetLayout.Create(block, "Board modal sheet", 540, 540, ClosePanelImmediately);
-                settingsBack = DialogSheetLayout.AfterClose(settingsBody, ClosePanelImmediately);
-                DrawSettings();
+                const float sheetWidth = 540;
+                var body = DialogSheetLayout.Create(block, "Board modal sheet", sheetWidth, 540, ClosePanelImmediately);
+                activeSheet = body.GetComponentInParent<DialogSheetLayout>();
+                dismissSheet = DialogSheetLayout.AfterClose(body, ClosePanelImmediately);
+                if (panel == PanelKind.Lessons) DrawLessonDirectory(body, sheetWidth);
+                else
+                {
+                    settingsBody = body;
+                    DrawSettings();
+                }
                 return;
             }
             float width = Mathf.Min(644, ContentWidth);
-            float height = panel == PanelKind.Rules || panel == PanelKind.Lessons ? Mathf.Min(980, Height - 80) :
+            float height = panel == PanelKind.Rules ? Mathf.Min(980, Height - 80) :
                 panel == PanelKind.Result && CanReplay ? 438 : 340;
             DialogOutsideTap.Bind(block, () =>
             {
@@ -40,9 +48,6 @@ namespace XanaduYonder.Runtime.BoardGames
             {
                 case PanelKind.Rules:
                     DrawRules(sheet, width, height);
-                    break;
-                case PanelKind.Lessons:
-                    DrawLessonDirectory(sheet, width, height);
                     break;
                 case PanelKind.Replace:
                     DialogTitle(sheet, width, "开始新一局？");

@@ -2,6 +2,8 @@
 
 2026-11-27 从主线 `9363d82` 开始。该提交包含 29 个大厅入口、472 个 `Assets/` 下的 C# 源文件、268 份 Markdown 和 80 个独立测试工程文件，其中 79 个可执行。项目版本由 [ProjectBuild](../Assets/Editor/ProjectBuild.cs) 决定。当前平台内容见[构建指南](building.md)，各玩法的存档归属见[架构说明](architecture.md)。
 
+2026-12-01 对照已发布的 v0.9.8-r2 重新核查。各项变更、逐窗去向和下一批验收条件见[项目优化路线](project-optimization.md)。
+
 ## 公共导航和页面切换
 
 后续接入方法、现有调用方及回归命令见[共用组件手册](shared-components.md)。

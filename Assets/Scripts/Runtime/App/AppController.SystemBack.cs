@@ -61,5 +61,37 @@ namespace XanaduYonder.Runtime
             if (visible) Debug.Log("再按一次返回大厅");
 #endif
         }
+
+        private void HandleBackCore()
+        {
+            if (IsExternalGameRunning) return;
+            var splash = GetComponent<BrandSplash>();
+            if (splash != null && splash.BlocksInput) return;
+            if (activePage == Page.Lobby && lobbyView != null && lobbyView.HasDisplayOptions)
+            { lobbyView.CloseDisplayOptions(); return; }
+            if (activePage == Page.Zuma) { zumaPage.HandleSystemBack(ConfirmSystemBackExit); return; }
+            if (modal != null)
+            {
+                if (!modalBackReturnsToLobby || ConfirmSystemBackExit()) dismissModal?.Invoke();
+            }
+            else if (activePage == Page.GoldMiner && goldMinerPage.HandleSystemBack(ConfirmSystemBackExit)) { }
+            else if (activePage == Page.AircraftFire) aircraftFirePage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.FlappyBird) flappyBirdPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.Dino) dinoPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.Idiom && idiomPage.HandleBack()) { }
+            else if (activePage == Page.Feihualing && feihualingPage.HandleBack()) { }
+            else if (activePage == Page.Sudoku) sudokuPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.Minesweeper) minesweeperPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.Snake) snakePage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.Sokoban) sokobanPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.LinkMatch) linkMatchPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.SlidingPuzzle) slidingPuzzlePage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.HappyBall) happyBallPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.Tetris) tetrisPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.Gomoku) gomokuPage.HandleSystemBack(ConfirmSystemBackExit);
+            else if (activePage == Page.ClassicBoards) boardPage.Back(ConfirmSystemBackExit);
+            else if (activePage != Page.Lobby) { if (ConfirmSystemBackExit()) ShowLobby(); }
+            else ShowDialog("退出应用？", null, "退出", Application.Quit, "取消");
+        }
     }
 }

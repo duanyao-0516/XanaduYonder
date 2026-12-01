@@ -22,11 +22,15 @@ namespace XanaduYonder.Runtime.BoardGames
         private void Render()
         {
             if (!shown) return;
+            bool rebuildingSheet = activeSheet != null && panel == renderedPanel;
+            // The old sheet owns the pending tap. Let it finish before rebuilding the board at the new size.
+            if (rebuildingSheet && activeSheet.IsDismissing) return;
             if (panel == PanelKind.Settings && renderedPanel == panel && settingsBody != null && layoutSize == root.rect.size)
             {
                 DrawSettings();
                 return;
             }
+            float scrollPosition = rebuildingSheet ? activeSheet.NormalizedPosition : 1;
             layoutSize = root.rect.size;
             if (Width < 40 || Height < 80) return;
             bool changingDialog = panel != PanelKind.None || renderedPanel != PanelKind.None;
@@ -53,6 +57,7 @@ namespace XanaduYonder.Runtime.BoardGames
             }
             renderedPanel = panel;
             if (panel != PanelKind.None) DrawPanel();
+            if (rebuildingSheet && activeSheet != null) activeSheet.NormalizedPosition = scrollPosition;
             // Views are rebuilt on every change. Recover the corresponding live control after a switch or return.
             if (changingDialog && events != null && !events.alreadySelecting && dialogFocus.TryGetValue(panel, out var name))
             {
@@ -63,8 +68,9 @@ namespace XanaduYonder.Runtime.BoardGames
 
         private void DestroyView()
         {
+            activeSheet = null;
             settingsBody = null;
-            settingsBack = null;
+            dismissSheet = null;
             if (view == null) return;
             view.gameObject.SetActive(false);
             Destroy(view.gameObject);

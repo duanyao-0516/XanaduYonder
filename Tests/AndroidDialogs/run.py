@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -87,7 +88,13 @@ def main():
         work = Path(folder)
         build_test_apks(work, args.apk.resolve(), sdk)
         installed = []
+        setting = [*device, 'shell', 'settings']
+        key = 'immersive_mode_confirmations'
+        previous = output([*setting, 'get', 'secure', key])
         try:
+            # On a fresh emulator this SystemUI tutorial can cover the first portrait error card.
+            if previous != 'confirmed':
+                execute([*setting, 'put', 'secure', key, 'confirmed'])
             for package, file in [(HOST, 'host.apk'), (RUNNER, 'runner.apk')]:
                 execute([*device, 'install', work / file])
                 installed.append(package)
@@ -100,8 +107,14 @@ def main():
                 raise RuntimeError(result)
             print(f"Passed {result.count('INSTRUMENTATION_STATUS: passed=')} assertions. Evidence in {args.output}")
         finally:
-            for package in reversed(installed):
-                execute([*device, 'uninstall', package])
+            try:
+                for package in reversed(installed):
+                    execute([*device, 'uninstall', package])
+            finally:
+                if previous == 'null':
+                    execute([*setting, 'delete', 'secure', key])
+                elif previous != 'confirmed':
+                    execute([*setting, 'put', 'secure', key, shlex.quote(previous)])
 
 
 if __name__ == '__main__':

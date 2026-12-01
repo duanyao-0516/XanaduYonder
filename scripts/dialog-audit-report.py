@@ -18,6 +18,69 @@ BOARD_SECTIONS = {"落子与显示", "声音与触感", "对局管理", "继续�
 BOARDS = {"Army", "Chess", "Xiangqi", "Checkers"}
 BOARD_SIZES = {(360, 720), (320, 568)}
 BASELINE = Path(__file__).with_name("dialog-audit-baseline.json")
+INVENTORY = Path(__file__).resolve().parents[1] / "docs/dialog-inventory.md"
+SHEEP_MENU = ("Sheep", "旸了个旸 · 选择模式")
+SHEEP_SECTIONS = {"继续第二关", "继续无尽", "开始新的一局？", "选择第二关难度", "玩法设置"}
+SHEEP_SIZES = {(720, 1320), (720, 1582)}
+
+# These are real scope names in the rendered UGUI hierarchy. A missing sheet
+# component alone cannot distinguish an arena cover, a reader, and a central card.
+ARENA_SCOPES = {"Paused chessboard", "Paused board", "Board action overlay", "Pause cover",
+                "Session cover", "Round result backdrop", "Tetris arena pause", "Tetris arena result", "Paused overlay"}
+CENTRAL_SCOPES = {"Dialog overlay", "Board modal backdrop", "Aircraft Records overlay", "Aircraft Pause overlay",
+                  "Aircraft Result overlay", "Aircraft Restart overlay", "Aircraft Help overlay", "Dino modal overlay",
+                  "Flappy dialog overlay", "Gold Miner modal", "Gomoku dialog overlay", "LinkMatch dialog shade",
+                  "Minesweeper dialog overlay", "SlidingPuzzle dialog overlay", "Snake dialog overlay",
+                  "Sokoban dialog overlay", "Sudoku dialog overlay", "Tetris overlay", "Dialog input blocker", "Zuma help"}
+
+
+def presentation_inventory():
+    layouts = {}
+    for line in INVENTORY.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = line.strip("|").split("|")
+        owner = re.search(r"`([A-Za-z0-9]+)`", cells[0])
+        if owner is None:
+            continue
+        if len(cells) != 4:
+            raise ValueError(f"Invalid dialog inventory row: {line}")
+        kind = cells[1].strip()
+        titles = re.findall(r"`([^`]+)`", cells[2])
+        if kind not in {"中央卡", "底部面板", "全屏阅读页", "隐私中央卡", "场内遮罩"} or not titles:
+            raise ValueError(f"Invalid dialog inventory row: {line}")
+        for title in titles:
+            key = owner[1], title
+            if key in layouts:
+                raise ValueError(f"Repeated dialog inventory entry: {key}")
+            layouts[key] = kind
+    return layouts
+
+
+def observed_presentation(entry):
+    if entry["presentation"] == "sheet":
+        return "底部面板"
+    scope = entry["overlay"]
+    if scope in ARENA_SCOPES:
+        return "场内遮罩"
+    if scope == "Feihualing full poem":
+        return "全屏阅读页"
+    if scope == "Sudoku dialog overlay" and entry["scrimAlpha"] > .99:
+        return "隐私中央卡"
+    if scope in CENTRAL_SCOPES:
+        return "中央卡"
+    return "未识别容器 " + scope
+
+
+def presentation_issue(entry, inventory):
+    key = semantic_key(entry)
+    expected = inventory.get(key)
+    if expected is None:
+        return "清册未登记 " + " / ".join(key)
+    actual = observed_presentation(entry)
+    if actual != expected:
+        return f"{key[0]} / {key[1]} 应为{expected}，实帧为{actual}"
+    return None
 
 
 @lru_cache(maxsize=1)
@@ -266,6 +329,10 @@ def review(root):
     alignment_frames = 0
     alignment_failures = []
     pixel_owners = {}
+    inventory = presentation_inventory()
+    layout_errors = []
+    sheep_sections = set()
+    observed_layouts = defaultdict(set)
     for (key, path), entry in sorted(pictures.items()):
         if not path.is_file():
             problems.append("Missing PNG " + str(path))
@@ -277,9 +344,14 @@ def review(root):
             alignment_frames += 1
         else:
             alignment_failures.extend(str(path.relative_to(root)) + " · " + issue for issue in issues)
-        roles.add(semantic_key(entry))
-        owner, _ = semantic_key(entry)
+        role = semantic_key(entry)
+        roles.add(role)
+        owner, _ = role
         raw_windows.add((owner, window))
+        observed_layouts[observed_presentation(entry)].add(role)
+        issue = presentation_issue(entry, inventory)
+        if issue:
+            layout_errors.append(str(path.relative_to(root)) + " · " + issue)
         if kind == "sheet":
             if not entry["bottomAligned"]:
                 problems.append(f"{suite} / {game} / {window} has a gap at the canvas edge")
@@ -287,11 +359,16 @@ def review(root):
                 problems.append(f"{suite} / {game} / {window} has no dimming")
             if suite == "classic-boards-ui" and window == "对局设置" and entry.get("section"):
                 confirmed.add((game, entry["section"], entry["width"], entry["height"]))
+            if role == SHEEP_MENU and entry.get("section"):
+                sheep_sections.add((entry["section"], entry["width"], entry["height"]))
         evidence[(suite, game)].append((entry, path.relative_to(root).as_posix()))
     required_sections = len(BOARDS) * len(BOARD_SECTIONS) * len(BOARD_SIZES)
     missing_board = sorted(f"{game} / {window} / {w}x{h}"
                            for game in BOARDS for window in BOARD_SECTIONS for w, h in BOARD_SIZES
                            if (game, window, w, h) not in confirmed)
+    required_sheep = {(section, w, h) for section in SHEEP_SECTIONS for w, h in SHEEP_SIZES}
+    missing_sheep = sorted(f"{section} / {w}x{h}" for section, w, h in required_sheep - sheep_sections)
+    missing_inventory = [" / ".join(key) for key in sorted(inventory.keys() - roles)]
     # The same production screen is often opened by both a state-only and a visual suite.
     unrendered = [" / ".join(key) for key in sorted(observed_roles - roles)]
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
@@ -302,6 +379,11 @@ def review(root):
                         for row in declared if not row["verified"]]
     (root / "source-declarations.json").write_text(json.dumps(declared, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     summary = {"source_windows_required": len(declared), "source_windows_verified": len(declared) - len(missing_declared),
+               "inventory_windows_required": len(inventory), "inventory_windows_verified": len(inventory.keys() & roles),
+               "presentation_role_counts": {kind: len(keys) for kind, keys in sorted(observed_layouts.items())},
+               "missing_inventory_windows": missing_inventory, "presentation_errors": layout_errors,
+               "sheep_menu_sections_required": len(required_sheep), "sheep_menu_sections_verified": len(required_sheep & sheep_sections),
+               "missing_sheep_menu_sections": missing_sheep,
                "missing_source_windows": missing_declared, "unpresented_templates": [" / ".join(key) for key in sorted(unpresented)], "interaction_fixture_windows": len(diagnostics), "observed_windows": len(observed_roles), "rendered_windows": len(roles),
                "known_windows_required": len(known), "known_windows_verified": len(known & roles),
                "missing_known_windows": missing_known,
@@ -317,7 +399,9 @@ def review(root):
              "img{width:100%;height:310px;object-fit:contain}small{color:#506055}summary{cursor:pointer}</style>",
              f"<h1>弹窗画面核验</h1><p>记录 {len(observed_roles)} 类窗口，{len(roles)} 类有实帧，共 {summary['screenshots']} 张。"
              f"文字对齐通过 {alignment_frames}/{summary['screenshots']} 帧，四棋设置分组已核验 {summary['board_settings_verified']}/{required_sections}；源码标题已核验 {len(declared) - len(missing_declared)}/{len(declared)}。</p>"]
-    for title, rows in (("源码声明缺少的窗口", missing_declared), ("基线缺少的窗口", missing_known), ("未采到实帧", unrendered), ("四棋缺少的实帧", missing_board), ("样式或文件异常", problems), ("文字对齐异常", alignment_failures)):
+    layout_totals = " · ".join(f"{escape(kind)} {len(keys)}" for kind, keys in sorted(observed_layouts.items()))
+    cards.append(f"<p>{layout_totals}。羊模式面板内的分组及尺寸已核验 {len(required_sheep & sheep_sections)}/{len(required_sheep)}。</p>")
+    for title, rows in (("源码声明缺少的窗口", missing_declared), ("基线缺少的窗口", missing_known), ("未采到实帧", unrendered), ("四棋缺少的实帧", missing_board), ("羊模式面板缺少的分组", missing_sheep), ("清册缺少实帧", missing_inventory), ("窗口形态不符", layout_errors), ("样式或文件异常", problems), ("文字对齐异常", alignment_failures)):
         if rows:
             cards.append(f"<details><summary>{title} · {len(rows)}</summary><ul>")
             cards.extend("<li>" + escape(row) + "</li>" for row in rows)
@@ -328,7 +412,7 @@ def review(root):
             url = quote(path, safe="/")
             cards.append(f"<figure><a href='{url}'><img loading='lazy' src='{url}'></a>"
                          f"<figcaption>{escape(entry['window'] + (' · ' + entry['section'] if entry.get('section') else ''))}<br><small>{entry['width']} × {entry['height']} · "
-                         f"{'底部面板' if entry['presentation'] == 'sheet' else '对话框'}</small></figcaption></figure>")
+                         f"{escape(observed_presentation(entry))}</small></figcaption></figure>")
         cards.append("</section>")
     (root / "index.html").write_text("\n".join(cards), encoding="utf-8")
     print(json.dumps({k: v for k, v in summary.items() if not isinstance(v, list)}, ensure_ascii=False))
@@ -342,8 +426,10 @@ def main():
     parser.add_argument("--require-complete", action="store_true", help="also require a real frame for every observed window and board setting")
     args = parser.parse_args()
     result = review(args.directory.resolve())
-    return bool(result["alignment_errors"] or result["style_or_image_errors"] or result["missing_known_windows"] or (args.require_complete and
-                (result["missing_board_settings"] or result["observed_without_frame"] or result["missing_source_windows"])))
+    return bool(result["alignment_errors"] or result["presentation_errors"] or result["style_or_image_errors"] or
+                result["missing_known_windows"] or (args.require_complete and
+                (result["missing_board_settings"] or result["missing_sheep_menu_sections"] or result["missing_inventory_windows"] or
+                 result["observed_without_frame"] or result["missing_source_windows"])))
 
 
 if __name__ == "__main__":

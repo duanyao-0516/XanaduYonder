@@ -67,43 +67,26 @@ namespace XanaduYonder.Runtime.BoardGames
             StartLesson();
         }
 
-        private void DrawLessonDirectory(Transform sheet, float width, float height)
+        private void DrawLessonDirectory(RectTransform sheet, float width)
         {
-            const float margin = 26;
-            const float top = 106;
-            const float rowHeight = 72;
-            float listWidth = width - 2 * margin;
-            const int labelSize = 25;
-            DialogTitle(sheet, width, "教程目录", margin + DialogUi.DisclosureInset(listWidth, labelSize));
-            float listHeight = height - top - 106;
-            var viewport = UiFactory.Rect(sheet, "Tutorial lessons", margin, top, listWidth, listHeight);
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var dragSurface = viewport.gameObject.AddComponent<Image>();
-            dragSurface.color = Color.clear;
-            dragSurface.raycastTarget = true;
-            float contentHeight = Mathf.Max(listHeight, rowHeight * lessons.Length);
-            var content = UiFactory.Rect(viewport, "Tutorial lessons content", 0, 0, listWidth, contentHeight);
+            var rows = new DialogSheetSections(sheet, 96, 30, 66, 8);
+            DialogTitle(sheet, width, "教程目录", rows.Inset);
+            RectTransform current = null;
             for (int i = 0; i < lessons.Length; i++)
             {
                 int index = i;
-                var row = DialogUi.Disclosure(content, (i + 1) + ". " + lessons[i].Title, 0, i * rowHeight,
-                    listWidth, rowHeight - 7, () => SelectLesson(index), labelSize);
-                if (i == lessonIndex)
-                {
-                    row.targetGraphic.color = UiFactory.Accent;
-                    row.GetComponentInChildren<Text>().color = Color.white;
-                    row.GetComponentInChildren<UiIconGraphic>().color = Color.white;
-                }
+                var row = rows.Entry((i + 1) + ". " + lessons[i].Title,
+                    DialogSheetLayout.AfterClose(sheet, () => SelectLesson(index)));
+                if (i != lessonIndex) continue;
+                current = (RectTransform)row.transform;
+                var label = row.GetComponentInChildren<Text>();
+                label.fontStyle = FontStyle.Bold;
+                label.color = UiFactory.Accent;
+                row.GetComponentInChildren<UiIconGraphic>().color = UiFactory.Accent;
             }
-            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
-            scroll.viewport = viewport;
-            scroll.content = content;
-            scroll.horizontal = false;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 44;
-            scroll.verticalNormalizedPosition = contentHeight > listHeight
-                ? 1 - Mathf.Clamp01(lessonIndex * rowHeight / (contentHeight - listHeight)) : 1;
-            DialogUi.ActionButton(sheet, "返回练习", margin, height - 88, listWidth, 66, ClosePanel, true);
+            rows.Action("返回练习", ClosePanel);
+            rows.Finish();
+            if (lessonIndex > 0) sheet.GetComponentInParent<DialogSheetLayout>().Reveal(current);
         }
     }
 }

@@ -21,20 +21,23 @@ RETIRED_LIBRARIES = frozenset((
     "libsdl3.so", "libjni_android.so", "libliblove.so", "liblove.so", "libluajit.so",
     "liboboe.so", "libopenal.so", "librender_sort_android.so", "librender_timsort.so",
 ))
+# Tokens are ASCII. Search the folded byte stream so the regex engine can use
+# its case-sensitive start-character table for the many binary blocks with no match.
+ASCII_FOLD = bytes(range(256)).lower()
 RUNTIME_PATTERNS = (
-    rb"XanaduYonder[./](?:Core|Runtime)[./](?:AgeOfWar|ClassicGoldMiner|KingdomRush|FruitSlice)",
+    rb"xanaduyonder[./](?:core|runtime)[./](?:ageofwar|classicgoldminer|kingdomrush|fruitslice)",
     rb"com[./]xanaduyonder[./](?:classicgoldminer|kingdomrush|fruitslice)",
     rb"org[./](?:libsdl[./]app|love2d[./])",
-    rb"(?:ClassicGoldMiner|KingdomRush|FruitSlice)(?:Launcher|Activity|Bridge|BackPressState)",
-    rb"AgeOfWar(?:Page|OneBattle|TwoBattle|Selection|Assets|Audio|Frame|Command|Visual)",
-    rb"(?:Enter|Ensure|Release|On)(?:ClassicGoldMiner|KingdomRush|FruitSlice)",
-    rb"(?:ShowAgeOfWarSelection|EnterAgeOfWar|IsAgeOfWarPage)",
-    rb"(?:assets[\\/]|Assets[\\/]StreamingAssets[\\/])(?:classic-gold-miner|fruit-slice)[\\/]",
-    rb"(?:Assets[\\/]Resources[\\/])?(?:AgeOfWar[\\/](?:One|Two)|KingdomRush[\\/]Logo)",
-    rb"Lobby[\\/](?:AgeOfWarLogo|ClassicGoldMinerLogo|Icons[\\/](?:age-of-war|classic-gold-miner|kingdom-rush|fruit-slice))",
-    rb"(?:kingdomrush\.unity_activity|SDL_ENV\.SDL_ANDROID_ALLOW_RECREATE_ACTIVITY)",
+    rb"(?:classicgoldminer|kingdomrush|fruitslice)(?:launcher|activity|bridge|backpressstate)",
+    rb"ageofwar(?:page|onebattle|twobattle|selection|assets|audio|frame|command|visual)",
+    rb"(?:enter|ensure|release|on)(?:classicgoldminer|kingdomrush|fruitslice)",
+    rb"(?:showageofwarselection|enterageofwar|isageofwarpage)",
+    rb"(?:assets[\\/]|assets[\\/]streamingassets[\\/])(?:classic-gold-miner|fruit-slice)[\\/]",
+    rb"(?:assets[\\/]resources[\\/])?(?:ageofwar[\\/](?:one|two)|kingdomrush[\\/]logo)",
+    rb"lobby[\\/](?:ageofwarlogo|classicgoldminerlogo|icons[\\/](?:age-of-war|classic-gold-miner|kingdom-rush|fruit-slice))",
+    rb"(?:kingdomrush\.unity_activity|sdl_env\.sdl_android_allow_recreate_activity)",
 )
-RUNTIME = re.compile(b"|".join(b"(?:" + pattern + b")" for pattern in RUNTIME_PATTERNS), re.IGNORECASE)
+RUNTIME = re.compile(b"|".join(b"(?:" + pattern + b")" for pattern in RUNTIME_PATTERNS))
 SOURCE_SUFFIXES = {".cs", ".java", ".xml", ".mm", ".h", ".gradle", ".properties", ".asmdef"}
 ARCHIVE_SUFFIXES = {".aar", ".jar", ".zip", ".apk", ".ipa"}
 
@@ -54,11 +57,15 @@ def scan_stream(stream, label):
         if not data:
             return
         block = tail + data
-        # Android's binary manifest may use UTF-16 strings; native metadata uses UTF-8.
-        match = RUNTIME.search(block) or RUNTIME.search(block.replace(b"\0", b""))
+        # Every signature requires literal non-NUL ASCII bytes, with no boundary assertions.
+        # Removing NULs preserves every contiguous match and also finds UTF-16 manifest strings.
+        normalized = block.translate(ASCII_FOLD, b"\0")
+        match = RUNTIME.search(normalized)
         if match:
-            raise ValueError("Retired runtime/resource symbol in " + label + ": " +
-                             match.group().decode("ascii", errors="replace"))
+            # Keep the original diagnostic casing and prioritize a contiguous match, as before.
+            raw = RUNTIME.search(block.translate(ASCII_FOLD))
+            symbol = block[raw.start():raw.end()] if raw else block.replace(b"\0", b"")[match.start():match.end()]
+            raise ValueError("Retired runtime/resource symbol in " + label + ": " + symbol.decode("ascii"))
         tail = block[-512:]
 
 

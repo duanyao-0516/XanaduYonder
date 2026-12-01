@@ -39,7 +39,7 @@ sections.Finish();
 
 ## 示例二：保存一次操作
 
-先由业务编解码器校验并生成二进制存档数据，再调用 `AtomicSaveFile.Write(path, encoded, canBackUp)`。`canBackUp` 使用该玩法自己的读取规则，回答当前主档能否成为备份。组件在同一进程内串行完成临时文件写入、刷新和替换。第一份有效存档成为主档，下一次成功写入能保留上一份有效主档。损坏主档被替换时，最近的有效备份得以保留。[宿主写入与回读](../Assets/Scripts/Runtime/LocalSaveStore.cs)
+先由业务编解码器校验并生成二进制存档数据，再调用 `AtomicSaveFile.Write(path, encoded, canBackUp)`。`canBackUp` 使用该玩法自己的读取规则，验证给定的主档或备份能否恢复。组件在同一进程内串行完成临时文件写入、刷新和替换。第一份有效存档成为主档，下一次成功写入能保留上一份有效主档。当主档内容与待提交内容完全一致且备份可恢复时，本次保存成功，两个文件都无需改写。连续退后台仍能恢复上一个不同的进度。备份缺失或损坏时，下一次保存会从有效主档补齐备份。损坏主档被替换时，最近的有效备份得以保留。[宿主写入与回读](../Assets/Scripts/Runtime/LocalSaveStore.cs)
 
 2048 一次有效移动或共用偏好改动只写宿主档。离开或进入后台时，宿主再通知已初始化的玩法保存。各模块保留各自的文件名、版本、坏档恢复、错误提示和重试入口。飞花令另外管理诗词收藏，网页反馈偏好在宿主写盘成功后才确认收到。[各玩法存档契约](architecture.md#玩法模块与存储) · [网页偏好交接](../Assets/Scripts/Runtime/App/AppController.WebGamePreferences.cs)
 

@@ -8,6 +8,8 @@
 
 进入游戏先选择模式。第二关挑战、无尽模式和第一关热身各有独立的对局槽，可以分别继续；切换模式保留其他模式进度。新开局只替换所选模式的当前对局，不要求先完成热身。
 
+模式选择使用一张可滚动的底部面板。点有存档的模式可在原行继续或另开新局，换局须确认。玩法设置与难度选择在当前面板展开，提交或放弃设置后回到模式列表。游戏中的设置图标也可直接调整同一组偏好。[弹窗规范](dialogs.md)
+
 | 模式 / 难度 | 牌数 | 图案种类 | 每种张数 | 完成后的行为 |
 | --- | --- | --- | --- | --- |
 | 第一关热身 | 18 | 3 | 6 | 保留教学终局，可进入或继续第二关挑战；不增加累计通关。 |
@@ -108,19 +110,9 @@
 ## 验证命令
 
 ```bash
-scripts/test-sheep.sh
-scripts/test-sheep-persistence.sh
-scripts/test-sheep-layouts.sh
-scripts/test-sheep-difficulty.sh
-scripts/test-sheep-session.sh
-scripts/test-sheep-presentation.sh
-scripts/test-core.sh
-scripts/test-input.sh
-scripts/test-persistence.sh
-scripts/test-jump.sh
-scripts/test-jump-persistence.sh
-scripts/build-android.sh
-scripts/install-android.sh DEVICE_SERIAL
+python3 scripts/test.py sheep sheep-persistence sheep-layouts sheep-difficulty sheep-session sheep-presentation
+python3 scripts/test.py core input persistence jump jump-persistence minigame-ui
+./scripts/build.sh android
 ```
 
-当前源码的开发 APK 输出为 `artifacts/builds/XanaduYonder-0.5.0.apk`。以上命令是验证入口，不表示本页已完成全部真机验收。设备检查需覆盖大厅滚动、模式与难度选择、设置的新局生效范围、卡片尺寸、可见沟槽、连续点击、遮挡、三消、配额耗尽、复活、无尽换波计分、三种模式独立续局、后台恢复和原有游戏。独立测试只验证规则、存档、会话和布局计算，不代替 Unity 渲染与真机交互验收。构建和签名说明见[开发文档](development.md)。
+开发 APK 位于 `artifacts/builds/XanaduYonder-<版本>-debug.apk`。真机验收覆盖大厅滚动、模式选择、设置生效范围、取牌与三消、复活、无尽换波计分、三个模式的独立续局和后台恢复。构建签名和安装命令见[构建指南](building.md)。

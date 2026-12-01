@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the dialog report rules, including the mixed menu regression."""
 import runpy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,28 @@ def label(role, text, left=20, alignment="MiddleLeft", top=0, width=320, **overr
 
 
 class AlignmentChecks(unittest.TestCase):
+    def test_documented_presentations_match_observed_scope(self):
+        inventory = report["presentation_inventory"]()
+        baseline = json.loads(report["BASELINE"].read_text(encoding="utf-8"))
+        self.assertEqual(set(inventory), {(game, title) for game, titles in baseline.items() for title in titles})
+
+        def issues(game, title, overlay, kind, alpha=.4):
+            return report["presentation_issue"](
+                dict(game=game, window=title, overlay=overlay, presentation=kind, scrimAlpha=alpha), inventory)
+        for game in ("Army", "Chess", "Checkers", "Xiangqi"):
+            self.assertTrue(issues(game, "教程目录", "Board modal backdrop", "dialog"))
+            self.assertFalse(issues(game, "教程目录", "Board modal backdrop", "sheet"))
+            self.assertFalse(issues(game, "对局已暂停", "Paused chessboard", "dialog"))
+        self.assertTrue(issues("Sheep", "旸了个旸 · 选择模式", "Dialog overlay", "dialog"))
+        self.assertFalse(issues("Sheep", "旸了个旸 · 设置", "Dialog overlay", "sheet"))
+        self.assertTrue(issues("FlappyBird", "设置", "Dialog overlay", "dialog"))
+        self.assertFalse(issues("Feihualing", "原诗", "Feihualing full poem", "dialog"))
+        self.assertTrue(issues("Feihualing", "原诗", "Dialog overlay", "dialog"))
+        self.assertTrue(issues("Host", "退出应用？", "Unknown scope", "dialog"))
+        self.assertTrue(issues("Host", "新增入口", "Dialog overlay", "dialog"))
+        self.assertFalse(issues("Sudoku", "已暂停", "Sudoku dialog overlay", "dialog", alpha=1))
+        self.assertTrue(issues("Sudoku", "已暂停", "Sudoku dialog overlay", "dialog", alpha=.4))
+
     def check_card(self, *labels, sheet=False):
         return check({"presentation": "sheet" if sheet else "dialog", "alignmentLabels": labels})
 

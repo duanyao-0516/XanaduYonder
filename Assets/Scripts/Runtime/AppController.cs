@@ -1019,41 +1019,6 @@ namespace XanaduYonder.Runtime
             frame.gameObject.SetActive(true);
         }
 
-        private void ShowLobby()
-        {
-            bakeryPage?.Leave();
-            ResultPresentation.Clear(this);
-            ResetBackExitConfirmation();
-            boardPage?.Leave();
-            if (activePage == Page.Feihualing) feihualingPage?.Leave();
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            if (activePage == Page.Zuma && zumaPage.IsVisible) { zumaPage.Exit(); return; }
-            gomokuPage?.Leave();
-            minesweeperPage?.Leave();
-            dinoPage?.Leave();
-            sudokuPage.Leave();
-            StopAnimation();
-            CloseModal();
-            jumpPage.Leave();
-            sheepPage.Leave();
-            idiomPage?.Leave();
-            watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = true;
-            if (status != null) status.gameObject.SetActive(false);
-            SetActivePage(Page.Lobby);
-            RefreshScores();
-            Save();
-            SetStatus(saveWarning ?? "所有玩法离线可用 · 对局或最高纪录自动保存");
-        }
-
         private void Move(Direction direction)
         {
             if (!CanAcceptMove) return;
@@ -1181,61 +1146,6 @@ namespace XanaduYonder.Runtime
             if (target != null) target.text = saveFailed ? saveWarning : pageError ?? message;
         }
 
-        private void Update2048Records()
-        {
-            data.BestScore = Math.Max(data.BestScore, game.Score);
-            for (int cell = 0; cell < 16; cell++) data.BestTile = Math.Max(data.BestTile, game.GetCell(cell));
-        }
-
-        // Checkpoint initialized games at navigation and lifecycle boundaries.
-        private void Save()
-        {
-            aircraftFirePage?.Save();
-            tetrisPage?.Save();
-            flappyBirdPage?.Save();
-            happyBallPage?.Save();
-            dinoPage?.Save();
-            jumpPage?.Save();
-            sheepPage?.Save();
-            idiomPage?.Save();
-            if (activePage == Page.Feihualing) feihualingPage?.Save();
-            watermelonPage?.Save();
-            sudokuPage?.Save();
-            minesweeperPage?.Save();
-            zumaPage?.Save();
-            gomokuPage?.Save();
-            snakePage?.Save();
-            sokobanPage?.Save();
-            linkMatchPage?.Save();
-            goldMinerPage?.Save();
-            slidingPuzzlePage?.Save();
-            SaveHostData();
-        }
-
-        // 2048 and shared preferences occupy the same atomic save file.
-        private void SaveHostData()
-        {
-            if (store == null || game == null) return;
-            data.Game = game.GetSnapshot();
-            Update2048Records();
-            string error;
-            if (!store.TrySave(data, out error))
-            {
-                saveFailed = true;
-                saveWarning = "进度暂未保存，请检查设备剩余空间。";
-                Debug.LogWarning("XanaduYonder save failed: " + error);
-                SetStatus(saveWarning);
-            }
-            else if (saveFailed)
-            {
-                saveFailed = false;
-                saveWarning = null;
-                SetStatus(activePage == Page.Snake || activePage == Page.Minesweeper || activePage == Page.Sokoban || activePage == Page.LinkMatch ? "" : "进度已保存。");
-            }
-            if (!saveFailed) AcknowledgeWebGameImportedPreferences();
-            zumaPage?.CommonSettingsSaved(!saveFailed);
-        }
-
         private void StopAnimation()
         {
             bakeryPage?.Suspend();
@@ -1286,38 +1196,6 @@ namespace XanaduYonder.Runtime
             if (Input.GetKeyDown(KeyCode.RightArrow)) Move(Direction.Right);
             if (Input.GetKeyDown(KeyCode.UpArrow)) Move(Direction.Up);
             if (Input.GetKeyDown(KeyCode.DownArrow)) Move(Direction.Down);
-        }
-
-        private void HandleBackCore()
-        {
-            if (IsExternalGameRunning) return;
-            var splash = GetComponent<BrandSplash>();
-            if (splash != null && splash.BlocksInput) return;
-            if (activePage == Page.Lobby && lobbyView != null && lobbyView.HasDisplayOptions)
-            { lobbyView.CloseDisplayOptions(); return; }
-            if (activePage == Page.Zuma) { zumaPage.HandleSystemBack(ConfirmSystemBackExit); return; }
-            if (modal != null)
-            {
-                if (!modalBackReturnsToLobby || ConfirmSystemBackExit()) dismissModal?.Invoke();
-            }
-            else if (activePage == Page.GoldMiner && goldMinerPage.HandleSystemBack(ConfirmSystemBackExit)) { }
-            else if (activePage == Page.AircraftFire) aircraftFirePage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.FlappyBird) flappyBirdPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.Dino) dinoPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.Idiom && idiomPage.HandleBack()) { }
-            else if (activePage == Page.Feihualing && feihualingPage.HandleBack()) { }
-            else if (activePage == Page.Sudoku) sudokuPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.Minesweeper) minesweeperPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.Snake) snakePage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.Sokoban) sokobanPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.LinkMatch) linkMatchPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.SlidingPuzzle) slidingPuzzlePage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.HappyBall) happyBallPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.Tetris) tetrisPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.Gomoku) gomokuPage.HandleSystemBack(ConfirmSystemBackExit);
-            else if (activePage == Page.ClassicBoards) boardPage.Back(ConfirmSystemBackExit);
-            else if (activePage != Page.Lobby) { if (ConfirmSystemBackExit()) ShowLobby(); }
-            else ShowDialog("退出应用？", null, "退出", Application.Quit, "取消");
         }
     }
 }

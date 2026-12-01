@@ -1054,13 +1054,19 @@ async function canvasDialogs(browser) {
   try {
     const names = ['NoticeDialog','SmoothModeTipDialog','DeletePropsTipDialog','WeaponResetTipDialog',
       'RecycleWeaponDialog','NewWeaponDialog','NewSeasonDialog','RankRewardDialog','ReplacePropsTipDialog',
-      'DeckDialog','PauseDialog','BossTipDialog','WeaponIntroDialog'];
+      'DeckDialog','PauseDialog','WeaponIntroDialog','BossTipDialog'];
     for (const name of names) {
+      if (name === 'BossTipDialog') {
+        await touchMain(page,'playBtn');
+        await page.waitForFunction(() => XanaduZhaoyun.status().battle &&
+          __XanaduZhaoyunInternals.DataMgr.instance().enemy.Gi?.length > 0);
+      }
       await page.evaluate(async name=>{
         let data;
         const manager=window.__XanaduZhaoyunInternals.SceneMgr.instance();
         if (name === 'DeletePropsTipDialog') data=11;
         if (name === 'WeaponIntroDialog') data={weaponId:1};
+        if (name === 'BossTipDialog') data=0; // First boss in this battle's live enemy roster.
         if (name === 'NewSeasonDialog') data={Ftt:1,Utt:1,Ctt:1};
         if (name === 'RankRewardDialog') data={bestRank:1,bestLevel:1};
         if (name === 'NewWeaponDialog') {
@@ -1077,7 +1083,18 @@ async function canvasDialogs(browser) {
         }
         await manager.uo(name,true,data);
       },name);
-      await page.waitForTimeout(1300); // The upstream card draws its entrance after its promise resolves.
+      if (name === 'BossTipDialog') {
+        await page.waitForFunction(() => {
+          const tip = __XanaduZhaoyunInternals.SceneMgr.instance().ho.get('BossTipDialog');
+          return tip?.parent && tip.skillName.text && tip.confirmBtn.scaleX >= .98;
+        }, null, {timeout:10000});
+      } else {
+        await page.waitForTimeout(1300); // Original cards animate after the open promise resolves.
+      }
+      assert(await page.evaluate(name => {
+        const card = __XanaduZhaoyunInternals.SceneMgr.instance().ho.get(name);
+        return Boolean(card?.parent && card.visible);
+      }, name), name + ' must still be visible when captured');
       if (name === 'NoticeDialog' || name === 'WeaponIntroDialog') {
         const layout = await page.evaluate(name => {
           const box = __XanaduZhaoyunInternals.SceneMgr.instance().ho.get(name).getChildByName('box');

@@ -6,6 +6,7 @@ Android 和 iOS 共用 **29 个大厅入口**，包括 25 个 Unity 原生玩法
 
 | 要做的事 | 从哪里开始 |
 | --- | --- |
+| 查看重构优先级与逐窗取舍 | [项目优化路线](project-optimization.md)、[Unity 弹窗清单](dialog-inventory.md)、[网页及平台宿主清单](web-dialog-inventory.md) |
 | 接入新玩法或复用已有组件 | [公共组件与接入示例](shared-components.md)、[弹窗与设置规范](dialogs.md) |
 | 在编辑器运行项目 | [项目总览](../README.md)、[工具链与启动场景](development.md#打开项目) |
 | 查找游戏规则、页面或存档 | [玩法模块与存储](architecture.md#玩法模块与存储)、[Core](../Assets/Scripts/Core/)、[Runtime](../Assets/Scripts/Runtime/) |
@@ -27,7 +28,7 @@ Android 和 iOS 共用 **29 个大厅入口**，包括 25 个 Unity 原生玩法
 
 | 记录 | 适用范围 |
 | --- | --- |
-| [Android v0.9.8](releases/v0.9.8.md)、[Android v0.9.7](releases/v0.9.7.md)、[Android 与 iOS v0.9.6](releases/v0.9.6.md)、[全部发布](releases/) | 对应版本的附件、变更与验收，最近一次 iOS 公开附件为 v0.9.6 的未签名 IPA |
+| [Android v0.9.8-r2](releases/v0.9.8-r2.md)、[Android v0.9.8](releases/v0.9.8.md)、[Android v0.9.7](releases/v0.9.7.md)、[Android 与 iOS v0.9.6](releases/v0.9.6.md)、[全部发布](releases/) | 对应版本的附件、变更与验收，最近一次 iOS 公开附件为 v0.9.6 的未签名 IPA |
 | [双平台入口整合](verification-platform-integration.md)、[游戏精简与 iOS 网页适配](verification-ios-web-games.md)、[iOS 原生构建与设备记录](verification-ios-native.md) | 各次提交的构建环境、产物、实测设备和仍待验证项目 |
 | [体验调整](gameplay-polish.md)、[结算回看](result-review-audit.md)、[首版设备存档工具](device-testing.md) | 阶段性专项验收。首版设备工具依赖可调试包的 `run-as` 权限 |
 | [飞花令早期交互稿](feihualing-research-2026-11-22-draft.md)、[研究资料](research/)、[交互原型](prototypes/)、[设计规格](superpowers/specs/)、[实施计划](superpowers/plans/) | 调研和设计过程。飞花令早期稿保留 16 种组合，现行设计含竞速，共 24 种 |

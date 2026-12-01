@@ -2,7 +2,7 @@
 
 Android 与 iOS 共用 Unity 工程。源码版本为 **0.9.8 / build 17**，大厅有 25 个 Unity 原生入口与 4 个离线网页入口，共 29 个。大厅管理设置、路由和生命周期。每款游戏拥有自身规则、表现与存档。版本号取自 [ProjectBuild](../Assets/Editor/ProjectBuild.cs)，平台宿主与打包边界见[构建说明](building.md)。
 
-仓库记录的正式附件分别为 [Android v0.9.8](releases/v0.9.8.md) 和 [iOS v0.9.6](releases/v0.9.6.md)。各版本源码、实测设备及发布内容见[历史验证与发布](README.md#历史验证与发布)。
+仓库记录的正式附件分别为 [Android v0.9.8-r2](releases/v0.9.8-r2.md) 和 [iOS v0.9.6](releases/v0.9.6.md)。各版本源码、实测设备及发布内容见[历史验证与发布](README.md#历史验证与发布)。
 
 ## 源码与构建目录
 
@@ -11,7 +11,7 @@ Android 与 iOS 共用 Unity 工程。源码版本为 **0.9.8 / build 17**，大
 | 目录 | 职责 |
 | --- | --- |
 | `Assets/Scripts/Core/` | 平台无关规则、状态与存档契约 |
-| [Runtime/AppController.cs](../Assets/Scripts/Runtime/AppController.cs)、[Runtime/App](../Assets/Scripts/Runtime/App/) | Unity 主组件、游戏接入与[共享页面显隐](../Assets/Scripts/Runtime/App/AppController.Navigation.cs)。各玩法的页面和生命周期位于对应的 Runtime 模块 |
+| [Runtime/AppController.cs](../Assets/Scripts/Runtime/AppController.cs)、[Runtime/App](../Assets/Scripts/Runtime/App/) | Unity 主组件、游戏接入与[共享页面显隐](../Assets/Scripts/Runtime/App/AppController.Navigation.cs)。[系统返回](../Assets/Scripts/Runtime/App/AppController.SystemBack.cs)处理当前窗口和二次退出，[存档调度](../Assets/Scripts/Runtime/App/AppController.Persistence.cs)区分宿主写入与跨页检查点。玩法管理自己的页面、进度和暂停状态 |
 | [Runtime/Lobby](../Assets/Scripts/Runtime/Lobby/) | [大厅入口和顺序](../Assets/Scripts/Runtime/Lobby/AppController.Lobby.cs)、卡片预览、视图和展示偏好 |
 | [Runtime/Navigation](../Assets/Scripts/Runtime/Navigation/) | 小游戏顶栏的按钮尺寸和位置，以及[菜单按钮、开关和弹窗样式](dialogs.md)。按钮动作和可用时机由各页面决定 |
 | [Runtime/Platform](../Assets/Scripts/Runtime/Platform/) | [平台触感派发](../Assets/Scripts/Runtime/Platform/PlatformHaptics.cs)与平台专属桥接 |

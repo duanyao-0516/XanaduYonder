@@ -34,6 +34,7 @@ namespace XanaduYonder.EditorTools
             Check("Encode rejects invalid state", RejectInvalidState, ref passed, ref failed);
             Check("Missing save starts without warning", MissingSave, ref passed, ref failed);
             Check("Two writes preserve a recoverable backup", BackupRecovery, ref passed, ref failed);
+            Check("Duplicate checkpoints retain the previous distinct state and repair missing backups", DuplicateCheckpoints, ref passed, ref failed);
             Check("Concurrent stores leave two complete committed snapshots", ConcurrentStores, ref passed, ref failed);
             Check("Corrupt files safely return no saved game", CorruptFiles, ref passed, ref failed);
             Check("Write failures are returned to the caller", WriteFailure, ref passed, ref failed);
@@ -368,6 +369,38 @@ namespace XanaduYonder.EditorTools
                 File.WriteAllText(store.SavePath, "{interrupted write");
                 EqualState(first, new LocalSaveStore(directory).Load(out var warning));
                 Assert(!string.IsNullOrWhiteSpace(warning), "Backup recovery must be reported.");
+            });
+        }
+
+        private static void DuplicateCheckpoints()
+        {
+            WithDirectory(directory =>
+            {
+                var store = new LocalSaveStore(directory);
+                var first = Example();
+                var second = Example();
+                second.SoundEnabled = !first.SoundEnabled;
+                Assert(store.TrySave(first, out var error), error);
+                Assert(store.TrySave(second, out error), error);
+                string main = store.SavePath;
+                string backup = main + ".bak";
+                File.SetLastWriteTimeUtc(main, new DateTime(2001, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+                var written = File.GetLastWriteTimeUtc(main);
+                Assert(new LocalSaveStore(directory).TrySave(second, out error), error);
+                Assert(File.GetLastWriteTimeUtc(main) == written, "A duplicate checkpoint rewrote the primary.");
+                File.WriteAllText(main, "damaged");
+                EqualState(first, store.Load(out var warning));
+                Assert(warning != null, "Restoring the previous distinct state should report recovery.");
+
+                Assert(store.TrySave(second, out error), error);
+                File.Delete(backup);
+                Assert(store.TrySave(second, out error), error);
+                Assert(File.Exists(backup), "An unchanged primary must replenish a missing backup.");
+                File.WriteAllText(backup, "damaged");
+                Assert(store.TrySave(second, out error), error);
+                File.WriteAllText(main, "damaged");
+                EqualState(second, store.Load(out warning));
+                Assert(warning != null, "An unchanged primary must repair a damaged backup.");
             });
         }
 

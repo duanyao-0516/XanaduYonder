@@ -756,10 +756,16 @@ namespace XanaduYonder.EditorTools
                 Set(page, "openModal", (Func<string, float, Action, RectTransform>)Open);
                 Set(page, "openSheet", (Func<string, float, Action, RectTransform>)OpenSheet);
                 Set(page, "closeModal", (Action)Close);
+                Set(page, "returnLobby", (Action)Close);
+                Invoke(page, "BuildLayout", pageRoot);
+                CheckSheepMenuDismissal(f, page, shell);
                 Invoke(page, "ShowModes");
                 CheckSheepMenuColumn(panel, "第一关热身");
+                var modeOwner = layer;
                 Click("玩法设置");
-                CheckSheepSettingsColumn(panel);
+                Require(layer == modeOwner, "Mode settings expand in place");
+                CheckSheepSettingsColumn(panel, "旸了个旸 · 选择模式");
+                CaptureSheepModeState(panel, "玩法设置", "直接使用默认难度");
                 f.Capture("sheep-settings");
                 f.Capture("sheep-settings-difficulty");
                 Click("困难");
@@ -787,7 +793,6 @@ namespace XanaduYonder.EditorTools
                 Require(saved.DefaultDifficulty == SheepDifficulty.Normal && !saved.SkipDifficultyPrompt && saved.IsStandardTools,
                     "Reset restores the difficulty, prompt and all three tool defaults");
 
-                Invoke(page, "BuildLayout", pageRoot);
                 session.Start(SheepMode.Challenge, SheepDifficulty.Hard, 123);
                 session.Start(SheepMode.Endless, SheepDifficulty.Normal, 456);
                 uint challengeState = session.Data.Challenge.RandomState;
@@ -795,9 +800,14 @@ namespace XanaduYonder.EditorTools
                 Invoke(page, "ShowModes");
                 Require(panel.GetComponentsInChildren<Button>().Length == 5, "Both saved slots share one row per mode");
                 CheckSheepMenuColumn(panel, "第一关热身");
+                modeOwner = layer;
                 Click("第二关挑战");
+                Require(layer == modeOwner, "The saved challenge actions expand inside the mode list");
+                CaptureSheepModeState(panel, "继续第二关", "继续第二关");
                 CheckSheepReadingColumn(panel, "第二关挑战", "已有进行中的对局。");
                 Click("另开新局");
+                Require(layer == modeOwner, "Replacement confirmation stays under the selected mode");
+                CaptureSheepModeState(panel, "开始新的一局？", "开始新局");
                 Click("取消");
                 Require(session.Data.Challenge.RandomState == challengeState && session.Data.Endless.RandomState == endlessState,
                     "Cancelling replacement retains both saved slots");
@@ -809,16 +819,36 @@ namespace XanaduYonder.EditorTools
                 Click("另开新局");
                 Click("开始新局");
                 CheckSheepChallengeColumn(panel);
+                CaptureSheepModeState(panel, "选择第二关难度", "开始挑战");
                 Click("开始挑战");
                 var restarted = store.Load(out _);
                 Require(restarted.Challenge.Difficulty == SheepDifficulty.Normal && restarted.Endless.RandomState == endlessState,
                     "A confirmed replacement affects only its chosen slot");
                 Invoke(page, "ShowModes");
+                modeOwner = layer;
                 Click("无尽模式");
+                Require(layer == modeOwner, "The saved endless actions expand inside the mode list");
+                CaptureSheepModeState(panel, "继续无尽", "继续无尽");
                 CheckSheepReadingColumn(panel, "无尽模式", "已有进行中的对局。");
                 Click("继续无尽");
                 Require(session.Game.GetSnapshot().RandomState == endlessState, "The other saved mode still resumes");
+                Invoke(page, "ShowModes");
+                Click("第一关热身");
+                var warmup = session.Game.GetSnapshot();
+                Require(warmup.Mode == SheepMode.Tutorial, "Warmup starts through its full-width menu row");
+                Invoke(page, "ShowModes");
+                CheckSheepMenuColumn(panel, "继续热身");
+                Click("继续热身");
+                Require(session.Game.GetSnapshot().RandomState == warmup.RandomState && session.Data.Endless.RandomState == endlessState,
+                    "Returning to warmup preserves both the existing deal and the endless slot");
+                Invoke(page, "ShowModes");
+                Click("无尽模式");
+                Click("继续无尽");
                 Set(page, "visible", true);
+                f.Click(Icon(pageRoot, UiIconKind.Settings).GetComponent<RectTransform>());
+                CheckSheepSettingsColumn(panel);
+                DialogScreenshotAudit.CaptureCurrent(panel);
+                Click("取消修改");
                 Invoke(page, "ConfirmRestart");
                 Require(panel.Find("Reading area").GetComponentInChildren<Text>().text.Contains("当前模式的进度将清空"),
                     "Restart uses the production shell explanation");
@@ -838,6 +868,19 @@ namespace XanaduYonder.EditorTools
                     Invoke(page, "Refresh");
                     CheckSheepResultColumn(page);
                     f.Capture("sheep-terminal-" + mode);
+                    if (mode == SheepMode.Tutorial)
+                    {
+                        var existingChallenge = session.Data.Challenge;
+                        session.Data.Challenge = null;
+                        try
+                        {
+                            f.Click(Get<Button>(page, "resultPrimary").GetComponent<RectTransform>());
+                            CheckSheepChallengeColumn(panel);
+                            DialogScreenshotAudit.CaptureCurrent(panel);
+                            Click("返回本局");
+                        }
+                        finally { session.Data.Challenge = existingChallenge; }
+                    }
                 }
                 session.Start(SheepMode.Endless, SheepDifficulty.Normal, 1);
                 while (session.Game.Phase == SheepPhase.Playing)

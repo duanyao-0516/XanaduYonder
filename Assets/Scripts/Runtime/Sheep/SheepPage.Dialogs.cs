@@ -15,50 +15,118 @@ namespace XanaduYonder.Runtime.Sheep
                 case SheepDifficulty.Extreme: return "超难"; default: return "正常"; }
         }
 
+        private enum ModeDetails { None, ChallengeSave, EndlessSave, ReplaceChallenge, ReplaceEndless, Difficulty, Settings }
+
         private void ShowModes()
         {
             Suspend(); Save();
-            var panel = openModal("旸了个旸 · 选择模式", 574, returnLobby);
-            bool challenge = data.Challenge != null && new SheepGame(data.Challenge).Phase != SheepPhase.Won;
-            bool endless = data.Endless != null;
-            // The title and each row's text share a leading edge inside the card.
-            const int rowFont = 25;
-            float rowLeft = ReadingInset - DialogUi.DisclosureInset(panel.rect.width, rowFont);
-            float rowWidth = panel.rect.width - 2 * rowLeft;
-            DialogUi.Disclosure(panel, "第二关挑战", rowLeft, 108, rowWidth, 98, () =>
+            var panel = openSheet("旸了个旸 · 选择模式", 620, returnLobby);
+            bool hasChallenge = data.Challenge != null && new SheepGame(data.Challenge).Phase != SheepPhase.Won;
+            bool hasEndless = data.Endless != null;
+            Draw(ModeDetails.None);
+
+            void Draw(ModeDetails details)
             {
-                if (challenge) ShowSavedMode(SheepMode.Challenge); else ChooseChallenge();
-            }, rowFont, description: challenge ? "有进行中的挑战" : "四档难度 · 清空全部牌面");
-            DialogUi.Disclosure(panel, "无尽模式", rowLeft, 216, rowWidth, 98, () =>
-            {
-                if (endless) ShowSavedMode(SheepMode.Endless); else Begin(SheepMode.Endless, SheepDifficulty.Normal);
-            }, rowFont, description: (endless ? "可继续上次对局 · " : "") + "标准最高 " + data.EndlessBest);
-            DialogUi.Disclosure(panel, data.Tutorial == null ? "第一关热身" : "继续热身", rowLeft, 324, rowWidth, 66, () =>
-            {
-                if (data.Tutorial == null) Begin(SheepMode.Tutorial, SheepDifficulty.Normal); else Resume(SheepMode.Tutorial);
-            }, rowFont);
-            DialogUi.Disclosure(panel, "玩法设置", rowLeft, 400, rowWidth, 66, () => OpenSettings(true), rowFont);
-            DialogUi.ActionButton(panel, "返回大厅", rowLeft, 490, rowWidth, 64, () => { closeModal(); returnLobby(); });
+                // Keep the title, viewport and backdrop alive as rows expand in place.
+                for (int i = panel.childCount - 1; i >= 1; i--)
+                {
+                    var row = panel.GetChild(i).gameObject;
+                    row.SetActive(false);
+                    row.transform.SetParent(null, false);
+                    Destroy(row);
+                }
+                var rows = new DialogSheetSections(panel);
+                RectTransform expandedRow = null;
+
+                void ModeRow(string title, string description, Action select, bool expanded)
+                {
+                    const int size = 23;
+                    const float height = 98;
+                    float padding = DialogUi.DisclosureInset(rows.Width, size);
+                    var row = DialogUi.Disclosure(panel, title, rows.Inset - padding, rows.Reserve(height),
+                        rows.Width + 2 * padding, height, select, size, description: description);
+                    if (expanded) expandedRow = (RectTransform)row.transform;
+                }
+                void Collapse() => Draw(ModeDetails.None);
+                Action startChallenge = AfterMenu(panel, () => Begin(SheepMode.Challenge, data.Preferences.DefaultDifficulty));
+                Action startEndless = AfterMenu(panel, () => Begin(SheepMode.Endless, SheepDifficulty.Normal));
+                void NewChallenge()
+                {
+                    if (data.Preferences.SkipDifficultyPrompt) startChallenge();
+                    else Draw(ModeDetails.Difficulty);
+                }
+                void SavedActions(SheepMode mode, ModeDetails replacement)
+                {
+                    rows.Body("已有进行中的对局。");
+                    rows.Action(mode == SheepMode.Challenge ? "继续第二关" : "继续无尽", AfterMenu(panel, () => Resume(mode)), true);
+                    rows.Action("另开新局", () => Draw(replacement));
+                }
+                void ConfirmReplacement(ModeDetails saved, Action replace)
+                {
+                    rows.Heading("开始新的一局？");
+                    rows.Body("将替换这个模式的当前进度，其他模式的对局会保留。");
+                    rows.Action("取消", () => Draw(saved));
+                    rows.Action("开始新局", replace, true);
+                }
+
+                bool challengeExpanded = details == ModeDetails.ChallengeSave || details == ModeDetails.ReplaceChallenge || details == ModeDetails.Difficulty;
+                ModeRow("第二关挑战", hasChallenge ? "有进行中的挑战" : "四档难度 · 清空全部牌面", () =>
+                {
+                    if (challengeExpanded) Collapse();
+                    else if (hasChallenge) Draw(ModeDetails.ChallengeSave);
+                    else NewChallenge();
+                }, challengeExpanded);
+                if (details == ModeDetails.ChallengeSave) SavedActions(SheepMode.Challenge, ModeDetails.ReplaceChallenge);
+                if (details == ModeDetails.ReplaceChallenge) ConfirmReplacement(ModeDetails.ChallengeSave, NewChallenge);
+                if (details == ModeDetails.Difficulty)
+                {
+                    rows.Heading("选择第二关难度");
+                    DrawDifficulty(panel, rows, Collapse, "取消");
+                }
+
+                bool endlessExpanded = details == ModeDetails.EndlessSave || details == ModeDetails.ReplaceEndless;
+                ModeRow("无尽模式", (hasEndless ? "可继续上次对局 · " : "") + "标准最高 " + data.EndlessBest, () =>
+                {
+                    if (endlessExpanded) Collapse();
+                    else if (hasEndless) Draw(ModeDetails.EndlessSave);
+                    else startEndless();
+                }, endlessExpanded);
+                if (details == ModeDetails.EndlessSave) SavedActions(SheepMode.Endless, ModeDetails.ReplaceEndless);
+                if (details == ModeDetails.ReplaceEndless) ConfirmReplacement(ModeDetails.EndlessSave, startEndless);
+
+                rows.Entry(data.Tutorial == null ? "第一关热身" : "继续热身", AfterMenu(panel, () =>
+                {
+                    if (data.Tutorial == null) Begin(SheepMode.Tutorial, SheepDifficulty.Normal); else Resume(SheepMode.Tutorial);
+                }));
+                var preferences = rows.Entry("玩法设置", () => Draw(details == ModeDetails.Settings ? ModeDetails.None : ModeDetails.Settings));
+                if (details == ModeDetails.Settings)
+                {
+                    expandedRow = (RectTransform)preferences.transform;
+                    DrawSettings(panel, rows, Collapse, inline: true);
+                }
+                rows.Action("返回大厅", AfterMenu(panel, returnLobby));
+                rows.Finish();
+                var layout = panel.GetComponentInParent<DialogSheetLayout>();
+                layout.NormalizedPosition = 1;
+                if (expandedRow != null) layout.Reveal(expandedRow);
+            }
         }
 
-        private void ShowSavedMode(SheepMode mode)
-        {
-            bool challenge = mode == SheepMode.Challenge;
-            var panel = openModal(challenge ? "第二关挑战" : "无尽模式", 474, ShowModes);
-            UiFactory.Label(panel, "已有进行中的对局。", ReadingInset, 108, panel.rect.width - 2 * ReadingInset, 48, 24, UiFactory.Muted);
-            DialogUi.ActionButton(panel, challenge ? "继续第二关" : "继续无尽", 32, 174, 532, 68, () => Resume(mode), true);
-            DialogUi.ActionButton(panel, "另开新局", 32, 258, 532, 64, () =>
-                showDialog("开始新的一局？", "将替换这个模式的当前进度，\n其他模式的对局会保留。", "开始新局",
-                    () => { if (challenge) ChooseChallenge(); else Begin(mode, SheepDifficulty.Normal); }, "取消", () => ShowSavedMode(mode)));
-            DialogUi.ActionButton(panel, "返回模式选择", 32, 368, 532, 64, ShowModes);
-        }
+        private Action AfterMenu(RectTransform panel, Action next) =>
+            DialogSheetLayout.AfterClose(panel, () => { closeModal(); next(); });
 
         private void ChooseChallenge()
         {
             if (data.Preferences.SkipDifficultyPrompt) { Begin(SheepMode.Challenge, data.Preferences.DefaultDifficulty); return; }
-            var selected = data.Preferences.DefaultDifficulty;
-            var panel = openSheet("选择第二关难度", 540, ShowModes);
+            var panel = openSheet("选择第二关难度", 540, CheckEndState);
             var sections = new DialogSheetSections(panel);
+            DrawDifficulty(panel, sections, AfterMenu(panel, CheckEndState), "返回本局");
+            sections.Finish();
+        }
+
+        private void DrawDifficulty(RectTransform panel, DialogSheetSections sections, Action cancel, string cancelLabel)
+        {
+            var selected = data.Preferences.DefaultDifficulty;
             float choicesTop = sections.Reserve(88);
             var description = sections.Body(DifficultyDescription(selected));
             DifficultyChoices(panel, choicesTop, selected, value =>
@@ -68,22 +136,27 @@ namespace XanaduYonder.Runtime.Sheep
             }, sections.Inset);
             bool remember = false;
             sections.Switch("下次直接使用此难度", false, value => remember = value);
-            sections.Action("开始挑战", DialogSheetLayout.AfterClose(panel, () =>
+            sections.Action("开始挑战", AfterMenu(panel, () =>
             {
-                closeModal(); Suspend(); session.StartChallenge(selected, remember, NewSeed()); Save(); Refresh();
+                Suspend(); session.StartChallenge(selected, remember, NewSeed()); Save(); Refresh();
                 setStatus(warning ?? "第 2 关 · " + DifficultyName(selected) + " · 挑战开始");
             }), true);
-            sections.Action("返回模式选择", DialogSheetLayout.AfterClose(panel, ShowModes));
+            sections.Action(cancelLabel, cancel);
+        }
+
+        private void OpenSettings()
+        {
+            if (!AcceptsInput) return;
+            var panel = openSheet("旸了个旸 · 设置", 620, CheckEndState);
+            var sections = new DialogSheetSections(panel);
+            DrawSettings(panel, sections, CheckEndState, inline: false);
             sections.Finish();
         }
 
-        private void OpenSettings() { if (AcceptsInput) OpenSettings(false); }
-        private void OpenSettings(bool fromModes)
+        private void DrawSettings(RectTransform panel, DialogSheetSections sections, Action finish, bool inline)
         {
             var draft = data.Preferences.Copy();
-            Action finish = () => { closeModal(); if (fromModes || game == null) ShowModes(); else CheckEndState(); };
-            var panel = openSheet("旸了个旸 · 设置", 620, finish);
-            var sections = new DialogSheetSections(panel);
+            Action AfterEditing(Action action) => inline ? action : AfterMenu(panel, action);
             sections.Heading("第二关难度");
             float choicesTop = sections.Reserve(88);
             var description = sections.Body(DifficultyDescription(draft.DefaultDifficulty));
@@ -114,12 +187,11 @@ namespace XanaduYonder.Runtime.Sheep
             });
             float top = sections.Reserve(88);
             float half = (sections.Width - 12) / 2;
-            DialogUi.ActionButton(panel, "取消修改", sections.Inset, top, half, 88, DialogSheetLayout.AfterClose(panel, finish));
-            DialogUi.ActionButton(panel, "保存玩法设置", sections.Inset + half + 12, top, half, 88, DialogSheetLayout.AfterClose(panel, () =>
+            DialogUi.ActionButton(panel, "取消修改", sections.Inset, top, half, 88, AfterEditing(finish));
+            DialogUi.ActionButton(panel, "保存玩法设置", sections.Inset + half + 12, top, half, 88, AfterEditing(() =>
             {
                 session.SetPreferences(draft); Save(); finish();
             }), true);
-            sections.Finish();
         }
 
         private static Button[] DifficultyChoices(RectTransform panel, float top, SheepDifficulty selected, Action<SheepDifficulty> select, float inset)

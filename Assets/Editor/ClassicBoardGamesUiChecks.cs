@@ -1081,8 +1081,12 @@ namespace XanaduYonder.EditorTools
                 var lessons = (BoardLesson[])Field(typeof(BoardGamePage), "lessons").GetValue(Page);
                 int index = Array.FindIndex(lessons, lesson => lesson.Title == title);
                 Require(index >= 0, "Tutorial chapter is in the directory: " + title);
-                var scroll = NamedRect("Tutorial lessons").GetComponent<ScrollRect>();
-                var rows = scroll.content.GetComponentsInChildren<Button>();
+                var shade = NamedRect("Board modal backdrop");
+                var layout = shade.GetComponentInChildren<DialogSheetLayout>();
+                Require(layout != null && shade.GetComponentsInChildren<ScrollRect>().Length <= 1,
+                    "The lesson directory uses a single shared sheet and at most one scroll area.");
+                var rows = layout.Content.GetComponentsInChildren<Button>()
+                    .Where(button => button.transform.Find("Disclosure") != null).ToArray();
                 var directoryTitle = NamedRect("Board modal backdrop").GetComponentsInChildren<Text>().Single(label => label.text == "教程目录");
                 int selected = (int)Field(typeof(BoardGamePage), "lessonIndex").GetValue(Page);
                 Require(rows.Length == lessons.Length, "Every tutorial lesson has a navigable row.");
@@ -1093,12 +1097,34 @@ namespace XanaduYonder.EditorTools
                     Require(label.alignment == TextAnchor.MiddleLeft && row.transform.Find("Disclosure") != null
                         && Mathf.Abs(Bounds(label.rectTransform).xMin - Bounds(directoryTitle.rectTransform).xMin) < 1,
                         "Lesson names share the directory heading's visible leading edge with a trailing navigation icon.");
-                    Require((row.targetGraphic.color == UiFactory.Accent) == (i == selected),
-                        "Only the active tutorial lesson is highlighted.");
+                    Require((label.fontStyle == FontStyle.Bold) == (i == selected) && row.targetGraphic.color == DialogUi.Row,
+                        "Only the active lesson is emphasized and all lesson rows retain the same light background.");
                 }
-                float travel = scroll.content.rect.height - scroll.viewport.rect.height;
-                if (travel > 0) scroll.verticalNormalizedPosition = 1 - Mathf.Clamp01(index * 72 / travel);
-                Click((index + 1) + ". " + title);
+                TapOutsideSheet();
+                Require(!HasLabel("返回练习") && (int)Field(typeof(BoardGamePage), "lessonIndex").GetValue(Page) == selected,
+                    "Tapping the scrim returns to the same lesson without changing practice progress.");
+                Click("教程目录");
+                var pageRect = (RectTransform)Page.transform;
+                var originalOffset = pageRect.offsetMax;
+                var reopened = NamedRect("Board modal backdrop").GetComponentInChildren<DialogSheetLayout>();
+                reopened.NormalizedPosition = .45f;
+                float position = reopened.NormalizedPosition;
+                pageRect.offsetMax = originalOffset - new Vector2(0, 24);
+                Method(typeof(BoardGamePage), "Update").Invoke(Page, null);
+                Flush();
+                var resized = NamedRect("Board modal backdrop").GetComponentInChildren<DialogSheetLayout>();
+                Require(Mathf.Abs(resized.NormalizedPosition - position) < .02f,
+                    "Resizing the open directory preserves its scroll position.");
+                var target = (RectTransform)Button((index + 1) + ". " + title).transform;
+                ScrollIntoView(target);
+                Dispatch(target, target.rect.center);
+                pageRect.offsetMax = originalOffset;
+                Method(typeof(BoardGamePage), "Update").Invoke(Page, null);
+                Require(resized != null && resized.isActiveAndEnabled && resized.IsDismissing,
+                    "Resizing during dismissal preserves the selected lesson callback.");
+                FinishSheet();
+                Require((int)Field(typeof(BoardGamePage), "lessonIndex").GetValue(Page) == index,
+                    "The selected lesson starts after the sheet has dismissed.");
             }
 
             internal string SavePath(BoardGameId game) => Path.Combine(directory, BoardCatalog.Id(game) + "-v1.json");

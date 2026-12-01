@@ -120,6 +120,7 @@ namespace XanaduYonder.Runtime
         {
             var frame = CreateDialogFrame(DialogUi.Scrim, () => dismissModal?.Invoke());
             SetModalBack(SheetAction(onDismissed));
+            modalBackReturnsToLobby = onDismissed == (Action)ShowLobby;
             var panel = UiFactory.Panel(frame, "Dialog", 0, 0, 720, height, DialogUi.Surface, false);
             DialogCorners.ApplyTop(panel, DialogCorners.Sheet);
             panel.raycastTarget = true;
