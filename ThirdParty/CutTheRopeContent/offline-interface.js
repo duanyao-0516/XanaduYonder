@@ -6,6 +6,7 @@
   const features = new Set(['audio', 'copyright', 'credits', 'pause', 'progress', 'score', 'tutorial', 'visibilitychange', 'home', 'reset', 'force_english']);
   const activePointers = new Map();
   const saveFailures = new Map();
+  const reportedWrites = new WeakSet();
   let hostPaused = false, hidden = !!window.document.hidden, hostMuted = false, gameMuted = false;
   let paused = hidden, muted = false, saveFailure = null, flushGame = null, cancelGameInput = null, readScene = null, ready = false;
   function report(error) {
@@ -52,7 +53,13 @@
       } else if (operation === 'set') window.localStorage.setItem('cut-the-rope:' + key, value);
       else window.localStorage.removeItem('cut-the-rope:' + key);
       saveFailures.delete(key);
-    } catch (error) { saveFailures.set(key, error); report(error); throw error; }
+    } catch (error) {
+      saveFailures.set(key, {operation, value});
+      reportedWrites.add(error);
+      if (native && native.reportSaveFailure) native.reportSaveFailure(String(error.message || error));
+      else report(error);
+      throw error;
+    }
   }
   const storage = {
     getItem(key) {
@@ -122,16 +129,30 @@
       return { ready, scene, canReturnToHall: ready && scene === 'FamobiMenuScene' };
     },
     flush() {
+      if (saveFailure !== null || saveFailures.size) return false;
       try { if (flushGame) flushGame(); }
-      catch (error) { if (![...saveFailures.values()].includes(error)) { report(error); saveFailure = error; } }
+      catch (error) { if (!reportedWrites.has(error)) { report(error); saveFailure = error; } }
       return saveFailure === null && saveFailures.size === 0;
+    },
+    retrySave() {
+      // Keep the operation as well as its key: an auxiliary flag or deletion may
+      // not be reproduced by the original game's progress serializer.
+      if (saveFailure !== null) return false;
+      try {
+        for (const [key, pending] of saveFailures) write(pending.operation, key, pending.value);
+      } catch (error) { return false; }
+      return !ready || this.flush();
     }
   });
   window.addEventListener('pointerdown', event => activePointers.set(event.pointerId, event), true);
   window.addEventListener('pointermove', event => { if (activePointers.has(event.pointerId)) activePointers.set(event.pointerId, event); }, true);
   for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, event => activePointers.delete(event.pointerId), true);
-  window.document.addEventListener('visibilitychange', () => { hidden = !!window.document.hidden; updatePause(); if (hidden) window.CutTheRopeOffline.flush(); });
-  window.addEventListener('pagehide', () => window.CutTheRopeOffline.flush());
-  window.addEventListener('error', event => report(event.error || event.message));
-  window.addEventListener('unhandledrejection', event => report(event.reason));
+  function saveOnHide() {
+    // The native pause/exit transaction already owns the write when it hides the WebView.
+    if (!(native && hostPaused)) window.CutTheRopeOffline.flush();
+  }
+  window.document.addEventListener('visibilitychange', () => { hidden = !!window.document.hidden; updatePause(); if (hidden) saveOnHide(); });
+  window.addEventListener('pagehide', saveOnHide);
+  window.addEventListener('error', event => { if (!reportedWrites.has(event.error)) report(event.error || event.message); });
+  window.addEventListener('unhandledrejection', event => { if (!reportedWrites.has(event.reason)) report(event.reason); });
 })(window);

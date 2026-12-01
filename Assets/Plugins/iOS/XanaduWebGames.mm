@@ -179,6 +179,8 @@ static NSDictionary *CutSave(NSDictionary *request)
 @property(nonatomic) BOOL ready;
 @property(nonatomic) BOOL finished;
 @property(nonatomic) BOOL fault;
+@property(nonatomic) BOOL cutWriteFailed;
+@property(nonatomic) BOOL cutRetryPending;
 @property(nonatomic) BOOL ownsUnityPause;
 @property(nonatomic) BOOL previousIdleTimerDisabled;
 @property(nonatomic) BOOL polling;
@@ -280,7 +282,7 @@ static NSDictionary *CutSave(NSDictionary *request)
       @"(function(){function send(type,message){webkit.messageHandlers.xanadu.postMessage({type:type,message:message,generation:__XANADU_GENERATION__});}"
        "function save(operation,key,value){var r=JSON.parse(window.prompt('__xanadu_cut_save__',JSON.stringify({operation:operation,key:key,value:value,generation:__XANADU_GENERATION__})));"
        "if(!r||!r.ok)throw Error(r&&r.error||'Native save failed');return r;}"
-       "window.CutTheRopeNative=Object.freeze({ready:function(){send('ready');},reportError:function(e){send('error',String(e));},"
+       "window.CutTheRopeNative=Object.freeze({ready:function(){send('ready');},reportError:function(e){send('error',String(e));},reportSaveFailure:function(e){send('save-error',String(e));},"
        "readSave:function(k){return save('read',k).value;},writeSave:function(k,v){return save('write',k,v).ok;},removeSave:function(k){return save('remove',k).ok;}});})();" :
       [NSString stringWithFormat:@"window.%@=Object.freeze({postMessage:function(value){webkit.messageHandlers.xanadu.postMessage(Object.assign(JSON.parse(value),{generation:__XANADU_GENERATION__}));}});", self.isBombIt ? @"BombItNative" : @"LevelDevilNative"];
     // WKWebView owns a separate web audio session; match the Unity playback policy.
@@ -386,7 +388,7 @@ static NSDictionary *CutSave(NSDictionary *request)
 - (void)reloadPage
 {
     self.generation++; self.lifecycleRevision++; self.ready = NO; self.configured = NO; self.polling = NO;
-    [self clearFailureUI]; self.fault = NO; self.pendingFailure = nil; self.exitRequest = nil;
+    [self clearFailureUI]; self.fault = NO; self.cutWriteFailed = NO; self.cutRetryPending = NO; self.pendingFailure = nil; self.exitRequest = nil;
     self.viewportBounds = CGRectZero;
     self.loadingElapsed = 0; self.statusElapsed = 0; self.loading.hidden = NO; self.closeButton.enabled = YES;
     self.closeButton.hidden = YES;
@@ -416,6 +418,11 @@ static NSDictionary *CutSave(NSDictionary *request)
     if (self.hasFeedbackSettings && [type isEqual:@"feedback-settings"]) { [self receiveWebFeedbackSettings:body]; return; }
     if (self.hasFeedbackSettings && [type isEqual:@"haptic"]) { [self receiveWebHaptic:body]; return; }
     if ([type isEqual:@"ready"]) { [self becameReady]; return; }
+    if (self.isCut && [type isEqual:@"save-error"]) {
+        self.cutWriteFailed = YES;
+        [self showFailure:[body[@"message"] isKindOfClass:NSString.class] ? body[@"message"] : @"本次进度尚未保存。"];
+        return;
+    }
     if ([type isEqual:@"exit-intent"]) { [self requestClose]; return; }
     if ([type isEqual:@"exit-ready"] && self.exitRequest && [body[@"requestId"] isEqual:self.exitRequest]) { [self finish:nil]; return; }
     if ([type isEqual:@"exit-error"] && self.exitRequest && [body[@"requestId"] isEqual:self.exitRequest]) {
@@ -455,7 +462,19 @@ static NSDictionary *CutSave(NSDictionary *request)
 }
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error { if (navigation == self.navigation && error.code != NSURLErrorCancelled) [self showFailure:error.localizedDescription]; }
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error { if (navigation == self.navigation && error.code != NSURLErrorCancelled) [self showFailure:error.localizedDescription]; }
-- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView { self.ready = NO; [self showFailure:self.isBombIt ? @"游戏页面已被系统停止。重新加载后可继续最近保存的闯关关卡，地图会重新生成。" : @"游戏页面已被系统停止。重新加载会恢复最近一次已保存的进度。"]; }
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView
+{
+    if (self.finished || self.web != webView) return;
+    if (self.isCut) {
+        // Only the old renderer held uncommitted writes. A fresh renderer must load the last durable save.
+        self.generation++;
+        self.cutWriteFailed = NO;
+        self.cutRetryPending = NO;
+        [self clearFailureUI];
+    }
+    self.ready = NO;
+    [self showFailure:self.isBombIt ? @"游戏页面已被系统停止。重新加载后可继续最近保存的闯关关卡，地图会重新生成。" : @"游戏页面已被系统停止。重新加载会恢复最近一次已保存的进度。"];
+}
 - (void)evaluate:(NSString *)script completion:(void (^)(id, NSError *))completion
 {
     if (self.finished || !self.web) return;
@@ -613,7 +632,7 @@ static NSDictionary *CutSave(NSDictionary *request)
     NSString *script;
     if (self.isZhaoyun) script = [NSString stringWithFormat:@"window.XanaduZhaoyun.setActive(%@,%@);", running ? @"true" : @"false", self.fault ? @"false" : @"true"];
     else if (self.isCut) script = [NSString stringWithFormat:@"window.CutTheRopeOffline.setHostPaused(%@);window.CutTheRopeOffline.setSoundEnabled(%@);%@",
-        running ? @"false" : @"true", audible ? @"true" : @"false", running || self.fault ? @"true;" : @"window.CutTheRopeOffline.flush();"];
+        running ? @"false" : @"true", audible ? @"true" : @"false", running || self.fault || self.exitRequest ? @"true;" : @"window.CutTheRopeOffline.flush();"];
     else script = [NSString stringWithFormat:@"%@window.%@.setHostState(%@,%@);true;",
         self.isBombIt ? @"" : @"window.LevelDevilHost.setHallButtonFirstScreenOnly(true);", self.eventHostObject,
         running ? @"true" : @"false", audible ? @"true" : @"false"];
@@ -632,7 +651,7 @@ static NSDictionary *CutSave(NSDictionary *request)
     [self applyState];
     if (self.isZhaoyun || self.isCut) {
         NSString *script = self.isZhaoyun ? @"window.XanaduZhaoyun.exit();" :
-            @"window.CutTheRopeOffline.setHostPaused(true);window.CutTheRopeOffline.setSoundEnabled(false);window.CutTheRopeOffline.flush();";
+            @"window.CutTheRopeOffline.flush();";
         [self evaluate:script completion:^(id result, NSError *error) {
             if (![self.exitRequest isEqual:request]) return;
             BOOL okay = self.isZhaoyun ? [result isKindOfClass:NSDictionary.class] && [result[@"ok"] boolValue] : [result isEqual:@YES];
@@ -643,20 +662,35 @@ static NSDictionary *CutSave(NSDictionary *request)
 }
 - (void)retry
 {
+    if (self.isCut && (self.ready || self.cutWriteFailed)) {
+        if (!self.fault || self.cutRetryPending) return;
+        self.cutRetryPending = YES;
+        [self clearFailureUI];
+        self.pendingFailure = nil;
+        BOOL needsReload = !self.ready;
+        [self evaluate:@"window.CutTheRopeOffline.retrySave();" completion:^(id result, NSError *error) {
+            self.cutRetryPending = NO;
+            if (error || ![result isEqual:@YES]) { [self showFailure:error.localizedDescription ?: @"保存仍未完成，请重试。"]; return; }
+            self.cutWriteFailed = NO;
+            if (self.exitRequest) [self finish:nil];
+            else if (needsReload) [self reloadPage];
+            else { [self clearFailureUI]; self.fault = NO; self.pendingFailure = nil; [self applyState]; }
+        }];
+        return;
+    }
     [self clearFailureUI]; self.pendingFailure = nil; self.fault = NO;
     if (!self.ready) { [self reloadPage]; return; }
     BOOL closing = self.exitRequest != nil;
     self.exitRequest = nil; self.closeButton.enabled = YES;
     // Clear only the failed host transaction. Preserve original gameplay state.
-    if (!self.isZhaoyun && !self.isCut) {
+    if (!self.isZhaoyun) {
         [self evaluate:[NSString stringWithFormat:@"window.%@.cancelExit();true;", self.eventHostObject] completion:^(__unused id result, NSError *error) {
             if (error) [self showFailure:error.localizedDescription];
             else { [self applyState]; if (closing) [self requestClose]; }
         }];
     } else {
-        NSString *flush = self.isZhaoyun ? @"window.XanaduZhaoyun.setActive(false);" : @"window.CutTheRopeOffline.flush();";
-        [self evaluate:flush completion:^(id result, NSError *error) {
-            BOOL okay = self.isZhaoyun ? [result isKindOfClass:NSDictionary.class] && [result[@"ok"] boolValue] : [result isEqual:@YES];
+        [self evaluate:@"window.XanaduZhaoyun.setActive(false);" completion:^(id result, NSError *error) {
+            BOOL okay = [result isKindOfClass:NSDictionary.class] && [result[@"ok"] boolValue];
             if (error || !okay) { if (closing) self.exitRequest = NSUUID.UUID.UUIDString; [self showFailure:error.localizedDescription ?: @"保存仍未完成，请重试。"]; }
             else if (closing) [self requestClose];
             else [self applyState];
@@ -733,8 +767,9 @@ static NSDictionary *CutSave(NSDictionary *request)
     detail.textColor = [UIColor colorWithWhite:.25 alpha:1];
     [items addArrangedSubview:detail];
     [items setCustomSpacing:16 afterView:detail];
-    [items addArrangedSubview:[self failureButton:self.ready ? (self.isBombIt ? @"重试" : @"重试保存") : @"重新加载" action:@selector(retry)]];
-    [items addArrangedSubview:[self failureButton:self.ready && !self.isBombIt ? @"返回大厅（未确认本次保存）" : @"返回大厅" action:@selector(leaveAfterFailure)]];
+    BOOL canRetrySave = self.ready || self.cutWriteFailed;
+    [items addArrangedSubview:[self failureButton:canRetrySave ? (self.isBombIt ? @"重试" : @"重试保存") : @"重新加载" action:@selector(retry)]];
+    [items addArrangedSubview:[self failureButton:canRetrySave && !self.isBombIt ? @"返回大厅（未确认本次保存）" : @"返回大厅" action:@selector(leaveAfterFailure)]];
     if (self.exitRequest && !self.isZhaoyun && !self.isCut)
         [items addArrangedSubview:[self failureButton:@"留在游戏" action:@selector(cancelFailedExit)]];
     else [items addArrangedSubview:[self failureButton:@"关闭" action:@selector(collapseFailure)]];

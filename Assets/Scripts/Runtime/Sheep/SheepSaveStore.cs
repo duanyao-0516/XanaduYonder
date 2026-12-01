@@ -6,13 +6,11 @@ namespace XanaduYonder.Runtime.Sheep
 {
     public sealed class SheepSaveStore
     {
-        private readonly string directory;
         public string SavePath { get; private set; }
 
         public SheepSaveStore(string directory)
         {
             if (string.IsNullOrWhiteSpace(directory)) throw new ArgumentException("Save directory is missing.", nameof(directory));
-            this.directory = directory;
             SavePath = Path.Combine(directory, "sheep-v2.json");
         }
 
@@ -32,24 +30,11 @@ namespace XanaduYonder.Runtime.Sheep
         public bool TrySave(SheepSaveData data, out string error)
         {
             error = null;
-            var temporary = SavePath + ".tmp";
             try
             {
                 // Validate before touching any file; failed model updates retain the last committed game.
                 var bytes = new UTF8Encoding(false).GetBytes(SheepSaveCodec.Encode(data));
-                Directory.CreateDirectory(directory);
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush(true);
-                }
-                if (File.Exists(SavePath))
-                {
-                    var previousIsValid = TryRead(SavePath, out var previous, out var readError);
-                    // A corrupt primary must never overwrite the last good backup.
-                    File.Replace(temporary, SavePath, previousIsValid ? SavePath + ".bak" : null);
-                }
-                else File.Move(temporary, SavePath);
+                AtomicSaveFile.Write(SavePath, bytes, path => TryRead(path, out _, out _), archiveInvalidPrimary: false);
                 return true;
             }
             catch (Exception exception) when (IsStorageFailure(exception) || exception is ArgumentException)

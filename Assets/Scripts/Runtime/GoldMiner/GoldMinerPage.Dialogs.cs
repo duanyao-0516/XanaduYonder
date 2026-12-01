@@ -255,14 +255,7 @@ namespace XanaduYonder.Runtime.GoldMiner
             float statsY = coop ? (failed ? 225 : 198) : 360;
             var stats = BorderedPanel(panel, "Result amounts", 38, statsY, w - 76, coop ? 86 : 138,
                 UiFactory.Hex("F7EACF"), UiFactory.Hex("DEC99E"), 23, 2);
-            float sw = stats.rectTransform.rect.width, sh = stats.rectTransform.rect.height;
-            ArtIcon(stats.transform, "Result coin", "objects/ui_gold_coin", 16, sh * .24f, sh * .52f, sh * .52f);
-            ArtIcon(stats.transform, "Result target", "ui/hud-icon-atlas", sw * .51f + 10, sh * .24f, sh * .49f, sh * .52f, "target_flag");
-            TextLabel(stats.transform, coop ? "团队资金" : "本局资金", sh * .75f, sh * .1f, sw * .5f - sh * .8f, sh * .32f, 20, Forest, TextAnchor.MiddleLeft, true);
-            TextLabel(stats.transform, state.Cash.ToString(), sh * .75f, sh * .42f, sw * .5f - sh * .8f, sh * .5f, 35, Forest, TextAnchor.MiddleLeft, true);
-            Divider(stats.transform, sw * .5f, 18, 1, sh - 36);
-            TextLabel(stats.transform, "过关目标", sw * .51f + sh * .66f, sh * .1f, sw * .49f - sh * .72f, sh * .32f, 20, Forest, TextAnchor.MiddleLeft, true);
-            TextLabel(stats.transform, state.Target.ToString(), sw * .51f + sh * .66f, sh * .42f, sw * .49f - sh * .72f, sh * .5f, 35, Forest, TextAnchor.MiddleLeft, true);
+            LayoutResultAmounts(stats.rectTransform, state, coop);
             if (failed)
                 TextLabel(panel, "还差  " + Math.Max(0, state.Target - state.Cash), 38, coop ? 323 : 522, w - 76, coop ? 62 : 88, 40,
                     UiFactory.Hex("B97508"), TextAnchor.MiddleCenter, true);
@@ -294,6 +287,60 @@ namespace XanaduYonder.Runtime.GoldMiner
             }
             modalBack = ShowSelection;
             DialogOutsideTap.Bind(modal.GetComponent<Image>(), CloseModal);
+        }
+
+        private void LayoutResultAmounts(RectTransform container, GoldMinerState state, bool coop)
+        {
+            float w = container.rect.width, h = container.rect.height;
+            var cash = TextLabel(container, state.Cash.ToString(), 0, 0, w, h, 35, Forest, TextAnchor.MiddleLeft, true);
+            var target = TextLabel(container, state.Target.ToString(), 0, 0, w, h, 35, Forest, TextAnchor.MiddleLeft, true);
+            var cashTitle = TextLabel(container, coop ? "团队资金" : "本局资金", 0, 0, w, h, 20, Forest, TextAnchor.MiddleLeft, true);
+            var targetTitle = TextLabel(container, "过关目标", 0, 0, w, h, 20, Forest, TextAnchor.MiddleLeft, true);
+            var coin = UiFactory.Rect(container, "Coin slot", 0, 0, 1, 1);
+            var flag = UiFactory.Rect(container, "Target slot", 0, 0, 1, 1);
+            ArtIcon(coin, "Result coin", "objects/ui_gold_coin", 0, 0, h * .52f, h * .52f);
+            ArtIcon(flag, "Result target", "ui/hud-icon-atlas", 0, 0, h * .49f, h * .52f, "target_flag");
+            var rule = UiFactory.Panel(container, "Separator", 0, 0, 1, 1, UiFactory.Hex("C7B990"), false).rectTransform;
+            float cashWidth = w * .5f - h * .8f, targetWidth = w * .49f - h * .72f;
+            container.GetComponentInParent<DialogTypography>().FitContent(() =>
+            {
+                bool rows = cash.preferredWidth > cashWidth || target.preferredWidth > targetWidth;
+                float iconHeight = rows ? Mathf.Min(42, h * .3f) : h * .52f;
+                coin.localScale = flag.localScale = Vector3.one * (iconHeight / (h * .52f));
+                cash.alignment = target.alignment = rows ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
+                if (rows)
+                {
+                    float half = h * .5f;
+                    float titleX = 16 + iconHeight + 10;
+                    float titleWidth = Mathf.Ceil(Mathf.Max(cashTitle.preferredWidth, targetTitle.preferredWidth));
+                    float valueX = titleX + titleWidth + 12;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float y = i * half;
+                        var icon = i == 0 ? coin : flag;
+                        icon.anchoredPosition = new Vector2(16, -y - (half - iconHeight) * .5f);
+                        Place(i == 0 ? cashTitle.rectTransform : targetTitle.rectTransform, titleX, y, titleWidth, half);
+                        Place(i == 0 ? cash.rectTransform : target.rectTransform, valueX, y, w - valueX - 16, half);
+                    }
+                    Place(rule, 16, half, w - 32, 1);
+                }
+                else
+                {
+                    coin.anchoredPosition = new Vector2(16, -h * .24f);
+                    flag.anchoredPosition = new Vector2(w * .51f + 10, -h * .24f);
+                    Place(cashTitle.rectTransform, h * .75f, h * .1f, cashWidth, h * .32f);
+                    Place(cash.rectTransform, h * .75f, h * .42f, cashWidth, h * .5f);
+                    Place(targetTitle.rectTransform, w * .51f + h * .66f, h * .1f, targetWidth, h * .32f);
+                    Place(target.rectTransform, w * .51f + h * .66f, h * .42f, targetWidth, h * .5f);
+                    Place(rule, w * .5f, 18, 1, h - 36);
+                }
+            });
+
+            void Place(RectTransform rect, float x, float y, float width, float height)
+            {
+                rect.anchoredPosition = new Vector2(x, -y);
+                rect.sizeDelta = new Vector2(width, height);
+            }
         }
 
         private void Contribution(Transform parent, int player, float x, float y, float width, long value)
@@ -348,9 +395,9 @@ namespace XanaduYonder.Runtime.GoldMiner
                 32, Forest, TextAnchor.MiddleCenter, true);
         }
 
-        private void ShowOperationError(Action retry, bool returnToLobby = false)
+        private void ShowOperationError(Action retry, bool returnToLobby = false, string detail = null)
         {
-            var panel = Dialog("暂时无法继续", message ?? "屏幕切换尚未完成，请重试。", 410);
+            var panel = Dialog("暂时无法继续", detail ?? message ?? "屏幕切换尚未完成，请重试。", 410);
             float w = panel.rect.width;
             Action cancel = returnToLobby ? lobby : ShowSelection;
             DialogUi.ActionButton(panel, returnToLobby ? "返回大厅" : "返回模式", 28, panel.rect.height - 82, 170, 58, cancel, false);

@@ -19,6 +19,12 @@ namespace XanaduYonder.Runtime.BakeryBasket
 
         internal BakeryModelCache(BakeryThemeCatalog catalog)
         {
+            try { Load(catalog); }
+            catch { Dispose(); throw; }
+        }
+
+        private void Load(BakeryThemeCatalog catalog)
+        {
             for (int kind = 0; kind < Shapes.Length; kind++)
             {
                 if (catalog.Theme == BakeryTheme.Pastry && BakeryFood.IsImported(kind))

@@ -8,11 +8,101 @@ namespace XanaduYonder.EditorTools
 {
     internal static class DialogTypographyChecks
     {
+        internal static void CheckCompactText(Transform owner, string messagePrefix)
+        {
+            var type = owner.GetComponentInParent<DialogTypography>() ?? owner.GetComponentInChildren<DialogTypography>();
+            var message = owner.GetComponentsInChildren<Text>().Single(t => t.text.StartsWith(messagePrefix, StringComparison.Ordinal));
+            var panel = (RectTransform)message.transform.parent;
+            var actions = panel.GetComponentsInChildren<Button>().Where(b => b.GetComponentInChildren<Text>() != null &&
+                b.GetComponentInChildren<Text>().text != "×").ToArray();
+            Canvas.ForceUpdateCanvases();
+            int initialSize = message.fontSize;
+            type.SetTextScale(1.6f);
+            try
+            {
+                Canvas.ForceUpdateCanvases();
+                Canvas.ForceUpdateCanvases();
+                float bottom = -message.rectTransform.anchoredPosition.y + message.rectTransform.rect.height;
+                Require(message.fontSize >= initialSize * 1.45f &&
+                    message.rectTransform.rect.height + 1 >= message.preferredHeight,
+                    "The real confirmation fits every line at 1.6× system text: " + messagePrefix);
+                Require(actions.Length > 0 && actions.All(b =>
+                {
+                    var rect = (RectTransform)b.transform;
+                    return -rect.anchoredPosition.y >= bottom + 12 &&
+                        -rect.anchoredPosition.y + rect.rect.height <= panel.rect.height - 12;
+                }), "No scaled paragraph covers an operation: " + messagePrefix);
+            }
+            finally { type.SetTextScale(1); Canvas.ForceUpdateCanvases(); }
+        }
+
         internal static void Run()
         {
+            CheckMenuContrast();
             CheckWindow(new Vector2(720, 1320), 720);
             CheckWindow(new Vector2(540, 990), 540);
             CheckWindow(new Vector2(800, 360), 540);
+        }
+
+        private static void CheckMenuContrast()
+        {
+            var root = new GameObject("Menu contrast", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+                var bounds = (RectTransform)root.transform;
+                bounds.sizeDelta = new Vector2(720, 1320);
+                var hud = UiFactory.Label(bounds, "局内状态", 0, 0, 200, 40, 22, UiFactory.Muted);
+                var shade = UiFactory.Panel(bounds, "Menu contrast overlay", 0, 0, 720, 1320, DialogUi.Scrim, false);
+                DialogTypography.Attach(shade);
+                var surface = UiFactory.Panel(shade.transform, "Surface", 0, 0, 720, 860, DialogUi.Surface);
+                var note = UiFactory.Label(surface.transform, "设置说明", 20, 60, 680, 60, 42, UiFactory.Muted);
+                var art = UiFactory.Panel(surface.transform, "Custom artwork", 0, 700, 400, 60, UiFactory.Hex("F8E3BC"));
+                var artworkCaption = UiFactory.Label(art.transform, "画面原注", 0, 0, 320, 40, 24, UiFactory.Muted);
+                UiFactory.Label(surface.transform, "标题", 20, 0, 300, 60, 46, UiFactory.Ink, style: FontStyle.Bold);
+                var row = DialogUi.Disclosure(surface.transform, "玩法", 20, 130, 680, 88, () => {}, description: "玩法说明");
+                var off = DialogUi.SwitchRow(surface.transform, "声音", 20, 240, 680, 88, false, _ => {});
+                var on = DialogUi.SwitchRow(surface.transform, "触感", 20, 350, 680, 88, true, _ => {});
+                var secondary = DialogUi.ActionButton(surface.transform, "取消", 20, 460, 680, 80, () => {});
+                var primary = DialogUi.ActionButton(surface.transform, "完成", 20, 550, 680, 80, () => {}, true);
+                var destructive = DialogUi.ActionButton(surface.transform, "清空", 20, 640, 680, 80, () => {}, destructive: true);
+                Canvas.ForceUpdateCanvases();
+                CheckContrast(note.color, surface.color, 4.5f, "Standard sheet note");
+                Require(Em(note) <= DialogTypography.Note + .01f && hud.color == UiFactory.Muted && artworkCaption.color == UiFactory.Muted,
+                    "Menu notes keep their type size and leave gameplay and artwork colors intact");
+                CheckControlContrast(row, row.transform.Find("Row description").GetComponent<Text>(), 4.5f);
+                CheckControlContrast(row, row.transform.Find("Disclosure").GetComponent<Graphic>(), 3);
+                foreach (var action in new[] { secondary, primary, destructive, off, on })
+                    CheckControlContrast(action, action.GetComponentInChildren<Text>(), 4.5f);
+                foreach (var toggle in new[] { off, on })
+                {
+                    var track = toggle.transform.Find("Switch track").GetComponent<Image>();
+                    var thumb = track.transform.Find("Thumb").GetComponent<Image>();
+                    CheckControlContrast(toggle, track, 3);
+                    CheckContrast(thumb.color, track.color, 3, "Switch thumb on " + toggle.name);
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        internal static void CheckControlContrast(Button control, Graphic foreground, float minimum)
+        {
+            var state = control.colors;
+            foreach (var tint in new[] { state.normalColor, state.highlightedColor, state.pressedColor, state.selectedColor })
+                CheckContrast(foreground.color, control.targetGraphic.color * tint * state.colorMultiplier, minimum, control.name + "/" + foreground.name);
+        }
+
+        internal static void CheckContrast(Color foreground, Color background, float minimum, string role)
+        {
+            float Luminance(Color color)
+            {
+                float Linear(float c) => c <= .04045f ? c / 12.92f : Mathf.Pow((c + .055f) / 1.055f, 2.4f);
+                return .2126f * Linear(color.r) + .7152f * Linear(color.g) + .0722f * Linear(color.b);
+            }
+            Require(background.a >= .999f, role + " requires its composited opaque background for contrast measurement");
+            float a = Luminance(Color.Lerp(background, foreground, foreground.a)), b = Luminance(background);
+            float ratio = (Mathf.Max(a, b) + .05f) / (Mathf.Min(a, b) + .05f);
+            Require(ratio >= minimum, role + " contrast " + ratio.ToString("F3") + " must reach " + minimum);
         }
 
         internal static void CheckProductionSheet(Button action, string heading, bool lobby = false)
@@ -28,6 +118,32 @@ namespace XanaduYonder.EditorTools
             Require(Inset(content, title.rectTransform) >= 19.2f, heading + " keeps at least twenty logical units of title margin");
             Require(Length((RectTransform)action.transform, action.image.rectTransform.rect.height) >= 43,
                 heading + " preserves the original 44-unit action target");
+            var paired = surface.GetComponentsInChildren<DialogSwitch>()
+                .Where(s => s.name == "声音" || s.name == "触感").ToArray();
+            Require(paired.Length == 2, heading + " exposes both feedback controls");
+            var type = surface.GetComponentInParent<DialogTypography>();
+            var original = paired.Select(s => (RectTransform)s.transform).Select(r => r.rect.size).ToArray();
+            var originalFonts = paired.Select(s => s.GetComponentInChildren<Text>().fontSize).ToArray();
+            type.SetTextScale(1.6f);
+            try
+            {
+                Canvas.ForceUpdateCanvases();
+                Canvas.ForceUpdateCanvases();
+                for (int i = 0; i < paired.Length; i++)
+                {
+                    var label = paired[i].GetComponentInChildren<Text>();
+                    var labelRect = label.rectTransform;
+                    var track = (RectTransform)paired[i].transform.Find("Switch track");
+                    // The chess footer can be outside the current ScrollRect viewport.
+                    var generated = new TextGenerator();
+                    generated.Populate(label.text, label.GetGenerationSettings(labelRect.rect.size));
+                    Require(label.fontSize >= originalFonts[i] * 1.5f && labelRect.rect.width + .1f >= label.preferredWidth &&
+                        generated.lineCount == 1, "At 1.6× the real feedback label fits on one line: " + label.text);
+                    Require(labelRect.anchoredPosition.x >= 0 && labelRect.anchoredPosition.x + labelRect.rect.width < track.anchoredPosition.x &&
+                        ((RectTransform)paired[i].transform).rect.size == original[i], "Large text leaves switch track and touch area intact: " + label.text);
+                }
+            }
+            finally { type.SetTextScale(1); Canvas.ForceUpdateCanvases(); }
         }
 
         private static void CheckWindow(Vector2 size, float designWidth)
@@ -92,6 +208,22 @@ namespace XanaduYonder.EditorTools
                 Canvas.ForceUpdateCanvases();
                 Require(Em(rebuilt) <= 13.6f && title.fontSize == oldTitle && hud.fontSize == 43,
                     "Changing language or rendering repeatedly preserves existing type sizes and unrelated gameplay text");
+                var type = shade.GetComponent<DialogTypography>();
+                var originalActionSize = primary.GetComponentInChildren<Text>().fontSize;
+                var originalActionTop = primary.transform.localPosition.y;
+                reading.text = string.Concat(Enumerable.Repeat("可访问性说明文字。", 14));
+                type.SetTextScale(1.6f);
+                Canvas.ForceUpdateCanvases();
+                Canvas.ForceUpdateCanvases();
+                Require(title.fontSize >= oldTitle * 1.5f && primary.GetComponentInChildren<Text>().fontSize >= originalActionSize * 1.5f,
+                    "A larger system text scale increases heading and action fonts exactly once");
+                Require(reading.rectTransform.rect.height + 1 >= reading.preferredHeight &&
+                    primary.transform.localPosition.y < originalActionTop && hud.fontSize == 43,
+                    "Wrapped reading rows grow and later actions move down without changing the gameplay HUD");
+                type.SetTextScale(1);
+                Canvas.ForceUpdateCanvases();
+                Require(title.fontSize == oldTitle && Mathf.Abs(primary.transform.localPosition.y - originalActionTop) < 1,
+                    "Restoring the default text scale restores the original menu geometry");
             }
             finally { UnityEngine.Object.DestroyImmediate(window); }
         }

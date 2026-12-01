@@ -172,8 +172,45 @@ namespace XanaduYonder.EditorTools
                     "The switch persists the new value and keeps its stable caption");
                 Require(Get<GameObject>(shell, "modal") == settings && !File.Exists(jumpStore.SavePath + ".bak"),
                     "The settings sheet remains open and no unrelated save is written");
+                var untouchedTime = File.GetLastWriteTimeUtc(jumpStore.SavePath);
+                Invoke(shell, "OnApplicationFocus", false);
+                Invoke(shell, "OnApplicationPause", true);
+                Invoke(shell, "OnApplicationPause", false);
+                Invoke(shell, "OnApplicationFocus", true);
                 Invoke(shell, "OnApplicationQuit");
-                Require(File.Exists(jumpStore.SavePath + ".bak"), "The full exit checkpoint still saves the initialized Jump page");
+                Require(!File.Exists(jumpStore.SavePath + ".bak") && File.GetLastWriteTimeUtc(jumpStore.SavePath) == untouchedTime,
+                    "Focus, pause, resume and exit leave a healthy inactive Jump primary and backup untouched");
+
+                // This fixture continues with a new interaction after simulating application exit.
+                Invoke(shell, "OnApplicationPause", false);
+                var pageType = typeof(AppController).GetNestedType("Page", System.Reflection.BindingFlags.NonPublic);
+                var jumpRoute = Enum.Parse(pageType, "Jump");
+                Directory.CreateDirectory(jumpStore.SavePath + ".tmp");
+                Invoke(shell, "Checkpoint", jumpRoute);
+                Require(jump.SaveError != null, "An active Jump write failure retains its retry");
+                Directory.Delete(jumpStore.SavePath + ".tmp");
+                Invoke(shell, "Save");
+                Require(jump.SaveError == null && File.Exists(jumpStore.SavePath + ".bak"),
+                    "A later lifecycle checkpoint retries the failed owner after changing routes");
+                var recoveredTime = File.GetLastWriteTimeUtc(jumpStore.SavePath);
+                Invoke(shell, "Save");
+                Require(File.GetLastWriteTimeUtc(jumpStore.SavePath) == recoveredTime,
+                    "After recovery the inactive game is removed from the retry set");
+                Invoke(shell, "CloseModal");
+                Set(shell, "activePage", Enum.Parse(pageType, "Lobby"));
+                var partialRoot = new GameObject("Interrupted initial construction");
+                Action interrupted = () => throw new InvalidOperationException("Injected page initialization failure");
+                Require(!(bool)Invoke(shell, "TryInitializeGameRoot", partialRoot, interrupted),
+                    "A failed first-entry construction reports the resource error");
+                Require(partialRoot == null && Get<GameObject>(shell, "modal") != null,
+                    "The half-built page is removed before showing the dismissible error");
+                Invoke(shell, "CloseModal");
+                Require((bool)Invoke(shell, "CanEnterFromLobby"), "The lobby can retry the same entry after dismissing the error");
+                var retryRoot = new GameObject("Successful second construction");
+                retryRoot.transform.SetParent(root.transform, false);
+                bool initialized = false;
+                Require((bool)Invoke(shell, "TryInitializeGameRoot", retryRoot, (Action)(() => initialized = true)) && initialized,
+                    "The second initializer executes on a fresh root");
                 Debug.Log("HOST_SAVE_ISOLATION_PASS");
             }
             finally

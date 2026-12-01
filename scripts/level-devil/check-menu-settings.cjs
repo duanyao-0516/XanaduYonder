@@ -1,6 +1,6 @@
 // Real bundled engine, computer-only. Native preference persistence/ACK is mocked;
 // native journal semantics and physical audio/haptics require separate validation.
-const { settingsMetrics, swipeSettings } = require('../../Tests/WebDialogs/metrics.cjs');
+const { captureSheet, readingSheet, settingsMetrics, swipeSettings } = require('../../Tests/WebDialogs/metrics.cjs');
 const { sheetMotion } = require('../../Tests/WebDialogs/motion.cjs');
 const fs=require('fs'),path=require('path'),assert=require('assert/strict'),crypto=require('crypto');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright-core');
@@ -36,7 +36,19 @@ fs.mkdirSync(out,{recursive:true});
  failNext=true;await page.locator('#level-sound').tap();await page.waitForFunction(()=>!document.querySelector('#level-feedback-retry').hidden);assert.equal(await page.evaluate(()=>__test.E.engine.getGameAttribute('Volume')),0);await page.locator('#level-feedback-retry').tap();await page.waitForFunction(()=>document.querySelector('#level-sound').getAttribute('aria-checked')==='true');assert.equal(await page.evaluate(()=>__test.classes['com.stencyl.models.SoundChannel'].masterVolume),1);
  hold=true;await page.locator('#level-sound').tap();const old=report.messages.filter(m=>m.type==='feedback-settings').at(-1);token='level-native-2';await page.evaluate(v=>LevelDevilHost.configureFeedback(v),{token,soundEnabled:true,hapticsEnabled:true});await page.evaluate(v=>LevelDevilHost.feedbackSettingsResult(v),{...old,ok:true,soundEnabled:false,hapticsEnabled:false});assert.equal(await page.evaluate(()=>__test.E.engine.getGameAttribute('Volume')),100);hold=false;
  await page.evaluate(()=>{__test.E.engine.pause();LevelDevilHost.setHostState(false,false);});await page.evaluate(()=>LevelDevilHost.setHostState(true,true));await page.touchscreen.tap(5,5);await page.locator('#level-menu-dialog').waitFor({state:'hidden'});assert.equal((await state()).modalPaused,false);assert.equal(await page.evaluate(()=>__test.E.paused),true);await page.evaluate(()=>__test.E.engine.unpause());note('modal freezes clock; actual master volume follows ACK; retries and stale token guarded; original pause retained');
- await page.locator('#level-help').tap();assert((await page.locator('#level-menu-guide').textContent()).includes('选关页左上返回'));await page.screenshot({path:path.join(out,'help.png')});await page.locator('#level-menu-done').tap();
+ await page.setViewportSize({width:568,height:320});
+ await page.locator('#level-help').tap();
+ const helpCard=page.locator('#level-menu-dialog section');
+ const helpExit=await sheetMotion(helpCard);
+ await readingSheet(helpCard,'#level-menu-guide p');
+ await page.setViewportSize({width:320,height:568});await readingSheet(helpCard,'#level-menu-guide p');
+ await captureSheet(helpCard,path.join(out,'help-portrait.png'));await page.setViewportSize({width:568,height:320});
+ assert((await page.locator('#level-menu-guide').textContent()).includes('选关页左上返回'));await page.screenshot({path:path.join(out,'help.png')});
+ await page.locator('#level-menu-guide > :last-child').scrollIntoViewIfNeeded();
+ await page.locator('.level-menu-scroll').evaluate(e=>{e.scrollTop=e.scrollHeight;});
+    assert(await page.locator('.level-menu-scroll').evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-2));
+ await page.screenshot({path:path.join(out,'help-end.png')});
+ await page.touchscreen.tap(4,4);await helpExit();await page.locator('#level-menu-dialog').waitFor({state:'hidden'});
  await switchScene(49);await page.screenshot({path:path.join(out,'map-with-tools.png')});const volume=await page.evaluate(()=>{const {C,E}=__test;let a=C.getActorsOfType(C.getActorType(753)).find(a=>!a.dead&&!a.recycled);if(!a){C.createRecycledActor(C.getActorType(753),200,10,0);a=C.getLastCreatedActor();}return{x:(a.getScreenX()+8)*E.SCALE*E.screenScaleX+E.screenOffsetX,y:(a.getScreenY()+8)*E.SCALE*E.screenScaleY+E.screenOffsetY}});await page.touchscreen.tap(volume.x,volume.y);await page.waitForFunction(()=>__test.E.engine.getGameAttribute('Volume')===0);assert.equal(sound,false);note('original Volume actor shares the same preference');
  await switchScene(14);assert(await page.locator('#level-menu-tools').isHidden());const jump=await page.evaluate(()=>{const {E}=__test,a=E.engine.behaviors.getBehavior('Scene_Manager')._BtnJump;return{x:(a.getScreenX()+a.getWidth()/2)*E.SCALE*E.screenScaleX+E.screenOffsetX,y:(a.getScreenY()+a.getHeight()/2)*E.SCALE*E.screenScaleY+E.screenOffsetY}});const cdp=await context.newCDPSession(page),count=()=>report.messages.filter(m=>m.type==='haptic').length;const before=count();await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:jump.x,y:jump.y,id:1}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:jump.x+1,y:jump.y,id:1}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});await page.waitForTimeout(80);assert.equal(count(),before+1);await page.evaluate(()=>LevelDevilHost.setHostState(false,false));await page.touchscreen.tap(jump.x,jump.y);await page.waitForTimeout(80);assert.equal(count(),before+1);await page.evaluate(()=>LevelDevilHost.setHostState(true,false));note('jump DOWN pulses once; movement/cancel/background do not add pulses');
  assert.deepEqual(report.errors,[]);report.ok=true;

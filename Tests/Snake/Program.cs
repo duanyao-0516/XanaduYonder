@@ -111,6 +111,24 @@ internal static class Program
         Check("queue accepts two turns relative to tail and one per tick", () => {
             var s=Running();Assert(!s.QueueDirection(SnakeDirection.Right));Assert(!s.QueueDirection(SnakeDirection.Left));Assert(s.QueueDirection(SnakeDirection.Up));Assert(!s.QueueDirection(SnakeDirection.Down));Assert(s.QueueDirection(SnakeDirection.Left));Assert(!s.QueueDirection(SnakeDirection.Down));Eq(s.Advance(.2),1);Eq(s.Game.Body[0],3);Eq(s.Advance(.2),1);Eq(s.Game.Body[0],2);
         });
+        foreach(int hz in new[]{30,60,120})
+        Check("first two legal turns survive render sampling at "+hz+" Hz", () => {
+            var session=Running();long serial=session.Game.TickCount;
+            Assert(session.QueueDirection(SnakeDirection.Up));
+            Assert(!session.QueueDirection(SnakeDirection.Down));
+            Assert(session.QueueDirection(SnakeDirection.Left));
+            var steps=new System.Collections.Generic.List<int>();
+            for(int frame=1;frame<=hz/2;frame++)
+            {
+                session.Advance(1d/hz);
+                if(session.Game.TickCount==serial)continue;
+                serial=session.Game.TickCount;
+                steps.Add(frame);
+                Eq(session.Game.Direction,steps.Count==1?SnakeDirection.Up:SnakeDirection.Left);
+            }
+            Eq(steps.Count,2);Near(steps[0]*1000d/hz,200);Near(steps[1]*1000d/hz,400);
+            Console.WriteLine($"{hz} Hz: turns applied at {steps[0]*1000d/hz:F0} ms / {steps[1]*1000d/hz:F0} ms");
+        });
         Check("normal frames retain fractional time and tick at boundary", () => {
             var s=Running();Eq(s.Advance(.13),0);Eq(s.Advance(.07),1);Eq(s.Advance(.05),0);Eq(s.Advance(.15),1);Eq(s.Game.TickCount,102L);Near(s.ElapsedSeconds,.4);
         });

@@ -24,7 +24,7 @@ namespace XanaduYonder.Runtime.Feihualing
         private Action goLobby, openSettings, closeModal;
         private Action<string> setStatus;
         private Func<bool> acceptsInput;
-        private Func<string, float, Action, RectTransform> openModal;
+        private Func<string, float, Action, RectTransform> openModal, openSheet;
         private IdiomKeyboardViewport keyboard;
         private PoetryCatalog catalog;
         private FeihualingSaveStore store;
@@ -50,6 +50,7 @@ namespace XanaduYonder.Runtime.Feihualing
 
         public bool KeyboardVisible => keyboard != null && keyboard.IsVisible;
         public bool KeyboardForeground => keyboard == null || keyboard.IsForeground;
+        internal bool NeedsCheckpointRetry => dirty && SaveError != null && store != null && store.CanWrite;
         public string SaveError { get; private set; }
         private static long Now => Clock.ElapsedMilliseconds;
         private bool CanInteract => visible && !modalOpen && acceptsInput();
@@ -66,7 +67,7 @@ namespace XanaduYonder.Runtime.Feihualing
         private static string PlayerName(int player) => player == 0 ? "左方" : "右方";
 
         public void Initialize(RectTransform pageRoot, Action lobby, Action settings, Func<bool> canInteract,
-            Action<string> status, Func<string, float, Action, RectTransform> modal, Action dismiss)
+            Action<string> status, Func<string, float, Action, RectTransform> modal, Action dismiss, Func<string, float, Action, RectTransform> sheet)
         {
             root = pageRoot;
             goLobby = lobby;
@@ -74,6 +75,7 @@ namespace XanaduYonder.Runtime.Feihualing
             acceptsInput = canInteract;
             setStatus = status;
             openModal = modal;
+            openSheet = sheet;
             closeModal = dismiss;
             keyboard = gameObject.AddComponent<IdiomKeyboardViewport>();
             keyboard.Initialize(root);
@@ -112,16 +114,16 @@ namespace XanaduYonder.Runtime.Feihualing
 
         public void Save()
         {
-            if (!visible || profile == null) return;
+            if (profile == null || (!visible && SaveError == null)) return;
             var now = Now;
-            AdvanceClock(now);
+            if (visible) AdvanceClock(now);
             SaveAt(now);
         }
 
         public bool HandleBack()
         {
             if (!visible) return false;
-            if (modalOpen) { DismissDialog(); return true; }
+            if (modalOpen) { if (topicDismiss != null) topicDismiss(); else DismissDialog(); return true; }
             if (KeyboardVisible || input.isFocused) { HideKeyboard(); Save(); return true; }
             if (keyboard.JustClosed) return true;
             BackFromPage();

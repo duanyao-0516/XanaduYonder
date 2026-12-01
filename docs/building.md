@@ -42,7 +42,7 @@ Q版泡泡堂的固定 SWF 和 Ruffle 输入保存在 `ThirdParty/BombItContent/
 
 ### Android 增量构建的资源清单
 
-如果 Android 构建报告同时出现 `player data was not rebuilt` 和 `The detailed packed-asset inventory is empty`，已有 APK 仍缺本轮资源清单。等该工作树的 Unity 构建或编辑器退出，将 `Library/PlayerDataCache/Android/DataBuildDirtyInfo.json` 移入本次验收的独立备份目录，再运行相同的构建命令。核对 APK 与 `.packed-assets.txt` 都是本次生成，并以包内校验通过为准。[相同故障的验证记录](bomb-it.md)
+Android 每次出包都需要本次资源清单。构建前自动让 Unity 重建 Android 玩家数据，仅失效工作树内生成的 `Library/PlayerDataCache/Android/DataBuildDirtyInfo.json`。详细报告为空时，构建检查会在签名前终止。核对 APK 与 `.packed-assets.txt` 来自同一次构建。[资源清单检查](../Assets/Editor/RemovedGamesBuildGuard.cs)
 
 ### 割绳子 Android 构建缓存
 
@@ -68,4 +68,12 @@ python3 scripts/cut-the-rope/prepare-build-input.py --export-bundle artifacts/cu
 
 日常开发、单项测试见[开发说明](development.md)，目录及存档契约见[架构说明](architecture.md)。编译成功、编辑器渲染、真机操作和人工听感／震感分别记录，不能相互替代。
 
-本轮构建和模拟器实测见[项目重构验收记录](project-refactor-baseline.md#本轮验证结果)。此前的构建入口整合保留在[双平台整合验证](verification-platform-integration.md)。
+本轮正式包、覆盖安装与模拟器实测见[项目重构验证记录](verification-project-optimization.md)。前一批的构建与设备结果见[基础重构验收](project-refactor-baseline.md#本轮验证结果)。此前的构建入口整合保留在[双平台整合验证](verification-platform-integration.md)。
+
+## 对比资源与启动
+
+在已有输出目录内指定 `XANADU_PACKED_SIZE_REPORT` 再执行 `scripts/build.sh android --configuration release`，可得到每个 Unity 来源资源在各个 Unity 资源归档中的合计大小（B）。表格按体积降序排列。APK 中 ZIP 条目经过另一次压缩，最终下载大小请直接比较两个签名 APK。
+
+对照旧包与候选包的割绳子原画可运行 `python3 scripts/compare-cut-the-rope-art.py OLD.apk NEW.apk --report pixels.json`。每张 PNG 都要核对路径、尺寸和完整 RGBA 像素，透明区域也计入比较。
+
+Android 进程冷启动脚本面向独立的 1080×2400 测试设备。恢复大厅默认展示方式与系统默认字号，截取从首个数独卡片进入的选关页作为 `sudoku.png`。执行 `python3 scripts/measure-android-startup.py --serial SERIAL --reference sudoku.png --runs 7 --output startup.json`。每次先主动结束测试进程，再从 Android 启动事件计时到启动图撤走、大厅可接收输入。首进数独的时间包含 ADB 注入与首张匹配画面的采样开销。

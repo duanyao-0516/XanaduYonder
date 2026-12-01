@@ -200,6 +200,8 @@ namespace XanaduYonder.EditorTools
                     Require(card.GetComponentsInChildren<Button>().Length == 1, Names[i] + " has a single whole-card entry");
                     LobbyInputTestDriver.CheckBinding(cards[i], f.Host, Routes[i], Require);
                     var title = Named(card, "Game name").GetComponent<Text>();
+                    if (mode != 1)
+                        DialogTypographyChecks.CheckControlContrast(cards[i], Named(card, "Game record").GetComponent<Text>(), 4.5f);
                     Require(Mathf.Abs(title.fontSize * title.transform.localScale.y - (mode == 2 ? 24 : mode == 1 ? 13 : 14)) < .1f, "Approved title font for " + Names[i]);
                     Require(card.rect.height >= (mode == 2 ? 143 : mode == 1 ? 48 : 66) - .01f, "Approved minimum card height for " + Names[i]);
                     if (mode != 2)
@@ -375,6 +377,19 @@ namespace XanaduYonder.EditorTools
             Invoke(f.Host, "EnterCutTheRope");
             Require(f.Host.GetComponent<CutTheRopeLauncher>() == null, "A stale Cut the Rope action cannot enter from another page");
             pageField.SetValue(f.Host, previousPage);
+            var modalField = typeof(AppController).GetField("modal", Members);
+            var blocker = new GameObject("Active lobby modal");
+            try
+            {
+                modalField.SetValue(f.Host, blocker);
+                foreach (string route in new[] { "EnterCutTheRope", "EnterBombIt", "EnterLevelDevil", "EnterZhaoyunAdou" })
+                {
+                    Invoke(f.Host, route);
+                    Require(ReferenceEquals(modalField.GetValue(f.Host), blocker),
+                        "A stale " + route + " callback leaves the active lobby modal intact");
+                }
+            }
+            finally { modalField.SetValue(f.Host, null); Object.DestroyImmediate(blocker); }
             Invoke(f.Host, "EnsureCutTheRopeLauncher");
             Invoke(f.Host, "EnsureCutTheRopeLauncher");
             var launcher = f.Host.GetComponent<CutTheRopeLauncher>();
@@ -652,6 +667,14 @@ namespace XanaduYonder.EditorTools
                 first.OnSubmit(new BaseEventData(f.Events));
                 Require(clicks == 0, "Submitting a covered card cannot enter its game");
                 var overlay = Named(f.View.transform, "Display options overlay");
+                foreach (var note in overlay.GetComponentsInChildren<Text>().Where(t => t.name == "Display mode description"))
+                {
+                    var option = note.GetComponentInParent<Button>();
+                    var fill = option.transform.Find("Selected option fill");
+                    if (fill != null)
+                        DialogTypographyChecks.CheckContrast(note.color, fill.GetComponent<Image>().color, 4.5f, option.name);
+                    else DialogTypographyChecks.CheckControlContrast(option, note, 4.5f);
+                }
                 var pointer = new PointerEventData(f.Events) { position = f.ScreenPoint(FindCard(f.View.transform, "Sudoku")) };
                 var hits = new List<RaycastResult>(); f.Events.RaycastAll(pointer, hits);
                 Require(hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(overlay), "Overlay owns pointer rays above covered cards");

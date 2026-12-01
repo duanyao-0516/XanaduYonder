@@ -16,15 +16,19 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             if (string.IsNullOrWhiteSpace(directory)) throw new ArgumentException("Missing save directory.", nameof(directory));
             this.directory = directory; SavePath = Path.Combine(directory, "sliding-puzzle-v1.json");
         }
-        public SlidingPuzzleSaveData Load(out string warning)
+        internal SlidingPuzzleSaveData ReadLobbyPreview() => Load(out _, true);
+
+        public SlidingPuzzleSaveData Load(out string warning) => Load(out warning, false);
+
+        private SlidingPuzzleSaveData Load(out string warning, bool previewOnly)
         {
             warning = null; primaryChecked = true; primaryArchived = false;
             primaryValid = TryRead(SavePath, out var data, out var mainError, out primaryFingerprint);
             if (primaryValid) { warning = null; return data; }
-            if (mainError != null) primaryArchived = TryArchive(SavePath);
+            if (!previewOnly && mainError != null) primaryArchived = TryArchive(SavePath);
             if (TryRead(SavePath + ".bak", out data, out var backupError))
             { warning = "数字华容道存档异常，已恢复最近一次完整备份。"; return data; }
-            if (backupError != null) TryArchive(SavePath + ".bak");
+            if (!previewOnly && backupError != null) TryArchive(SavePath + ".bak");
             if (mainError != null || backupError != null) warning = "数字华容道进度无法恢复，已保留异常文件，请开始新关卡。其他游戏不受影响。";
             return null;
         }
@@ -34,20 +38,25 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             try
             {
                 var bytes = new UTF8Encoding(false).GetBytes(SlidingPuzzleSaveCodec.Encode(data));
-                Directory.CreateDirectory(directory);
-                string currentFingerprint = FingerprintFile(SavePath);
-                if (!primaryChecked || currentFingerprint != primaryFingerprint)
+                lock (AtomicSaveFile.CommitLock)
                 {
-                    primaryValid = TryRead(SavePath, out var previous, out var priorError, out primaryFingerprint);
-                    primaryChecked = true; primaryArchived = false;
+                    if (AtomicSaveFile.MatchesRecoverableSnapshot(SavePath, bytes, path => TryRead(path, out _, out _)))
+                    { return true; }
+                    Directory.CreateDirectory(directory);
+                    string currentFingerprint = FingerprintFile(SavePath);
+                    if (!primaryChecked || currentFingerprint != primaryFingerprint)
+                    {
+                        primaryValid = TryRead(SavePath, out var previous, out var priorError, out primaryFingerprint);
+                        primaryChecked = true; primaryArchived = false;
+                    }
+                    // Revalidate the old primary only after external changes, before choosing a backup source.
+                    if (File.Exists(SavePath) && !primaryValid && !primaryArchived) { Archive(SavePath); primaryArchived = true; }
+                    string temporary = SavePath + ".tmp";
+                    using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None)) { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
+                    if (File.Exists(SavePath)) File.Replace(temporary, SavePath, primaryValid ? SavePath + ".bak" : null);
+                    else File.Move(temporary, SavePath);
+                    primaryChecked = primaryValid = true; primaryArchived = false; primaryFingerprint = Fingerprint(bytes, bytes.Length); return true;
                 }
-                // Revalidate the old primary only after external changes, before choosing a backup source.
-                if (File.Exists(SavePath) && !primaryValid && !primaryArchived) { Archive(SavePath); primaryArchived = true; }
-                string temporary = SavePath + ".tmp";
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None)) { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                if (File.Exists(SavePath)) File.Replace(temporary, SavePath, primaryValid ? SavePath + ".bak" : null);
-                else File.Move(temporary, SavePath);
-                primaryChecked = primaryValid = true; primaryArchived = false; primaryFingerprint = Fingerprint(bytes, bytes.Length); return true;
             }
             catch (Exception exception) when (IsStorageFailure(exception) || exception is ArgumentException)
             { error = exception.Message; return false; }

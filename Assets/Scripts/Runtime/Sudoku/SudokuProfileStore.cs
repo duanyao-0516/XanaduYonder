@@ -16,11 +16,15 @@ namespace XanaduYonder.Runtime.Sudoku
             SavePath = Path.Combine(directory, "sudoku-v2.json");
         }
 
-        public SudokuProfile Load(out string warning)
+        internal SudokuProfile ReadLobbyPreview() => Load(out _, true);
+
+        public SudokuProfile Load(out string warning) => Load(out warning, false);
+
+        private SudokuProfile Load(out string warning, bool previewOnly)
         {
             warning = null;
             // Presence, even corruption, establishes v2 ownership. Never resurrect stale v1 progress.
-            if (!Exists(SavePath) && !Exists(SavePath + ".bak")) return MigrateLegacy(out warning);
+            if (!Exists(SavePath) && !Exists(SavePath + ".bak")) return MigrateLegacy(out warning, previewOnly);
             if (TryRead(SavePath, out var profile, out var mainError)) return profile;
             if (TryRead(SavePath + ".bak", out profile, out var backupError))
             {
@@ -34,23 +38,11 @@ namespace XanaduYonder.Runtime.Sudoku
         public bool TrySave(SudokuProfile profile, out string error)
         {
             error = null;
-            var temporary = SavePath + ".tmp";
             try
             {
                 // Fully validate and encode before changing any committed or temporary bytes.
                 var bytes = new UTF8Encoding(false).GetBytes(SudokuProfileCodec.Encode(profile));
-                Directory.CreateDirectory(directory);
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush(true);
-                }
-                if (File.Exists(SavePath))
-                {
-                    var previousIsValid = TryRead(SavePath, out var previous, out var readError);
-                    File.Replace(temporary, SavePath, previousIsValid ? SavePath + ".bak" : null);
-                }
-                else File.Move(temporary, SavePath);
+                AtomicSaveFile.Write(SavePath, bytes, path => TryRead(path, out _, out _), archiveInvalidPrimary: false);
                 return true;
             }
             catch (Exception exception) when (IsStorageFailure(exception) || exception is ArgumentException)
@@ -60,7 +52,7 @@ namespace XanaduYonder.Runtime.Sudoku
             }
         }
 
-        private SudokuProfile MigrateLegacy(out string warning)
+        private SudokuProfile MigrateLegacy(out string warning, bool previewOnly)
         {
             var legacy = new SudokuSaveStore(directory).Load(out warning);
             if (legacy == null) return null;
@@ -69,7 +61,7 @@ namespace XanaduYonder.Runtime.Sudoku
             profile.Capture(legacy);
             // The old page eagerly saved its initial board before a player chose Start.
             if (UntouchedLegacy(legacy)) profile.Slots[profile.SelectedDifficulty] = null;
-            if (!TrySave(profile, out var error))
+            if (!previewOnly && !TrySave(profile, out var error))
                 warning = "旧数独进度已读取，但新版存档暂未保存。";
             return profile;
         }

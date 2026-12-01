@@ -28,6 +28,7 @@ namespace XanaduYonder.Runtime.FlappyBird
         private int settingsGeneration;
         public event Action Changed;
         public long BestScore { get { return data==null?0:data.BestScore; } }
+        internal bool NeedsCheckpointRetry => saveError != null;
         public string SaveError { get { return saveError??loadWarning; } }
         internal FlappySession Session { get { return session; } }
         internal RectTransform Surface { get { return surface; } }

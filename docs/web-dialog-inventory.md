@@ -7,13 +7,13 @@
 | 游戏与入口 | 当前布局与返回目标 | 迁移判断 |
 | --- | --- | --- |
 | Q 版泡泡堂 · 设置 | 单张底部面板。声音、触感和手柄尺寸在本页调整，保存失败可就地重试。关闭回原菜单。 | 保持贴底，复验短横屏可以滚到最后一个手柄选项。[菜单与退出逻辑](../ThirdParty/BombItContent/adapter/host.js) |
-| Q 版泡泡堂 · 玩法说明 | 居中阅读卡，长文可滚动至末段。关闭回打开说明的菜单。 | 适合迁到独立阅读底部面板，保留末段可达和关闭按钮。 |
+| Q 版泡泡堂 · 玩法说明 | 独立阅读底部面板，同一正文区可滚到最后一个道具。关闭按钮和「知道了」留在面板内。 | 点蒙层回到原菜单或原本已暂停的对局。复验短横屏末段、竖屏左右边线与底部安全区。 |
 | Q 版泡泡堂 · 返回大厅、切换模式并重开、继续闯关、存档失败 | 四种居中短确认。外点取消退出、切换或续局。存档失败时留在游戏。闯关续局会从当前关的开局恢复。 | 保留居中。仅点相应主按钮才执行动作。SWF 内的布雷、移动和对局 HUD 保留原布局。[网页回归](../scripts/bomb-it/check-feedback.cjs) |
 | 只有一道门 · 设置 | 单张底部面板，声音和触感失败时在原行重试。外点返回关卡地图。 | 保持贴底，复验短横屏滚动及失焦后的恢复。[菜单逻辑](../ThirdParty/LevelDevil/adapter/menu.js) |
-| 只有一道门 · 玩法说明 | 居中说明，关闭后回到地图。 | 与泡泡堂的阅读入口一同迁到独立阅读面板。地图、角色及关卡内移动采用原作交互。[网页回归](../scripts/level-devil/check-menu-settings.cjs) |
+| 只有一道门 · 玩法说明 | 独立阅读底部面板，短横屏滚动到返回说明。点蒙层回到地图。 | 与泡泡堂复用贴底几何、蒙层、字号和双向动效。地图、角色及关卡内移动采用原作交互。[网页回归](../scripts/level-devil/check-menu-settings.cjs) |
 | 赵云与阿斗 · 游戏设置、头像设置 | 两个独立入口，各自贴底。游戏设置使用网页控件，头像设置保留 Laya 的头像列表、滚动和解锁动作。外点关闭当前设置。 | 保持两种实现共用的面板几何、手势区和进出场时长。头像网格保留原作交互。[设置适配](../ThirdParty/ZhaoyunAdouContent/settings-ui.js) |
 | 赵云与阿斗 · 存档管理 | 一张可滚动的底部面板，依次排列设置、段位、道具、武器、武将。选择器在当前面板展开。每个写入动作有自己的提交按钮。 | 保留单面板，复验每组入口、提交前关闭、写入失败和重试。[存档管理](../ThirdParty/ZhaoyunAdouContent/save-editor-ui.js) |
-| 赵云与阿斗 · 暂停后继续、个人段位、战斗援将 | 暂停卡外点恢复原局。个人段位外点仅关闭，领奖需主动点击。战斗援将在居中面板选角色、检查空位并发放，外点返回战斗。成功提示为短暂文字。 | 暂停和段位摘要保持居中。援将是可展开的选择列表，优先评估独立底部选择面板，保留战斗暂停、空位校验与发放规则。[生命周期](../ThirdParty/ZhaoyunAdouContent/host-bridge.js) · [段位与画布适配](../ThirdParty/ZhaoyunAdouContent/offline-adapter.js) · [战斗援将](../ThirdParty/ZhaoyunAdouContent/battle-aid-ui.js) |
+| 赵云与阿斗 · 暂停后继续、个人段位、战斗援将 | 暂停卡外点恢复原局。个人段位外点仅关闭，领奖需主动点击。战斗援将在独立底部面板内展开选择器、检查空位并发放。外点返回同一场战斗。成功提示为短暂文字。 | 暂停和段位摘要保持居中。援将进出场复用共用动效。发放前后检查当前招募栏、角色资格和暂停恢复，空间不足时在原处说明。[生命周期](../ThirdParty/ZhaoyunAdouContent/host-bridge.js) · [段位与画布适配](../ThirdParty/ZhaoyunAdouContent/offline-adapter.js) · [战斗援将](../ThirdParty/ZhaoyunAdouContent/battle-aid-ui.js) |
 | 割绳子 · 菜单、设置、重置 | 原作 Canvas 全屏场景。设置页可切换音效和音乐，重置单独确认，选 No 返回设置，返回菜单后存档仍保留。 | 保留原作场景。若以后接管设置，须先覆盖取消、长按确认与触摸命中，避免误清进度。[原作适配](../ThirdParty/CutTheRopeContent/README.md) · [桌面及手机视口回归](../scripts/cut-the-rope/verify-language.cjs) |
 
 ### 赵云与阿斗的原作画布
@@ -35,16 +35,35 @@
 | --- | --- | --- |
 | Android · Q 版泡泡堂、只有一道门 | 退出失败弹居中卡，外点取消退出并停留在 Activity。致命载入错误可收起，点错误摘要重新展开。 | 保留原生居中恢复入口。验收纸色背景、16 dp 圆角、40% 蒙层、48 dp 操作和取消后的 Activity 状态。[共用组件](../Assets/Plugins/Android/WebGameAlertDialog.java) · [Android 回归](../Tests/AndroidDialogs/Runner.java) |
 | Android · 赵云与阿斗 | 使用自己的居中错误卡。根据错误可重试保存、重新载入或明确选择返回。收起后仍可打开详情，已开始结算的对局不得复活。 | 保留原生恢复路径。后续统一卡片样式时需保留这套状态机。[宿主](../ThirdParty/ZhaoyunAdouRuntime/src/com/xanaduyonder/zhaoyunadou/ZhaoyunAdouActivity.java) |
-| Android · 割绳子 | 加载、渲染及持久化失败经桥接上报并结束 Activity，本 Activity 没有原生错误卡。 | 优先补退出写入失败的真机或模拟器恢复用例。若与其他游戏统一，应先建立能保留当前页面和存档的重试流程。[宿主](../ThirdParty/CutTheRopeRuntime/src/com/xanaduyonder/cuttherope/CutTheRopeActivity.java) |
+| Android · 割绳子 | 后台、普通写入或退出保存失败时共享居中卡保留当前 WebView，外点收起后可重新查看。后台的重试成功后恢复原局，退出的重试成功后返回大厅。 | 不可读取的原生存储类型、页面加载及渲染故障仍走致命错误路径。保护不可读旧存档，维持原作对不支持版本及无效 JSON 的处理。[宿主](../ThirdParty/CutTheRopeRuntime/src/com/xanaduyonder/cuttherope/CutTheRopeActivity.java) |
 | iOS · 四款共用 | 居中 UIKit 错误卡负责载入与存档错误，可收起详情。页面已就绪时保留存档重试，未就绪时可重新载入。退出中的恢复操作依据当前页面状态决定。 | 维持原生居中布局，逐款覆盖载入和保存两条路径。背景点击不能隐式提交、重试或退出。[宿主](../Assets/Plugins/iOS/XanaduWebGames.mm) · [UIKit 八种状态](../Tests/IosDialogs/DialogChecks.mm) |
 
 ## 如何复核
 
 - 网页执行 `python3 scripts/check-dialog-styles.py --only web --output artifacts/validation/web-dialog-inventory`，查阅该目录的 `index.html`、按游戏分组的 PNG 和断言日志。泡泡堂覆盖竖屏与多档短横屏，只有一道门覆盖短横屏滚动，赵云与阿斗分别覆盖 DOM 面板与 13 张画布，割绳子覆盖桌面与手机视口。
-- iOS 在指定模拟器运行 `python3 scripts/check-dialog-styles.py --only ios --simulator <UDID>`，四款各有载入、保存两张错误卡截图。Android 的三款错误卡入口及运行参数见 [Android 校验入口](../Tests/AndroidDialogs/run.py)。分别保留宿主截图和操作断言，网页视口截图无法验证系统手势区或原生读写错误。
+- iOS 在指定模拟器运行 `python3 scripts/check-dialog-styles.py --only ios --simulator <UDID>`，四款各有载入、保存两张错误卡截图。Android 的四款错误卡入口及运行参数见 [Android 校验入口](../Tests/AndroidDialogs/run.py)。分别保留宿主截图和操作断言，网页视口截图无法验证系统手势区或原生读写错误。
 - 修改可滚动阅读卡时，在手机竖屏和短横屏确认首段与末段可读、可以外点返回。在带奖励、重开、清档或退出的分支，对照取消前后的真实进度。记录本轮复核的平台、设备和未覆盖状态。
 
-## 2026-12-01 实帧与产物复核
+## 帮助、援将与存档恢复的验收
+
+四款网页的本轮实帧共 63 张，包括泡泡堂 20 张、只有一道门 9 张、赵云与阿斗 28 张（含 13 个 Laya 画布）和割绳子 6 张。帮助和援将三个新面板分别测量竖屏及短横屏的外框、标题字号和正文左边线。对旋转后的截图检查底部两角的实际像素。快点关闭、缺少招募栏空间、后台恢复、滚到帮助末段后关闭的检查均走原有入口。[网页回归入口](../scripts/check-dialog-styles.py) · [实帧几何与像素断言](../Tests/WebDialogs/metrics.cjs)
+
+Android API 36 模拟器从四款游戏的 Activity 入口验证宿主。割绳子通过 Play 进入 1-1，再令存档目录不可写，确认外点收起、重新打开、重复写入失败后原存档完好。恢复写入后，后台失败的关卡在同一 WebView 继续，退出失败的关卡才返回大厅。测试还覆盖横竖屏和原生存储类型错误。签名版本 0.9.8（APK SHA-256 `8d469b986992416b0b64518b1178700f065273e80905c914bf09e891b41ff602`）通过 57 个断言，12 张截图和运行日志在 `artifacts/validation/web-recovery/android-production/`。仪器运行时为安装包的临时副本和测试包使用同一测试证书。对原签名 APK 和四个离线 AAR 的 551 个文件逐项核对路径及 SHA-256：割绳子 195 个、只有一道门 30 个、赵云 309 个、泡泡堂 17 个，均一致。哈希清单在 `artifacts/validation/web-recovery/mobile-assets-production.json`，三端图库在 `artifacts/validation/web-recovery/platforms/index.html`。
+
+iPhone 17 Pro 模拟器覆盖四款宿主的 8 张 UIKit 载入与保存错误卡。割绳子在 WKWebView 中运行本次完整离线网页，实际让辅助键和进度文件分别写入失败。初始化阶段重试保留当前页面，辅助键重新写入磁盘后重新加载。后台重试恢复原页，退出重试成功后返回大厅。测试把计数器放在原游戏注册的序列化函数外层。载入完成前退出保留旧存档，完成后连续点两次退出只序列化一次，移除 WebView 触发的页面隐藏也包含在计数中。另向宿主发送 WebKit 的进程终止委托回调，验证进行中的重试会转为从磁盘重新加载，并在真实替换页面确认恢复。日志及两张实际写入失败截图位于 `artifacts/validation/web-recovery/ios-release/`。本轮使用模拟器。
+
+本次交付包还包含 Unity 弹窗、菜单和排版修正。Android 宿主使用这份新包重新验收，网页沿用同一份离线载荷的 63 帧，iOS 沿用本轮同一宿主实现的 10 帧。
+
+可从仓库根目录复核。先为 Android 模拟器准备本次生成的 APK，为 iOS 模拟器生成带当前网页及宿主指纹的割绳子内容。
+
+```sh
+python3 scripts/check-dialog-styles.py --only web --output artifacts/validation/web-recovery/final-release-web
+python3 Tests/AndroidDialogs/run.py --serial "$ANDROID_EMULATOR" --apk "$CURRENT_APK" --output artifacts/validation/web-recovery/android-production
+bash Tests/IosDialogs/check.sh "$IOS_SIMULATOR_UDID" artifacts/validation/web-recovery/ios-release --cut-web
+python3 scripts/verify-cut-the-rope-input.py
+```
+
+## 本轮迁移前的 2026-12-01 基线
 
 本轮网页使用无界面 Chromium 158。按 PNG 计，泡泡堂 19 张、只有一道门 7 张、赵云与阿斗 27 张（其中原作画布 13 张）、割绳子 6 张，共 59 个视图。通过 [网页验收入口](../scripts/check-dialog-styles.py) 可重建。本轮最终报告位于 `artifacts/validation/project-optimization-20261201/final/web/index.html`。
 

@@ -2,11 +2,13 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Accessibility;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using XanaduYonder.Core;
@@ -172,7 +174,7 @@ namespace XanaduYonder.EditorTools
                 Require(!page.HasDialog && page.Session.AttemptId == attempt && page.Session.Game.Moves == 1, "Selecting the current level directly resumes it");
                 page.Undo(); Require(page.Session.Game.Moves == 0, "Continue preserves full undo history");
                 page.ShowLevels(); yield return null; CheckPickerGeometry(f); f.Capture("picker-tutorial");
-                page.Back(); Require(!page.HasDialog && !page.IsEntry && home == 0, "Picker Back dismisses the picker only");
+                page.Back(); f.FinishSheetExit(); Require(!page.HasDialog && !page.IsEntry && home == 0, "Picker Back dismisses the picker only");
                 page.SetHostSaveWarning("设置尚未保存，请检查设备空间。"); page.LayoutNow();
                 Require(Array.Exists(f.Root.GetComponentsInChildren<Text>(), t => t.text.Contains("设置尚未保存")), "Shared save failure remains visible");
                 f.Capture("save-warning"); page.SetHostSaveWarning(null); page.LayoutNow();
@@ -197,12 +199,17 @@ namespace XanaduYonder.EditorTools
                 yield return null; f.Capture("tall");
                 Require(page.Session.Game.Level.Height == 13 && page.Viewport.Zoom == 1, "Tall reference map fits at 100%");
                 Require(page.Viewport.Columns * page.Viewport.CellSize <= page.Viewport.Width + .01 && page.Viewport.Rows * page.Viewport.CellSize <= page.Viewport.Height + .01, "Tall map is fully visible");
-                page.ShowLevels(); yield return null; f.Capture("levels");
+                page.ShowLevels(); yield return null;
+                CheckLevelReader(f, page, "tutorial-001", true, false);
+                CheckLevelReader(f, page, "tutorial-008", false, true);
+                f.Capture("levels");
                 f.Click(f.Find("Return to entry")); Require(page.IsEntry && !page.HasDialog, "Picker link returns to entry with no hidden modal");
                 page.StartLevel(lastId, true); page.ShowLevels(); yield return null;
-                CheckPickerGeometry(f); f.Capture("picker-numbers");
+                CheckPickerGeometry(f);
+                CheckLevelReader(f, page, lastId, false, true);
+                f.Capture("picker-numbers");
                 foreach (var text in f.Root.GetComponentsInChildren<Text>()) Require(!text.text.Contains("仓库 "), "Regular game and picker do not expose placeholder warehouse titles");
-                page.Back();
+                page.Back(); f.FinishSheetExit();
                 page.StartLevel("tutorial-001", true); page.LayoutNow();
                 for (int i = 0; i < 25000; i++) { page.Session.Move(Direction.Left); page.Session.Move(Direction.Right); }
                 Invoke(page, "Refresh"); page.LayoutNow();
@@ -287,6 +294,8 @@ namespace XanaduYonder.EditorTools
             using (var f = new Fixture(1455))
             {
                 var inert = new GameObject("Inactive isolated host"); inert.SetActive(false);
+                string directory = Path.Combine(Path.GetTempPath(), "sokoban-host-" + Guid.NewGuid().ToString("N"));
+                var store = new SokobanSaveStore(directory, catalog);
                 try
                 {
                     var host = inert.AddComponent<AppController>();
@@ -298,7 +307,7 @@ namespace XanaduYonder.EditorTools
                     var feedback = inert.AddComponent<GameFeedback>(); Set(host, "feedback", feedback);
                     page.Initialize(f.Root, () => { }, after => Invoke(host, "OpenSettings", after),
                         () => Get<GameObject>(host, "modal") == null && !Get<bool>(host, "paused") && Get<bool>(host, "focused"),
-                        () => false, () => false, feedback, text => Invoke(host, "SetStatus", text), initialCatalog: catalog, initialProfile: new SokobanProfile(catalog));
+                        () => false, () => false, feedback, text => Invoke(host, "SetStatus", text), initialCatalog: catalog, initialProfile: new SokobanProfile(catalog), initialStore: store);
                     page.Enter(); page.ContinueGame(); page.LayoutNow(); yield return null;
                     f.Click(f.Find("Settings"));
                     Require(Get<GameObject>(host, "modal") != null && page.Session.Blocked, "Actual shared host settings blocks Sokoban");
@@ -307,7 +316,17 @@ namespace XanaduYonder.EditorTools
                     Invoke(host, "OnApplicationPause", true);
                     Require(Get<GameObject>(host, "modal") == null && !page.Session.Foreground, "Background closes host modal and suspends session");
                     Invoke(host, "OnApplicationPause", false);
+                    string beforeMove = File.ReadAllText(store.SavePath);
                     page.Move(Direction.Up); yield return new WaitForSeconds(.15f);
+                    string moved = File.ReadAllText(store.SavePath);
+                    Require(moved != beforeMove && File.ReadAllText(store.SavePath + ".bak") == beforeMove,
+                        "A real action commits the move and keeps the previous board");
+                    Invoke(host, "OnApplicationFocus", false);
+                    Invoke(host, "OnApplicationPause", true);
+                    Invoke(host, "OnApplicationPause", false);
+                    Invoke(host, "OnApplicationFocus", true);
+                    Require(File.ReadAllText(store.SavePath) == moved && File.ReadAllText(store.SavePath + ".bak") == beforeMove,
+                        "Focus loss, Activity pause and resume preserve the last distinct recoverable board");
                     Require(page.Session.Game.Moves == 1 && !page.Session.Blocked, "Resume from settings has no stale blocked state");
                     Set(host, "saveFailed", true); Set(host, "saveWarning", "公共设置尚未保存"); page.Save();
                     Require(Array.Exists(f.Root.GetComponentsInChildren<Text>(), t => t.text.Contains("公共设置尚未保存")), "Real host save warning reaches compact game status");
@@ -320,7 +339,7 @@ namespace XanaduYonder.EditorTools
                     Require(status.text == "Other page status", "Inactive page save preserves current host status");
                     report.AppendLine("PASS actual AppController: shared settings, pause/resume, warning/recovery, back callback, inactive-save ownership");
                 }
-                finally { Object.DestroyImmediate(inert); }
+                finally { Object.DestroyImmediate(inert); if (Directory.Exists(directory)) Directory.Delete(directory, true); }
             }
             using (var f = new Fixture(1150))
             {
@@ -332,6 +351,17 @@ namespace XanaduYonder.EditorTools
                     Require(f.Root.rect.width > 800, "Short-screen baseline uses a wider minimum-height design frame");
                     Set(host, "frame", f.Root); Set(host, "canvasRoot", (RectTransform)f.Root.parent); Set(host, "data", new SaveData());
                     Set(host, "feedback", inert.AddComponent<GameFeedback>());
+                    var damaged = new SokobanProfile(catalog);
+                    Set(damaged, "data", null);
+                    Invoke(host, "BuildSokoban", catalog, damaged, null);
+                    Require(Get<SokobanPage>(host, "sokobanPage") == null && Get<GameObject>(host, "modal") != null && !safe.WidthOnly,
+                        "A failed real Sokoban initializer leaves the page unpublished and restores the lobby width policy");
+                    var failure = Get<GameObject>(host, "modal");
+                    var backToLobby = Array.Find(failure.GetComponentsInChildren<Button>(), button =>
+                        button.GetComponentInChildren<Text>()?.text == "返回大厅");
+                    Require(backToLobby != null, "A failed initializer exposes a visible return action");
+                    backToLobby.onClick.Invoke();
+                    Require(Get<GameObject>(host, "modal") == null, "The actual return action dismisses the failed entry");
                     Invoke(host, "BuildSokoban", catalog, new SokobanProfile(catalog), null);
                     Require(!safe.WidthOnly, "Constructing Sokoban preserves the lobby frame policy");
                     safe.WidthOnly = true;
@@ -415,10 +445,70 @@ namespace XanaduYonder.EditorTools
         }
         private static void CheckPickerGeometry(Fixture f)
         {
-            Rect panel = f.Bounds(f.Find("Sokoban dialog"));
-            Near(panel.width, 320 * 720f / 388, "Level dialog is exactly the approved narrower width");
+            var sheet = f.Root.GetComponentInChildren<DialogSheetLayout>();
+            Require(sheet != null && sheet.Content.Find("Sokoban level list") != null, "The actual level buttons belong to one bottom sheet.");
+            Rect panel = f.Bounds((RectTransform)sheet.transform);
+            Rect canvas = f.Bounds((RectTransform)f.Root);
+            Near(panel.yMin, canvas.yMin, "The level sheet reaches the lower edge.");
+            Require(sheet.Content.GetComponentsInChildren<ScrollRect>().Count(item => item.vertical) == 0,
+                "The shared sheet viewport owns vertical scrolling.");
+            var tabs = f.Find("Sokoban picker chapters").GetComponent<ScrollRect>();
+            var chapters = tabs.content.GetComponentsInChildren<Button>();
+            var reader = sheet.GetComponentInParent<MenuAccessibility>();
+            Require(reader != null && chapters.Length > 1 && tabs.content.rect.width > tabs.viewport.rect.width,
+                "Multiple chapters are available through the horizontal chapter scroll.");
+            float originalPosition = tabs.horizontalNormalizedPosition;
+            tabs.horizontalNormalizedPosition = 0;
+            f.Flush();
+            bool moved = reader.Scroll(chapters[0], AccessibilityScrollDirection.Right);
+            for (int i = 1; i < chapters.Length && tabs.horizontalNormalizedPosition < .999f; i++)
+                reader.Scroll(chapters[0], AccessibilityScrollDirection.Right);
+            Require(moved && tabs.horizontalNormalizedPosition > .999f &&
+                f.Bounds(tabs.viewport).Contains(f.Bounds((RectTransform)chapters[chapters.Length-1].transform).center),
+                "Screen-reader scrolling reaches the last real chapter tab.");
+            for (int i = 0; i < chapters.Length && tabs.horizontalNormalizedPosition > .001f; i++)
+                reader.Scroll(chapters[chapters.Length-1], AccessibilityScrollDirection.Left);
+            Require(tabs.horizontalNormalizedPosition < .001f &&
+                f.Bounds(tabs.viewport).Contains(f.Bounds((RectTransform)chapters[0].transform).center),
+                "Screen-reader scrolling returns to the first real chapter tab.");
+            var lastTab = (RectTransform)chapters[chapters.Length-1].transform;
+            sheet.Reveal(lastTab);
+            Require(f.Bounds(tabs.viewport).Contains(f.Bounds(lastTab).center),
+                "Keyboard focus reveals the last chapter in its horizontal strip.");
+            sheet.Reveal((RectTransform)chapters[0].transform);
+            tabs.horizontalNormalizedPosition = originalPosition;
             foreach (var text in f.Root.GetComponentsInChildren<Text>()) Require(text.text != "进入", "No meaningless enter label remains");
         }
+        private static void CheckLevelReader(Fixture fixture, SokobanPage page, string levelId, bool completed, bool current)
+        {
+            var saved = AssistiveSupport.screenReaderStatusOverride;
+            try
+            {
+                AssistiveSupport.screenReaderStatusOverride = AssistiveSupport.ScreenReaderStatusOverride.ForceEnabled;
+                var sheet = fixture.Root.GetComponentInChildren<DialogSheetLayout>();
+                var reader = sheet.GetComponentInParent<MenuAccessibility>();
+                var chapter = fixture.Find("Picker chapter " + Get<string>(page, "pickerChapter"));
+                sheet.Reveal(chapter);
+                fixture.Flush();
+                reader.Refresh();
+                var tab = AssistiveSupport.activeHierarchy.rootNodes.Single(n => n.label == chapter.GetComponentInChildren<Text>().text);
+                Require(tab.isActive && (tab.state & AccessibilityState.Selected) != 0 && tab.hint == "当前章节",
+                    "The selected chapter is visible and announced as current.");
+                var button = fixture.Find("Level " + levelId);
+                sheet.Reveal(button);
+                fixture.Flush();
+                reader.Refresh();
+                var level = AssistiveSupport.activeHierarchy.rootNodes.Single(n => n.label == page.DisplayLevelLabel(levelId));
+                Require(level.role == AccessibilityRole.Button && level.isActive &&
+                    ((level.state & AccessibilityState.Selected) != 0) == current &&
+                    (level.hint ?? "").Contains("进行中") == current &&
+                    (level.hint ?? "").Contains("已完成，最佳纪录") == completed &&
+                    (!completed || level.hint.Contains("次推动")),
+                    "The level reader preserves its full name, active progress and completed best record: " + levelId);
+            }
+            finally { AssistiveSupport.screenReaderStatusOverride = saved; }
+        }
+
         private static void Near(float value, float expected, string reason) { Require(Math.Abs(value - expected) < 1.1f, reason + ": " + value + " vs " + expected); }
         private static void Require(bool value, string reason) { if (!value) throw new InvalidOperationException(reason); checks++; }
         private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
@@ -458,7 +548,12 @@ namespace XanaduYonder.EditorTools
                 foreach (RectTransform rect in Root.GetComponentsInChildren<RectTransform>()) if (rect.name == name) return rect;
                 throw new InvalidOperationException("Missing visible production element: " + name);
             }
-            public void Flush() { Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
+            public void FinishSheetExit()
+            {
+                var sheet = Root.GetComponentInChildren<DialogSheetLayout>();
+                if (sheet != null && sheet.IsDismissing) sheet.AdvanceDismissal(1f);
+            }
+            public void Flush() { DialogSheetGeometryChecks.CompletePresentation(Root); Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
             public Rect Bounds(RectTransform rect)
             {
                 Flush(); var corners = new Vector3[4]; rect.GetWorldCorners(corners);
@@ -475,11 +570,18 @@ namespace XanaduYonder.EditorTools
             public void CheckHit(RectTransform rect) { Pointer(rect); }
             public void Click(RectTransform rect)
             {
+                var sheet = rect.GetComponentInParent<DialogSheetLayout>();
+                if (sheet != null)
+                {
+                    DialogSheetGeometryChecks.CompletePresentation(sheet.transform);
+                    sheet.Reveal(rect);
+                }
                 var data = Pointer(rect); var hit = data.pointerCurrentRaycast.gameObject;
                 var pressed = ExecuteEvents.ExecuteHierarchy(hit, data, ExecuteEvents.pointerDownHandler);
                 var clicked = ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit); data.pointerPress = pressed != null ? pressed : clicked;
                 if (data.pointerPress != null) ExecuteEvents.Execute(data.pointerPress, data, ExecuteEvents.pointerUpHandler);
                 if (clicked != null && data.pointerPress == clicked) ExecuteEvents.Execute(clicked, data, ExecuteEvents.pointerClickHandler);
+                FinishSheetExit();
             }
             public void Capture(string name)
             {

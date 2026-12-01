@@ -53,7 +53,14 @@ namespace XanaduYonder.Runtime
 #if UNITY_EDITOR
             DialogFocusScope.BeforeInput?.Invoke(transform);
 #endif
-            dismiss?.Invoke();
+            Dismiss();
+        }
+
+        internal bool Dismiss()
+        {
+            if (dismiss == null || !isActiveAndEnabled) return false;
+            dismiss();
+            return true;
         }
 
         private bool IsShade(GameObject hit) => hit == gameObject ||

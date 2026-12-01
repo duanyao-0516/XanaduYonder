@@ -21,8 +21,7 @@ namespace XanaduYonder.Runtime
 
         private void EnterBombIt()
         {
-            if (activePage != Page.Lobby || paused || !focused || IsExternalGameRunning) return;
-            CloseModal();
+            if (!CanEnterFromLobby()) return;
             RestoreWebGamePendingPreferences();
             Save();
             feedback?.Stop();

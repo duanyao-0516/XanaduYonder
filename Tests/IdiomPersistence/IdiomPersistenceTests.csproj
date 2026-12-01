@@ -5,6 +5,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/Runtime/AtomicSaveFile.cs"/>
     <Compile Include="Program.cs" />
     <Compile Include="../../Assets/Scripts/Core/Idiom/**/*.cs" Link="Core/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../Assets/Scripts/Runtime/Idiom/Storage/**/*.cs" Link="Storage/%(RecursiveDir)%(Filename)%(Extension)" />

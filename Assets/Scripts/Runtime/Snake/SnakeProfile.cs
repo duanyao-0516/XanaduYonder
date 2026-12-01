@@ -59,6 +59,19 @@ namespace XanaduYonder.Runtime.Snake
             set { if(value!=SnakeControlStyle.Disc&&value!=SnakeControlStyle.Cross)throw new ArgumentOutOfRangeException(nameof(value));controlStyle=value; }
         }
         public int CampaignLevel { get { return CampaignIndex; } }
+        public int BestScore
+        {
+            get
+            {
+                int best = 0;
+                for (int difficulty = 0; difficulty < 3; difficulty++)
+                {
+                    best = Math.Max(best, GetBestScore(difficulty, SnakeBoundary.Wrap));
+                    best = Math.Max(best, GetBestScore(difficulty, SnakeBoundary.Solid));
+                }
+                return best;
+            }
+        }
         public int CompletedCount { get { int count = 0; foreach (var record in CampaignRecords) if (record.Wins > 0) count++; return count; } }
         public SnakeSessionData CampaignSlot { get { return CampaignData == null ? null : CampaignData.Copy(); } }
         public SnakeSessionData GetClassic(int difficulty, SnakeBoundary boundary)

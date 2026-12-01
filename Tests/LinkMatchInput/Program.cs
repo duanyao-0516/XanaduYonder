@@ -8,6 +8,24 @@ internal static class Program
     static void Main()
     {
         var input=new LinkMatchInput();
+        foreach(int hz in new[]{30,60,120})
+        {
+            int commits=0;
+            foreach(int cancelFrame in new[]{-1,1,2})
+            {
+                input.Begin(4,9,true);
+                Check(input.PressedTile==9,"press feedback is available on the first frame");
+                for(int frame=1;frame<=hz/5;frame++)
+                {
+                    if(frame==cancelFrame) input.Cancel();
+                    if(frame!=cancelFrame) input.Move(4,9);
+                }
+                if(input.End(4,9,true)>=0) commits++;
+                Check(input.PressedTile<0,"release or cancellation restores the tile");
+            }
+            Check(commits==1,"only an uninterrupted press commits at "+hz+" Hz");
+            Console.WriteLine(hz+" Hz: first preview frame 0, 1 clean release, 0 canceled releases submitted");
+        }
         input.Begin(1,3,true); Check(input.End(1,3,true)==3,"one release commits"); Check(input.End(1,3,true)==-1,"cannot duplicate");
         input.Begin(1,3,true); input.Move(1,4); input.Move(1,3); Check(input.End(1,3,true)==-1,"leave and reenter cancels");
         input.Begin(1,3,true); input.Begin(2,4,true); Check(input.End(1,3,true)==-1,"second contact cancels first"); Check(input.End(2,4,true)==-1,"second contact cannot take over");

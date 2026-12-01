@@ -20,8 +20,7 @@ namespace XanaduYonder.Runtime
 
         private void EnterLevelDevil()
         {
-            if (activePage != Page.Lobby || paused || !focused || IsExternalGameRunning) return;
-            CloseModal();
+            if (!CanEnterFromLobby()) return;
             RestoreWebGamePendingPreferences();
             Save();
             feedback?.Stop();

@@ -10,6 +10,8 @@ namespace XanaduYonder.Runtime
         internal static readonly Color Surface = UiFactory.Hex("FAFAF5");
         internal static readonly Color Secondary = UiFactory.Hex("E5EDE6");
         internal static readonly Color Row = UiFactory.Hex("F0F3EC");
+        internal static readonly Color NoteInk = UiFactory.Hex("5B6C64");
+        internal static readonly Color RowNoteInk = UiFactory.Hex("3F5147");
         internal static readonly Color Scrim = new Color(0f, 0f, 0f, .40f);
         internal static readonly Color TutorialScrim = new Color(0f, 0f, 0f, .16f);
         internal static readonly Color Destructive = UiFactory.Hex("9E403C");
@@ -51,7 +53,7 @@ namespace XanaduYonder.Runtime
             {
                 var label = Caption(row.transform, title, inset, textWidth, h, fontSize, UiFactory.Ink, TextAnchor.MiddleLeft);
                 int noteSize = DialogTypography.FitSize(row.transform, Mathf.RoundToInt(fontSize * .84f), DialogTypography.Note);
-                var note = UiFactory.Label(row.transform, description, inset, 0, textWidth, h, noteSize, UiFactory.Muted);
+                var note = UiFactory.Label(row.transform, description, inset, 0, textWidth, h, noteSize, RowNoteInk);
                 note.name = "Row description";
                 note.supportRichText = false;
                 float titleHeight = Mathf.Ceil(label.preferredHeight);
@@ -65,7 +67,7 @@ namespace XanaduYonder.Runtime
             var chevron = UiFactory.Rect(row.transform, "Disclosure", w - inset - fontSize,
                 (h - fontSize) * .5f, fontSize, fontSize).gameObject.AddComponent<UiIconGraphic>();
             chevron.Kind = UiIconKind.Chevron;
-            chevron.color = UiFactory.Muted;
+            chevron.color = NoteInk;
             chevron.raycastTarget = false;
             return button;
         }
@@ -107,18 +109,10 @@ namespace XanaduYonder.Runtime
             float gap = compact ? Mathf.Min(fontSize, w * .1f) : inset;
             float labelWidth = Mathf.Max(1, w - trackWidth - 2 * inset - gap);
             var label = Caption(row.transform, title, inset, labelWidth, h, fontSize,
-                interactable ? UiFactory.Ink : UiFactory.Muted, TextAnchor.MiddleLeft);
-            float trackX = w - inset - trackWidth;
-            if (compact)
-            {
-                labelWidth = Mathf.Min(labelWidth, Mathf.Ceil(label.preferredWidth));
-                float left = (w - labelWidth - gap - trackWidth) * .5f;
-                label.rectTransform.sizeDelta = new Vector2(labelWidth, h);
-                label.rectTransform.anchoredPosition = new Vector2(left, 0);
-                trackX = left + labelWidth + gap;
-            }
+                interactable ? UiFactory.Ink : NoteInk, TextAnchor.MiddleLeft);
             var state = row.gameObject.AddComponent<DialogSwitch>();
-            state.Initialize(trackX, (h - diameter) * .5f, diameter, trackWidth, value);
+            state.Initialize(w - inset - trackWidth, (h - diameter) * .5f, diameter, trackWidth, value);
+            if (compact) state.CenterCaption(label, inset, gap);
             var button = MenuButton(row, () =>
             {
                 bool next = !state.Value;

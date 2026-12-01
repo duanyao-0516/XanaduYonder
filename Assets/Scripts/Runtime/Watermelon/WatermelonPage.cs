@@ -47,11 +47,11 @@ namespace XanaduYonder.Runtime.Watermelon
         public void Initialize(RectTransform root, Action goLobby, Action settings, Func<bool> accepts,
             Func<bool> sound, Func<bool> haptics, GameFeedback sharedFeedback, Action<string> setStatus,
             Action<string, string, string, Action, string, Action> showDialog,
-            Func<string, float, Action, RectTransform> createModal, Action dismissModal)
+            Func<string, float, Action, RectTransform> createModal, Action dismissModal, WatermelonSaveStore initialStore = null)
         {
             lobby = goLobby; acceptsInput = accepts; soundEnabled = sound; hapticsEnabled = haptics;
             feedback = sharedFeedback; status = setStatus; dialog = showDialog; openModal = createModal; closeModal = dismissModal;
-            store = new WatermelonSaveStore(Application.persistentDataPath);
+            store = initialStore ?? new WatermelonSaveStore(Application.persistentDataPath);
             string warning;
             data = store.Load(out warning) ?? new WatermelonSaveData { Game = new WatermelonGame(NewSeed()).GetSnapshot() };
             game = new WatermelonGame(data.Game);
@@ -65,6 +65,8 @@ namespace XanaduYonder.Runtime.Watermelon
             Build(root, settings);
             loadWarning = warning;
             Render(game.GetSnapshot());
+            // The host has not committed the route yet. Construct the native scene while a failure can return to the lobby.
+            EnsureWorld();
             gameObject.SetActive(false);
         }
 
@@ -139,7 +141,6 @@ namespace XanaduYonder.Runtime.Watermelon
         {
             visible = true; resultShown = false; accumulator = 0;
             gameObject.SetActive(true);
-            EnsureWorld();
             Render(game.GetSnapshot());
             status(SaveError ?? loadWarning ?? "同级相遇，合成更大的一颗 · 自动续局");
             loadWarning = null;

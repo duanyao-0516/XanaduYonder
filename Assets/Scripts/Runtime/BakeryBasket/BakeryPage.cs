@@ -124,8 +124,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
 
         internal void Leave()
         {
-            if (world == null) return;
-            input.Clear();
+            input?.Clear();
             ReleaseWorldAndModels();
             gameObject.SetActive(false);
         }

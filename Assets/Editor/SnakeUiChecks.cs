@@ -149,16 +149,8 @@ namespace XanaduYonder.EditorTools
                     foreach (var step in WaitForCondition(() => !((SnakeDropdown)dropdown).IsExpanded, "Dismissed difficulty dropdown finishes closing")) yield return step;
                     CheckImmediateCountdown(p, false, "Dropdown outside dismissal");
 
-                    p.ResumeForChecks();
-                    var oldBoundary = p.Session.Game.Rules.Boundary;
-                    oldSession = p.Session.SessionId;
-                    f.Click(Find(p.Root, "Boundary"));
-                    Require(p.Session.Paused && p.Session.Game.Rules.Boundary == oldBoundary,
-                        "Boundary control pauses and asks before applying another boundary");
-                    p.ClickDialog("取消");
-                    Require(p.Session.SessionId == oldSession && p.Session.Game.Rules.Boundary == oldBoundary,
-                        "Boundary cancellation preserves the complete current game identity");
-                    f.Capture("classic-boundary-cancelled");
+                    CheckBoundaryChange(f, p, SnakeBoundary.Solid, false);
+                    CheckBoundaryChange(f, p, SnakeBoundary.Wrap, true);
 
                     var profile = Get<SnakeProfile>(p.Page, "profile");
                     var catalog = Get<SnakeCatalog>(p.Page, "catalog");
@@ -633,6 +625,22 @@ namespace XanaduYonder.EditorTools
                 Require(dialog != null && TextFingerprint(dialog.transform).Contains("进度无法恢复"),
                     "A corrupt temporary save presents the production recovery warning");
                 f.Capture("corrupt-save-warning");
+                var shade = (RectTransform)dialog.transform;
+                f.Click(shade, new Vector2(0, shade.rect.height * .45f));
+                dialog = Get<GameObject>(p.Page, "dialog");
+                Require(dialog != null && TextFingerprint(dialog.transform).Contains("准备开始") &&
+                    !Get<bool>(p.Page, "sessionStarted"), "Closing the first-load warning offers the new game without starting it");
+                f.Capture("prepare-after-unreadable-save");
+                shade = (RectTransform)dialog.transform;
+                f.Click(shade, new Vector2(0, shade.rect.height * .45f));
+                Require(p.LobbyRequests == 1 && !Get<bool>(p.Page, "sessionStarted"),
+                    "Closing the prepared game returns to the lobby without starting a session");
+                Invoke(p.Page, "Leave"); Invoke(p.Page, "Enter");
+                shade = (RectTransform)Get<GameObject>(p.Page, "dialog").transform;
+                f.Click(shade, new Vector2(0, shade.rect.height * .45f));
+                p.ClickDialog("开始游戏");
+                CheckImmediateCountdown(p, true, "Preparing then explicitly starting a new game");
+                Invoke(p.Page, "Leave"); Invoke(p.Page, "Enter");
                 p.ClickDialog("进入游戏");
                 CheckImmediateCountdown(p, true, "Acknowledged save recovery");
                 Invoke(p.Page, "Leave");
@@ -874,6 +882,46 @@ namespace XanaduYonder.EditorTools
                 "The session automatically moves after countdown completion without another confirmation");
         }
 
+        private static void CheckBoundaryChange(Fixture f, PageFixture p, SnakeBoundary target, bool replacesTarget)
+        {
+            p.ResumeForChecks();
+            p.Advance(.2f);
+            var previous = p.Session;
+            var rules = previous.Game.Rules;
+            long tick = previous.Game.TickCount;
+            string title = target == SnakeBoundary.Wrap ? "开启四边相通？" : "关闭四边相通？";
+            string warning = replacesTarget ? "切换后会替换目标边界的已有对局。\n当前边界的进度和纪录会保留。" : "切换边界后将重新开始。";
+            string shot = target == SnakeBoundary.Wrap ? "classic-enable-wrap" : "classic-disable-wrap";
+            var control = Find(p.Root, "Boundary");
+            f.Click(control);
+            var dialog = Get<GameObject>(p.Page, "dialog");
+            var lines = dialog.GetComponentsInChildren<Text>().Select(label => label.text).ToArray();
+            Require(lines.Contains(title) && lines.Contains(warning) && previous.Paused && rules.Boundary != target,
+                "Boundary confirmation names the actual change and whether a target slot will be replaced");
+            f.Capture(shot + "-confirm");
+            var area = (RectTransform)dialog.transform;
+            f.Click(area, new Vector2(0, area.rect.height * .45f));
+            Require(ReferenceEquals(p.Session, previous) && previous.Game.TickCount == tick && previous.Paused &&
+                Get<GameObject>(p.Page, "dialog").GetComponentsInChildren<Text>().Any(label => label.text == "已暂停"),
+                "Outside dismissal keeps the exact original board and its pause state");
+            p.ResumeForChecks();
+            f.Click(control);
+            p.ClickDialog("取消");
+            Require(ReferenceEquals(p.Session, previous) && previous.Game.Rules.Boundary == rules.Boundary && previous.Game.TickCount == tick,
+                "Cancel does not change the boundary, slot identity or elapsed ticks");
+            p.ResumeForChecks();
+            f.Click(control);
+            p.ClickDialog("切换并重开");
+            var stored = new SnakeSaveStore(p.SaveDirectory, Get<SnakeCatalog>(p.Page, "catalog")).Load(out var warningAfterSave);
+            Require(p.Session.Game.Rules.Boundary == target && p.Session.SessionId != previous.SessionId &&
+                stored != null && warningAfterSave == null && stored.SelectedBoundary == target &&
+                stored.GetClassic(rules.Difficulty, rules.Boundary).SessionId == previous.SessionId &&
+                stored.GetClassic(rules.Difficulty, target).SessionId == p.Session.SessionId,
+                "Confirmed direction persists the new target slot and retains the previous boundary's saved game");
+            CheckImmediateCountdown(p, true, title);
+            f.Capture(shot + "-applied");
+        }
+
         private static void CheckRestartConfirmation(Fixture f, Type type)
         {
             using (var p = new PageFixture(f, type))
@@ -1031,6 +1079,22 @@ namespace XanaduYonder.EditorTools
             {
                 yield return null;
                 p.CompleteCountdown();
+                var original = p.Session;
+                long tick = original.Game.TickCount;
+                f.Click(Get<Button>(p.Page, "modeButton").GetComponent<RectTransform>());
+                var modeShade = (RectTransform)Get<GameObject>(p.Page, "dialog").transform;
+                var modeSheet = modeShade.GetComponentInChildren<DialogSheetLayout>();
+                var home = Icon(Find(p.Root, "Snake navigation"), UiIconKind.Home).GetComponent<RectTransform>();
+                var offset = (Vector2)modeShade.InverseTransformPoint(home.TransformPoint(home.rect.center)) - modeShade.rect.center;
+                f.Click(modeShade, offset, expectBackdrop: true);
+                Require(modeSheet.IsDismissing && p.Session == original && p.LobbyRequests == 0,
+                    "The mode scrim consumes the tap over Home and starts the exit on the original game.");
+                modeSheet.AdvanceDismissal(1f);
+                Require(Get<GameObject>(p.Page, "dialog") == null && p.Session == original &&
+                    original.Game.TickCount == tick && original.Game.Rules.Mode == SnakeMode.Classic && p.LobbyRequests == 0,
+                    "Dismissing mode selection retains the same classic board, elapsed ticks and source page.");
+                CheckImmediateCountdown(p, false, "Mode menu outside dismissal");
+                p.CompleteCountdown();
                 f.Click(Get<Button>(p.Page, "modeButton").GetComponent<RectTransform>());
                 p.ClickDialog("障碍闯关"); p.ClickDialog("取消");
                 Require(TextFingerprint(Get<GameObject>(p.Page, "dialog").transform).Contains("选择玩法"),
@@ -1042,13 +1106,35 @@ namespace XanaduYonder.EditorTools
                 p.ClickDialog("障碍闯关"); p.ClickDialog("开始关卡"); p.CompleteCountdown();
                 var picker = Get<Dropdown>(p.Page, "levelDropdown");
                 string sessionId = p.Session.SessionId;
-                foreach (bool useBack in new[] { false, true })
+                foreach (var action in new[] { "cancel", "back", "settled" })
                 {
+                    bool useBack = action == "back";
                     f.Click(picker.GetComponent<RectTransform>());
                     yield return null;
-                    var choices = Find(p.Root, "Dropdown List").GetComponentsInChildren<Toggle>();
-                    f.Click(choices[1].GetComponent<RectTransform>());
+                    var oldList = Find(p.Root, "Dropdown List");
+                    var oldBlocker = Find(f.Root, "Blocker");
+                    var choice = oldList.GetComponentsInChildren<Toggle>()[1].GetComponent<RectTransform>();
+                    var pointerPosition = f.ScreenPoint(choice, choice.rect.center);
+                    f.Click(choice);
                     var dialog = Get<GameObject>(p.Page, "dialog");
+                    Require(!oldList.gameObject.activeInHierarchy && !oldBlocker.gameObject.activeInHierarchy,
+                        "The new preview immediately removes the previous options and blocker from display and hit testing");
+                    long choiceTick = p.Session.Game.TickCount;
+                    Invoke(p.Page, "RequestDirection", SnakeDirection.Up);
+                    Invoke(p.Page, "AdvancePointerFrame", .5f, new SnakePointerFrame { PrimaryPressed = true });
+                    Require(!Get<SnakeInput>(p.Page, "input").CanInput() && p.Session.Game.TickCount == choiceTick &&
+                        Get<IList>(p.Session, "directions").Count == 0,
+                        "The board rejects another pointer before the newly opened preview is first rendered");
+                    f.RenderCanvas();
+                    f.CheckTopHitWithin(dialog.transform, pointerPosition);
+                    if (action == "cancel") f.CaptureRendered("campaign-preview-first-frame");
+                    if (action == "settled")
+                    {
+                        yield return new WaitForSecondsRealtime(picker.alphaFadeSpeed + .1f);
+                        Require(oldList == null && oldBlocker == null, "The old Unity dropdown finishes disposing its objects");
+                        f.Capture("campaign-preview-settled");
+                        f.CheckTopHitWithin(dialog.transform, pointerPosition);
+                    }
                     Button locked = null;
                     foreach (var button in dialog.GetComponentsInChildren<Button>())
                         if (button.GetComponentInChildren<Text>().text.Contains("尚未解锁")) locked = button;
@@ -1344,6 +1430,10 @@ namespace XanaduYonder.EditorTools
 
             public void Flush() {
                 DialogSheetGeometryChecks.CompletePresentation(Root);
+                RenderCanvas();
+            }
+
+            public void RenderCanvas() {
                 Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases();
             }
 
@@ -1386,6 +1476,11 @@ namespace XanaduYonder.EditorTools
             public void Capture(string name)
             {
                 Flush();
+                CaptureRendered(name);
+            }
+
+            public void CaptureRendered(string name)
+            {
                 var previous = RenderTexture.active;
                 RenderTexture.active = target;
                 var image = new Texture2D(720, Height, TextureFormat.RGB24, false);
@@ -1400,12 +1495,28 @@ namespace XanaduYonder.EditorTools
                 finally { Object.DestroyImmediate(image); RenderTexture.active = previous; }
             }
 
-            public void Click(RectTransform rect,Vector2? offset=null)
+            public void Click(RectTransform rect, Vector2? offset = null, bool expectBackdrop = false)
             {
                 var pointer=Press(rect,offset);
+                if (expectBackdrop)
+                {
+                    var hit = pointer.pointerCurrentRaycast.gameObject;
+                    Require((hit == rect.gameObject || hit.transform.parent == rect && hit.GetComponent<DialogBackdrop>() != null) &&
+                        pointer.pointerPress == rect.gameObject, "The actual pointer lands on the scrim and stays with it: " + hit.name);
+                    Debug.Log("SNAKE_MODE_SCRIM_HIT over Home -> " + hit.name);
+                }
                 var clicked=ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.pointerCurrentRaycast.gameObject);
                 Release(pointer);
                 if(clicked!=null&&pointer.pointerPress==clicked)ExecuteEvents.Execute(clicked,pointer,ExecuteEvents.pointerClickHandler);
+            }
+
+            public void CheckTopHitWithin(Transform owner, Vector2 point)
+            {
+                var hits = new List<RaycastResult>();
+                events.RaycastAll(new PointerEventData(events) { position = point }, hits);
+                Require(hits.Count > 0 && (hits[0].gameObject.transform == owner || hits[0].gameObject.transform.IsChildOf(owner)),
+                    "The real topmost raycast at the old level option belongs to the new preview; actual " +
+                    (hits.Count == 0 ? "no hit" : hits[0].gameObject.name) + " at " + point);
             }
 
             public PointerEventData Press(RectTransform rect,Vector2? offset=null)

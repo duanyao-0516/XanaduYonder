@@ -18,27 +18,36 @@ namespace XanaduYonder.Runtime.FlappyBird
         private double deathY;
         internal Sprite BirdSprite { get { return birdRest; } }
 
-        internal FlappyScene(RectTransform surface)
+        internal FlappyScene(RectTransform surface, Func<string, Sprite> loadSprite = null)
         {
             world=surface;
-            birdRest=FlappyArt.LoadSprite("BirdRest");
-            // Only the two right-facing poses are included in the runtime pack.
-            birdWing=FlappyArt.LoadSprite("BirdWing");
-            cap=FlappyArt.LoadSprite("PipeCap");
-            grass=FlappyArt.LoadSprite("Ground");
-            Cloud(43.2f,130.8f,.84f,.70f); Cloud(282,219,1.14f,.82f); Cloud(133.92f,58.08f,.552f,.55f);
-            Ellipse("Far hill left",-84,440.4f,252,220,UiFactory.Hex("BFD8BE")*new Color(1,1,1,.42f));
-            Ellipse("Far hill right",146.4f,476.4f,252,180,UiFactory.Hex("A9CCA9")*new Color(1,1,1,.32f));
-            Ellipse("Front hill",24,500.4f,222,134.4f,UiFactory.Hex("A8C99D")*new Color(1,1,1,.38f));
-            birdImage=SpriteImage(world,"Flappy bird",birdRest,0,0,63.984f,57.792f);
-            // The visible round body is centred near (66,64) in this 124x112
-            // top-left crop. Align the fixed collision circle to that body,
-            // rather than to the crop's tail/beak and transparent padding.
-            bird=birdImage.rectTransform; bird.pivot=new Vector2(66f/124,1-64f/112);
-            ground=UiFactory.Rect(world,"Flappy scrolling ground",0,(float)FlappyRules.PlayHeight,600,56.4f);
-            // Grass tips are decorative above the fixed ground boundary. This
-            // offset preserves the approved atlas scale and visible soil strip.
-            for(int i=0;i<5;i++) SpriteImage(ground,"Grass tile "+i,grass,i*147.6f,-10.8f,148.8f,56.4f);
+            if (loadSprite == null) loadSprite = FlappyArt.LoadSprite;
+            try
+            {
+                birdRest=loadSprite("BirdRest");
+                // Only the two right-facing poses are included in the runtime pack.
+                birdWing=loadSprite("BirdWing");
+                cap=loadSprite("PipeCap");
+                grass=loadSprite("Ground");
+                Cloud(43.2f,130.8f,.84f,.70f); Cloud(282,219,1.14f,.82f); Cloud(133.92f,58.08f,.552f,.55f);
+                Ellipse("Far hill left",-84,440.4f,252,220,UiFactory.Hex("BFD8BE")*new Color(1,1,1,.42f));
+                Ellipse("Far hill right",146.4f,476.4f,252,180,UiFactory.Hex("A9CCA9")*new Color(1,1,1,.32f));
+                Ellipse("Front hill",24,500.4f,222,134.4f,UiFactory.Hex("A8C99D")*new Color(1,1,1,.38f));
+                birdImage=SpriteImage(world,"Flappy bird",birdRest,0,0,63.984f,57.792f);
+                // The visible round body is centred near (66,64) in this 124x112
+                // top-left crop. Align the fixed collision circle to that body,
+                // rather than to the crop's tail/beak and transparent padding.
+                bird=birdImage.rectTransform; bird.pivot=new Vector2(66f/124,1-64f/112);
+                ground=UiFactory.Rect(world,"Flappy scrolling ground",0,(float)FlappyRules.PlayHeight,600,56.4f);
+                // Grass tips are decorative above the fixed ground boundary. This
+                // offset preserves the approved atlas scale and visible soil strip.
+                for(int i=0;i<5;i++) SpriteImage(ground,"Grass tile "+i,grass,i*147.6f,-10.8f,148.8f,56.4f);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         internal static Image SpriteImage(Transform parent,string name,Sprite sprite,float x,float y,float w,float h)

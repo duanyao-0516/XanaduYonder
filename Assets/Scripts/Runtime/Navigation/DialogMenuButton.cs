@@ -8,6 +8,8 @@ namespace XanaduYonder.Runtime
     {
         private static EventSystem navigationSystem;
         private bool touchHover;
+        internal string ReaderName { get; set; }
+        internal bool? Chosen { get; set; }
 
         // A game can open a shared dialog through its own control or a physical Submit key.
         internal static void ReadActivationInput(EventSystem events)
@@ -49,6 +51,12 @@ namespace XanaduYonder.Runtime
             base.OnMove(data);
             // Repaint even if already on the last button in this direction.
             DoStateTransition(currentSelectionState, false);
+        }
+
+        internal static void SelectByKeyboard(Selectable target, EventSystem events)
+        {
+            navigationSystem = events;
+            events.SetSelectedGameObject(target.gameObject, new AxisEventData(events));
         }
 
         public override void OnSubmit(BaseEventData data)

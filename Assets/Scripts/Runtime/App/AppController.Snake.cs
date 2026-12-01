@@ -16,32 +16,31 @@ namespace XanaduYonder.Runtime
             image.preserveAspect=true;image.raycastTarget=false;
         }
 
-        private void BuildSnake()
+        private bool BuildSnake()
         {
             var root=UiFactory.Rect(frame,"Snake page",0,0,720,1320);
             UiFactory.Stretch(root);
-            snakePage=root.gameObject.AddComponent<SnakePage>();
-            snakePage.Initialize(root,ShowLobby,SetFeedbackSetting,
-                ()=>activePage==Page.Snake&&modal==null&&!paused&&focused,
-                ()=>data.SoundEnabled,()=>data.HapticsEnabled,feedback,SetStatus);
-            snakePage.Changed+=RefreshSnakeRecord;
-            snakePage.Leave();
+            return TryInitializeGameRoot(root.gameObject, () =>
+            {
+                var page = root.gameObject.AddComponent<SnakePage>();
+                page.Initialize(root,ShowLobby,SetFeedbackSetting,
+                    ()=>activePage==Page.Snake&&modal==null&&!paused&&focused,
+                    ()=>data.SoundEnabled,()=>data.HapticsEnabled,feedback,SetStatus);
+                page.Changed+=RefreshSnakeRecord;
+                page.gameObject.SetActive(false);
+                snakePage = page;
+            });
         }
 
         private void RefreshSnakeRecord()
         {
-            if(snakePage==null)return;
-            lobbyView?.SetRecord("snake","最高分 "+snakePage.BestScore+" · 闯关 "+snakePage.CompletedCount+"/12",
-                "最高 "+snakePage.BestScore+" 分 · "+snakePage.CompletedCount+"/12 关");
+            if (snakePage != null) SetSnakeRecord(snakePage.BestScore, snakePage.CompletedCount);
         }
 
         private void EnterSnake()
         {
-            LeaveAircraftFire();linkMatchPage?.Leave();tetrisPage?.Leave();LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();flappyBirdPage?.Leave();sokobanPage?.Leave();
-            happyBallPage?.Leave();gomokuPage?.Leave();dinoPage?.Leave();
-            StopAnimation();CloseModal();sudokuPage.Leave();jumpPage.Leave();sheepPage.Leave();
-            minesweeperPage?.Leave();idiomPage?.Leave();watermelonPage?.Leave();
+            if (!CanEnterFromLobby()) return;
+            if (snakePage == null && !BuildSnake()) return;
             frame.GetComponent<SafeDesignFrame>().WidthOnly=false;
             SetActivePage(Page.Snake);
             if(status!=null)status.gameObject.SetActive(false);

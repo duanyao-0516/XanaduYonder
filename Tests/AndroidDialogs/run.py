@@ -68,8 +68,9 @@ def main():
     parser.add_argument('--serial', required=True, help='disposable emulator serial, e.g. emulator-5586')
     parser.add_argument('--apk', required=True, type=Path, help='signed project APK')
     parser.add_argument('--output', type=Path, default=HERE.parents[1] / 'artifacts/validation/android-dialogs')
+    parser.add_argument('--cut-only', action='store_true', help='run only the real Cut the Rope disk-recovery cycle')
     args = parser.parse_args()
-    if not re.fullmatch(r'emulator-\d+', args.serial) or not args.apk.is_file():
+    if not re.fullmatch(r'(?:emulator-\d+|127\.0\.0\.1:\d+)', args.serial) or not args.apk.is_file():
         parser.error('Provide a running emulator serial and an existing project APK')
     adb = shutil.which('adb')
     if not adb:
@@ -98,7 +99,8 @@ def main():
             for package, file in [(HOST, 'host.apk'), (RUNNER, 'runner.apk')]:
                 execute([*device, 'install', work / file])
                 installed.append(package)
-            result = output([*device, 'shell', 'am', 'instrument', '-w', RUNNER + '/.Runner'])
+            extras = ['-e', 'cutOnly', 'true'] if args.cut_only else []
+            result = output([*device, 'shell', 'am', 'instrument', '-w', *extras, RUNNER + '/.Runner'])
             (args.output / 'run.log').write_text(result + '\n')
             shots = '/sdcard/Android/data/' + HOST + '/files/web-host-qa'
             if subprocess.run([*device, 'shell', 'test', '-d', shots]).returncode == 0:

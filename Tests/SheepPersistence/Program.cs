@@ -441,7 +441,9 @@ internal static class Program
             EqualState(Example(), store.Load(out var warning));
             Assert(warning == null, warning);
             Assert(store.TrySave(Example(2), out error), error);
-            EqualState(Example(2), new SheepSaveStore(directory).Load(out warning));
+            var reopened = new SheepSaveStore(directory);
+            var same = reopened.Load(out warning); EqualState(Example(2), same);
+            Assert(reopened.TrySave(same, out error), error);
             Assert(warning == null, warning);
             Assert(File.Exists(store.SavePath + ".bak"), "Second save needs backup.");
             Assert(!File.Exists(store.SavePath + ".tmp"), "Successful save left temporary file.");

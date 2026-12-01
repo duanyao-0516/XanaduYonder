@@ -15,20 +15,22 @@ namespace XanaduYonder.Runtime
 
         private void EnterClassicBoard(BoardGameId game)
         {
-            StopAnimation();
-            CloseModal();
+            if (!CanEnterFromLobby()) return;
             ResetBackExitConfirmation();
             frame.GetComponent<SafeDesignFrame>().WidthOnly = true;
             if (boardPage == null)
             {
                 var root = UiFactory.Rect(frame, "Classic board game page", 0, 0, 720, 1320);
                 UiFactory.Stretch(root);
-                boardPage = root.gameObject.AddComponent<BoardGamePage>();
-                boardPage.Initialize(root, Application.persistentDataPath, ShowLobby,
-                    () => activePage == Page.ClassicBoards && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, SetFeedbackSetting, feedback);
+                if (!TryInitializeGameRoot(root.gameObject, () =>
+                {
+                    var page = root.gameObject.AddComponent<BoardGamePage>();
+                    page.Initialize(root, Application.persistentDataPath, ShowLobby,
+                        () => activePage == Page.ClassicBoards && modal == null && !paused && focused,
+                        () => data.SoundEnabled, () => data.HapticsEnabled, SetFeedbackSetting, feedback);
+                    boardPage = page;
+                })) return;
             }
-            else boardPage.Leave();
             SetActivePage(Page.ClassicBoards);
             if (status != null) status.gameObject.SetActive(false);
             boardPage.Enter(game, !paused && focused);

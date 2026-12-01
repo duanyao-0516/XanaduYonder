@@ -9,10 +9,13 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using XanaduYonder.Core.BakeryBasket;
+using XanaduYonder.Core.Watermelon;
 using XanaduYonder.Runtime;
 using XanaduYonder.Runtime.BakeryBasket;
+using XanaduYonder.Runtime.Watermelon;
 using Object = UnityEngine.Object;
 
 namespace XanaduYonder.EditorTools
@@ -61,10 +64,10 @@ namespace XanaduYonder.EditorTools
                 EditorApplication.Exit(1);
                 yield break;
             }
-            for (int i = 0; i < 30 && LoadedBasketScenes() > 0; i++) yield return null;
+            for (int i = 0; i < 30 && LoadedGameScenes() > 0; i++) yield return null;
             try
             {
-                Require(LoadedBasketScenes() == 0, "all comparison physics scenes unload after exit");
+                Require(LoadedGameScenes() == 0, "all completed and interrupted local physics scenes unload after exit");
                 Debug.Log(bake ? "BAKERY_OPENINGS_BAKE_PASS" : "BAKERY_BASKET_CHECKS_PASS");
                 EditorApplication.Exit(0);
             }
@@ -109,12 +112,77 @@ namespace XanaduYonder.EditorTools
             File.WriteAllBytes("Assets/Resources/" + BakeryOpeningPoses.ResourcePath + ".bytes", data.ToArray());
         }
 
-        private static int LoadedBasketScenes()
+        private static int LoadedGameScenes()
         {
             int count = 0;
-            for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
-                if (UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).name.StartsWith("Bakery basket ", StringComparison.Ordinal)) count++;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                string name = SceneManager.GetSceneAt(i).name;
+                if (name.StartsWith("Bakery basket ", StringComparison.Ordinal) || name.StartsWith("WatermelonPhysics-", StringComparison.Ordinal)) count++;
+            }
             return count;
+        }
+
+        private static void CheckFirstEntryRecovery(Canvas canvas, bool bakery)
+        {
+            const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
+            var host = new GameObject("Isolated entry recovery host");
+            host.SetActive(false);
+            var shell = host.AddComponent<AppController>();
+            var type = typeof(AppController);
+            void Set(string name, object value) => type.GetField(name, members).SetValue(shell, value);
+            object Get(string name) => type.GetField(name, members).GetValue(shell);
+            void Call(string name) => type.GetMethod(name, members).Invoke(shell, null);
+            var area = UiFactory.Rect(canvas.transform, "Entry recovery frame", 0, 0, 720, 1320);
+            var lobby = new GameObject("Entry recovery lobby", typeof(RectTransform));
+            lobby.transform.SetParent(area, false);
+            string directory = Path.Combine(Path.GetTempPath(), "xanadu-entry-" + Guid.NewGuid().ToString("N"));
+            string enter = bakery ? "EnterBakeryBasket" : "EnterWatermelon";
+            string field = bakery ? "bakeryPage" : "watermelonPage";
+            var store = new WatermelonSaveStore(directory);
+            var saved = new WatermelonSaveData { Theme = 2, BestScore = 456, Game = new WatermelonGame(1997).GetSnapshot() };
+            Require(store.TrySave(saved, out _), "seeded prior run is durable");
+            var before = File.ReadAllBytes(store.SavePath);
+            bool reachedWorld = false;
+            void Interrupt(Scene scene)
+            {
+                reachedWorld = scene.IsValid() && scene.isLoaded && scene.rootCount > 0;
+                throw new InvalidOperationException("Interrupted local physics initialization");
+            }
+            try
+            {
+                area.gameObject.AddComponent<SafeDesignFrame>().Initialize(area, (RectTransform)canvas.transform);
+                Set("frame", area); Set("canvasRoot", (RectTransform)canvas.transform); Set("lobbyPage", lobby);
+                Set("store", new LocalSaveStore(directory)); Set("data", new SaveData());
+                if (bakery) BakeryWorld.ScenePrepared = Interrupt;
+                else WatermelonPhysicsWorld.ScenePrepared = Interrupt;
+                Call(enter);
+                var error = (GameObject)Get("modal");
+                Require(reachedWorld && error != null && Get(field) == null && lobby.activeInHierarchy &&
+                    Get("activePage").ToString() == "Lobby", enter + " failure leaves a dismissible error on the lobby");
+                Require(File.ReadAllBytes(store.SavePath).SequenceEqual(before), enter + " failure keeps the stored game");
+                foreach (var child in error.GetComponentsInChildren<Transform>()) child.gameObject.layer = canvas.gameObject.layer;
+                Require(error.GetComponentsInChildren<Text>().Any(text => text.text == "暂时无法打开"),
+                    enter + " uses the shared lobby entry error card.");
+                Capture(canvas.worldCamera, bakery ? "bakery-entry-error.png" : "watermelon-entry-error.png");
+                DialogScreenshotAudit.CaptureCurrent(error.transform);
+                error.GetComponentsInChildren<Button>().Single(button => button.GetComponentInChildren<Text>().text == "返回大厅").onClick.Invoke();
+                BakeryWorld.ScenePrepared = null; WatermelonPhysicsWorld.ScenePrepared = null;
+                Call(enter);
+                var page = (MonoBehaviour)Get(field);
+                Require(page != null && page.gameObject.activeInHierarchy && !lobby.activeSelf && Get("modal") == null,
+                    enter + " retries the same entry and switches to a working page");
+                if (bakery) Require(((BakeryPage)page).World?.Pieces.All(piece => piece != null) == true, "retry rebuilds every basket piece");
+                else Require(((WatermelonPage)page).BestScore == saved.BestScore &&
+                    File.ReadAllBytes(store.SavePath).SequenceEqual(before), "watermelon retry restores the previous run");
+            }
+            finally
+            {
+                BakeryWorld.ScenePrepared = null; WatermelonPhysicsWorld.ScenePrepared = null;
+                Call("CloseModal");
+                Object.DestroyImmediate(area.gameObject); Object.DestroyImmediate(host);
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
         }
 
         private static void Check()
@@ -134,10 +202,13 @@ namespace XanaduYonder.EditorTools
             cam.targetTexture = new RenderTexture(720, 1320, 24);
             var canvas = new GameObject("Bakery UI fixture", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster)).GetComponent<Canvas>();
             var eventSystem = new GameObject("Bakery event system", typeof(EventSystem)).GetComponent<EventSystem>();
+            canvas.gameObject.layer = 5;
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = cam;
             var rect = (RectTransform)canvas.transform;
             rect.sizeDelta = new Vector2(720, 1320);
+            CheckFirstEntryRecovery(canvas, false);
+            CheckFirstEntryRecovery(canvas, true);
             var page = canvas.gameObject.AddComponent<BakeryPage>();
             bool foreground = true;
             var preferences = new BakeryPreferences { RandomOnEntry = false };

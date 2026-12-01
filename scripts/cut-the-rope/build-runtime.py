@@ -127,13 +127,16 @@ def main():
     for path in [java / "javac", java / "javap", android_jar]:
         if not path.is_file():
             raise SystemExit("Required Unity Android toolchain file missing: " + str(path))
-    sources = sorted((SOURCE / "src").rglob("*.java"))
+    # The common dialog is compiled by the Android host. Include its source on the
+    # compile classpath but ship that class only once, through its existing Unity plugin.
+    common_dialog = ROOT / "Assets/Plugins/Android/WebGameAlertDialog.java"
+    sources = sorted((SOURCE / "src").rglob("*.java")) + [common_dialog]
     with tempfile.TemporaryDirectory(prefix="cut-the-rope-runtime-") as temp:
         classes = Path(temp) / "classes"
         classes.mkdir()
         subprocess.run([str(java / "javac"), "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options", "-classpath", str(android_jar), "-d", str(classes)] + [str(p) for p in sources], check=True)
         jar = Path(temp) / "classes.jar"
-        archive(jar, {p.relative_to(classes).as_posix(): p for p in classes.rglob("*.class")})
+        archive(jar, {p.relative_to(classes).as_posix(): p for p in (classes / "com/xanaduyonder/cuttherope").glob("*.class")})
         declarations = subprocess.check_output([str(java / "javap"), "-classpath", str(jar), "-s", "com.xanaduyonder.cuttherope.CutTheRopeBridge"], text=True)
         for name, signature in [("open", "(Landroid/app/Activity;Z)Z"), ("isRunning", "()Z"), ("getLastError", "()Ljava/lang/String;")]:
             if not re.search(r"\b" + name + r"\([^\n]*\);\n\s+descriptor: " + re.escape(signature), declarations):

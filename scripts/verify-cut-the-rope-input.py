@@ -64,7 +64,7 @@ def runtime_inputs(root):
     source = checked_path(root, RUNTIME_SOURCE + "/src", directory=True)
     java = [path.relative_to(root).as_posix() for path in source.rglob("*.java")]
     require(bool(java), "Missing runtime Java sources")
-    return (RUNTIME_BUILDER, RUNTIME_MANIFEST, *sorted(java))
+    return (RUNTIME_BUILDER, RUNTIME_MANIFEST, "Assets/Plugins/Android/WebGameAlertDialog.java", *sorted(java))
 
 
 def input_hashes(root, paths):

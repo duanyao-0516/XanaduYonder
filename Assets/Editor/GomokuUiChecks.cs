@@ -444,7 +444,7 @@ namespace XanaduYonder.EditorTools
                 {
                     Set(host.Shell, "store", new LocalSaveStore(sharedDirectory));
                     Set(host.Shell, "game", new Game2048(new SeededRandom(2718)));
-                    host.Game.Click("确认开始"); Invoke(host.Shell, "Save");
+                    host.Game.Click("确认开始"); Invoke(host.Shell, "SetFeedbackSetting", true, false);
                     string warning = Get<string>(host.Shell, "saveWarning");
                     Require(Get<bool>(host.Shell, "saveFailed") && !string.IsNullOrEmpty(warning) && host.Game.Page.SaveError == null && File.Exists(gameStore.SavePath),
                         "Actual isolated shared-store failure occurs while Gomoku saves successfully");

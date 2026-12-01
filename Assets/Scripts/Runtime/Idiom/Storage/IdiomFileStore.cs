@@ -109,38 +109,52 @@ namespace XanaduYonder.Runtime.Idiom
             error = null;
             if (!loaded || !CanWrite || !IsReady) { error = label + "暂未保存，请先读取或确认重建原记录。"; return false; }
             string temporary = SavePath + ".tmp";
-            try
+            lock (AtomicSaveFile.CommitLock)
             {
-                byte[] bytes = IdiomStrictJson.Utf8.GetBytes(encode(data));
-                if (bytes.Length > maximumBytes) throw new FormatException();
-                bool primaryExists = Exists(SavePath), previousValid = false;
-                if (primaryExists)
+                try
                 {
-                    try { Read(SavePath); previousValid = true; }
-                    catch (IdiomVersionException) { Protect(true, out error); return false; }
-                    catch (Exception ex) when (IdiomStoreErrors.IsExpected(ex))
+                    byte[] bytes = IdiomStrictJson.Utf8.GetBytes(encode(data));
+                    if (bytes.Length > maximumBytes) throw new FormatException();
+                    bool primaryExists = Exists(SavePath), previousValid = false;
+                    if (primaryExists)
                     {
-                        if (LoadState != IdiomLoadState.RecoveredBackup) { Protect(false, out error); return false; }
+                        try { Read(SavePath); previousValid = true; }
+                        catch (IdiomVersionException) { Protect(true, out error); return false; }
+                        catch (Exception ex) when (IdiomStoreErrors.IsExpected(ex))
+                        {
+                            if (LoadState != IdiomLoadState.RecoveredBackup) { Protect(false, out error); return false; }
+                        }
                     }
+                    if (previousValid && AtomicSaveFile.MatchesRecoverableSnapshot(SavePath, bytes, ValidBackup))
+                    {
+                        LoadState = IdiomLoadState.Loaded;
+                        return true;
+                    }
+                    Directory.CreateDirectory(directory);
+                    using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+                    { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
+                    if (primaryExists && !previousValid && PreserveCorruptPrimaryAfterBackup)
+                        CopyRecoveryFile(SavePath, CreateRecoveryDirectory());
+                    if (primaryExists) File.Replace(temporary, SavePath, previousValid ? SavePath + ".bak" : null);
+                    else File.Move(temporary, SavePath);
+                    LoadState = IdiomLoadState.Loaded;
+                    return true;
                 }
-                Directory.CreateDirectory(directory);
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                if (primaryExists && !previousValid && PreserveCorruptPrimaryAfterBackup)
-                    CopyRecoveryFile(SavePath, CreateRecoveryDirectory());
-                if (primaryExists) File.Replace(temporary, SavePath, previousValid ? SavePath + ".bak" : null);
-                else File.Move(temporary, SavePath);
-                LoadState = IdiomLoadState.Loaded;
-                return true;
+                catch (IdiomLimitException ex) { error = ex.Message; return false; }
+                catch (Exception ex) when (IdiomStoreErrors.IsExpected(ex))
+                { error = label == "生词本" ? "生词本暂未保存，请重试。" : "当前进度未保存，请重试。"; return false; }
+                finally
+                {
+                    try { if (File.Exists(temporary)) File.Delete(temporary); }
+                    catch (Exception ex) when (IdiomStoreErrors.IsExpected(ex)) { }
+                }
             }
-            catch (IdiomLimitException ex) { error = ex.Message; return false; }
-            catch (Exception ex) when (IdiomStoreErrors.IsExpected(ex))
-            { error = label == "生词本" ? "生词本暂未保存，请重试。" : "当前进度未保存，请重试。"; return false; }
-            finally
-            {
-                try { if (File.Exists(temporary)) File.Delete(temporary); }
-                catch (Exception ex) when (IdiomStoreErrors.IsExpected(ex)) { }
-            }
+        }
+
+        private bool ValidBackup(string path)
+        {
+            try { return Read(path) != null; }
+            catch (Exception ex) when (IdiomStoreErrors.IsExpected(ex)) { return false; }
         }
 
         public bool TryResetProtected(out string error)

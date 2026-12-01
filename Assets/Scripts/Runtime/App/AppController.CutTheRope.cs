@@ -31,9 +31,8 @@ namespace XanaduYonder.Runtime
 
         private void EnterCutTheRope()
         {
-            if (activePage != Page.Lobby || paused || !focused || IsExternalGameRunning) return;
+            if (!CanEnterFromLobby()) return;
             lobbyView?.CloseDisplayOptionsImmediately();
-            CloseModal();
             Save();
             feedback?.Stop();
             EnsureCutTheRopeLauncher();

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 
@@ -35,6 +36,16 @@ namespace XanaduYonder.EditorTools
                     if (!string.IsNullOrEmpty(item.sourceAssetPath)) assets.Add(item.sourceAssetPath);
             if (assets.Count == 0) throw new BuildFailedException("The detailed packed-asset inventory is empty.");
             File.WriteAllLines(path, assets);
+            var sizeReport = Environment.GetEnvironmentVariable("XANADU_PACKED_SIZE_REPORT");
+            if (!string.IsNullOrEmpty(sizeReport))
+            {
+                var sizes = report.packedAssets.SelectMany(archive => archive.contents)
+                    .Where(item => !string.IsNullOrEmpty(item.sourceAssetPath))
+                    .GroupBy(item => item.sourceAssetPath)
+                    .Select(group => new { Path = group.Key, Bytes = group.Sum(item => (long)item.packedSize) })
+                    .OrderByDescending(item => item.Bytes).ThenBy(item => item.Path, StringComparer.Ordinal);
+                File.WriteAllLines(sizeReport, sizes.Select(item => item.Bytes + "\t" + item.Path));
+            }
         }
     }
 }

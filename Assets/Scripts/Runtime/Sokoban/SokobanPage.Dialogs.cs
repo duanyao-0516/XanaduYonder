@@ -6,18 +6,20 @@ namespace XanaduYonder.Runtime.Sokoban
 {
     internal sealed partial class SokobanPage
     {
-        private RectTransform BeginDialog(string heading,float cssHeight,bool picker=false)
+        private RectTransform pickerBody;
+
+        private RectTransform BeginDialog(string heading,float cssHeight)
         {
             CancelInput(); CloseDialog(); feedback.Stop(); session.SetBlocked(true); Save();
-            float s=Scale,width=Mathf.Min((picker?320:360)*s,root.rect.width-32*s);
+            float s=Scale,width=Mathf.Min(360*s,root.rect.width-32*s);
             var overlay = DialogUi.ModalOverlay(root, "Sokoban dialog overlay");
             DialogOutsideTap.Bind(overlay, () => dismissDialog?.Invoke());
             dialog = overlay.gameObject;
             float height=Mathf.Min(cssHeight*s,root.rect.height-64*s);
             var panel=Shape(overlay.transform,"Sokoban dialog",0,0,width,height,DialogCorners.Surface * .5f * s,DialogUi.Surface); UiFactory.Center(panel.rectTransform); panel.raycastTarget=true;
             panel.BorderWidth=s; panel.BorderColor=UiFactory.Hex("D4D8C9");
-            float padding=(picker?25:29)*s;
-            var headingText=Label(panel.transform,heading,padding,(picker?33:37)*s,width-2*padding,31*s,22,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold); headingText.name="Sokoban dialog title";
+            float padding=29*s;
+            var headingText=Label(panel.transform,heading,padding,37*s,width-2*padding,31*s,22,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold); headingText.name="Sokoban dialog title";
             var close=ActionButton(panel.transform,"Close dialog",width-54*s,9*s,44*s,44*s,()=>dismissDialog?.Invoke(),0,true);
             Label(close.transform,"×",0,0,44*s,44*s,25,UiFactory.Ink,TextAnchor.MiddleCenter);
             dismissDialog=()=>{ CloseDialog(); Refresh(); };
@@ -26,7 +28,7 @@ namespace XanaduYonder.Runtime.Sokoban
         private void CloseDialog()
         {
             if(dialog!=null) { dialog.SetActive(false); dialog.transform.SetParent(null,false); Destroy(dialog); dialog=null; }
-            choosing=false; dismissDialog=null; if(!settingsBlocked) session?.SetBlocked(false);
+            choosing=false; pickerBody=null; dismissDialog=null; if(!settingsBlocked) session?.SetBlocked(false);
         }
         private void ShowDialog(string title,string message,string primary,Action primaryAction,string secondary=null,Action secondaryAction=null,float height=325,string tertiary=null,Action tertiaryAction=null)
         {
@@ -62,16 +64,41 @@ namespace XanaduYonder.Runtime.Sokoban
         }
         private void BuildLevelPicker()
         {
-            var levels=ChapterLevels(pickerChapter); bool tutorial=pickerChapter=="tutorial"; float s=Scale;
-            float desiredList=tutorial?360:((levels.Count+4)/5)*44+Mathf.Max(0,(levels.Count+4)/5-1)*8+10;
-            var panel=BeginDialog("选择关卡",209+desiredList,true); choosing=true;
-            float inner=panel.rect.width-50*s,listHeight=Mathf.Max(44*s,panel.rect.height-209*s);
-            var tabs=ScrollViewport(panel,"Sokoban picker chapters",25*s,84*s,inner,36*s);
-            BuildChapterTabs(tabs,pickerChapter,true);
-            var listViewport=ScrollViewport(panel,"Sokoban level list viewport",25*s,130*s,inner,listHeight);
-            var content=UiFactory.Rect(listViewport,"Sokoban level list",0,0,inner,1);
-            var scroll=Scroll(listViewport,content,false);
-            float y=tutorial?6*s:5*s;
+            if (pickerBody == null)
+            {
+                CancelInput(); CloseDialog(); feedback.Stop(); session.SetBlocked(true); Save();
+                var overlay = DialogUi.ModalOverlay(root, "Sokoban dialog overlay");
+                dialog = overlay.gameObject;
+                void Cancel() { CloseDialog(); Refresh(); }
+                pickerBody = DialogSheetLayout.Create(overlay, "Sokoban level sheet", root.rect.width, 600, Cancel);
+                dismissDialog = DialogSheetLayout.AfterClose(pickerBody, Cancel);
+                choosing = true;
+            }
+            var panel = pickerBody;
+            var sheet = panel.GetComponentInParent<DialogSheetLayout>();
+            float s = panel.rect.width / 388;
+            var rows = new DialogSheetSections(panel, 48*s, 20*s, gap: 6*s);
+            float inner = rows.Width;
+            var levels = ChapterLevels(pickerChapter);
+            bool tutorial = pickerChapter == "tutorial";
+            var tabs = panel.Find("Sokoban picker chapters") as RectTransform;
+            float tabsTop = rows.Reserve(44*s);
+            if (tabs == null)
+            {
+                UiFactory.Label(panel, "选择关卡", rows.Inset, 9*s, inner, 34*s, Mathf.RoundToInt(16*s),
+                    UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+                tabs = ScrollViewport(panel, "Sokoban picker chapters", rows.Inset, tabsTop, inner, 44*s);
+            }
+            BuildChapterTabs(tabs, pickerChapter, true);
+            var oldList = panel.Find("Sokoban level list");
+            if (oldList != null)
+            {
+                oldList.gameObject.SetActive(false);
+                oldList.SetParent(null, false);
+                Destroy(oldList.gameObject);
+            }
+            var content = UiFactory.Rect(panel, "Sokoban level list", rows.Inset, rows.Top, inner, 1);
+            float y = 0;
             if(tutorial)
             {
                 foreach(var level in levels)
@@ -79,6 +106,7 @@ namespace XanaduYonder.Runtime.Sokoban
                     string id=level.LevelId; var record=profile.GetRecord(id); bool active=IsActive(id);
                     bool detail=record!=null||active; float rowHeight=(detail?51.5f:44)*s;
                     var row=ActionButton(content,"Level "+id,0,y,inner,rowHeight,()=>RequestLevel(id),9*s);
+                    DescribeLevel(row, id);
                     if(active) { var shape=row.GetComponent<SokobanGraphic>(); shape.BorderWidth=s; shape.BorderColor=UiFactory.Hex("9AB08F"); }
                     float textWidth=inner-(record==null?20:76)*s;
                     var caption=Label(row.transform,DisplayLevelLabel(id),10*s,detail?8*s:0,textWidth,detail?17*s:rowHeight,12,UiFactory.Ink); Ellipsize(caption);
@@ -94,19 +122,28 @@ namespace XanaduYonder.Runtime.Sokoban
             else
             {
                 float gap=8*s,w=(inner-4*gap)/5;
-                for(int i=0;i<levels.Count;i++) LevelButton(content,"Level "+levels[i].LevelId,levels[i],i%5*(w+gap),5*s+i/5*(44*s+gap),w,44*s,false);
-                y=desiredList*s;
+                for(int i=0;i<levels.Count;i++) LevelButton(content,"Level "+levels[i].LevelId,levels[i],i%5*(w+gap),i/5*(44*s+gap),w,44*s,false);
+                int count = (levels.Count + 4) / 5;
+                y = count*44*s + Mathf.Max(0,count-1)*gap;
             }
-            content.sizeDelta=new Vector2(inner,y); scroll.verticalNormalizedPosition=1;
-            float footerTop=130*s+listHeight+15*s;
-            Shape(panel,"Picker footer divider",25*s,footerTop,inner,s,0,UiFactory.Hex("DDE3D5"));
-            var entry=ActionButton(panel,"Return to entry",25*s,footerTop+11*s,140*s,28*s,ShowEntry,0,true);
-            Label(entry.transform,"查看关卡入口",0,0,140*s,28*s,11,UiFactory.Hex("52764B"));
-            Label(panel,CompletedCount+" / "+catalog.Count+" 已完成",25*s+inner-125*s,footerTop+11*s,125*s,28*s,10,UiFactory.Hex("87917F"),TextAnchor.MiddleRight);
-            dismissDialog=()=>{ CloseDialog(); Refresh(); };
+            float footerTop = y + 8*s;
+            Shape(content, "Picker footer divider", 0, footerTop, inner, s, 0, UiFactory.Hex("DDE3D5"));
+            var entry = DialogUi.ActionButton(content, "查看关卡入口", 0, footerTop + 7*s, inner, 44*s,
+                DialogSheetLayout.AfterClose(panel, ShowEntry), false, Mathf.RoundToInt(13*s));
+            entry.name = "Return to entry";
+            Label(content, CompletedCount+" / "+catalog.Count+" 已完成", 0,footerTop+55*s,inner,20*s,11,UiFactory.Muted);
+            content.sizeDelta = new Vector2(inner, footerTop+75*s);
+            rows.Reserve(content.rect.height);
+            rows.Finish(16*s);
+            sheet.NormalizedPosition = 1;
         }
         private void RequestLevel(string id)
         {
+            if (pickerBody != null)
+            {
+                DialogSheetLayout.AfterClose(pickerBody, () => { CloseDialog(); RequestLevel(id); })();
+                return;
+            }
             if(hasStarted&&id==session.Game.Level.LevelId&&!session.Game.Won) { StartLevel(id); return; }
             if(hasStarted&&session.Game.Moves>0&&!session.Game.Won&&id!=session.Game.Level.LevelId)
             {

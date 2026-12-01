@@ -29,6 +29,9 @@ namespace XanaduYonder.Runtime.Watermelon
         private bool disposed, stepping, dispatching;
 
         public event Action<WatermelonMergeResult> Merged;
+#if UNITY_EDITOR
+        internal static Action<Scene> ScenePrepared;
+#endif
 
         public WatermelonPhysicsWorld(WatermelonGame game)
         {
@@ -36,11 +39,11 @@ namespace XanaduYonder.Runtime.Watermelon
             this.game = game;
             // Local physics belongs to this Scene; no global Physics2D simulation or gravity setting changes.
             // https://docs.unity3d.com/6000.3/Documentation/ScriptReference/SceneManagement.LocalPhysicsMode.html
-            scene = SceneManager.CreateScene("WatermelonPhysics-" + Guid.NewGuid().ToString("N"),
-                new CreateSceneParameters(LocalPhysicsMode.Physics2D));
-            physics = scene.GetPhysicsScene2D();
             try
             {
+                scene = SceneManager.CreateScene("WatermelonPhysics-" + Guid.NewGuid().ToString("N"),
+                    new CreateSceneParameters(LocalPhysicsMode.Physics2D));
+                physics = scene.GetPhysicsScene2D();
                 if (!physics.IsValid()) throw new InvalidOperationException("Watermelon local physics scene was not created.");
                 material = new PhysicsMaterial2D("Watermelon contact") { friction = .2f, bounciness = .1f };
                 floor = CreateBoundary("Floor", new Vector2(WatermelonRules.Width * .5f, -WallThickness * .5f),
@@ -48,6 +51,9 @@ namespace XanaduYonder.Runtime.Watermelon
                 float wallHeight = WatermelonRules.Height + 4;
                 CreateBoundary("Left wall", new Vector2(-WallThickness * .5f, wallHeight * .5f), new Vector2(WallThickness, wallHeight));
                 CreateBoundary("Right wall", new Vector2(WatermelonRules.Width + WallThickness * .5f, wallHeight * .5f), new Vector2(WallThickness, wallHeight));
+#if UNITY_EDITOR
+                ScenePrepared?.Invoke(scene);
+#endif
                 foreach (var ball in game.GetSnapshot().Balls) CreateBody(ball);
             }
             catch
@@ -250,8 +256,12 @@ namespace XanaduYonder.Runtime.Watermelon
         {
             var obj = new GameObject(name);
             // Move the root before adding colliders or bodies so they only belong to our local scene.
-            SceneManager.MoveGameObjectToScene(obj, scene);
-            return obj;
+            try
+            {
+                SceneManager.MoveGameObjectToScene(obj, scene);
+                return obj;
+            }
+            catch { Object.Destroy(obj); throw; }
         }
 
         private void RemoveBody(int id)

@@ -186,7 +186,11 @@ internal static class Program
     private static void BackupRecovery()
     {
         WithDirectory(dir => {
-            dynamic store=New("IdiomNotebookStore",dir); Load(store); Save(store,Notebook()); Save(store,Notebook()); string path=store.SavePath;
+            dynamic store=New("IdiomNotebookStore",dir); Load(store); Save(store,Notebook());
+            dynamic second = Notebook(); second.Entries[0].Meaning = "连续编辑";
+            Save(store, second); string path=store.SavePath;
+            var original = File.ReadAllBytes(path+".bak");
+            store=New("IdiomNotebookStore",dir); Load(store); Save(store,second); Equal(original,File.ReadAllBytes(path+".bak"));
             var backup=File.ReadAllBytes(path+".bak"); File.WriteAllText(path,"broken"); store=New("IdiomNotebookStore",dir);
             string warning; Assert(store.Load(out warning)!=null && store.CanWrite && !string.IsNullOrEmpty(warning),"Backup recovery failed");
             dynamic data=Notebook(); data.Entries[0].Meaning="新版快照"; Save(store,data); Equal(backup,File.ReadAllBytes(path+".bak"));

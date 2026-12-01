@@ -27,6 +27,14 @@ Android 与 iOS 共用 Unity 工程。源码版本为 **0.9.8 / build 17**，大
 
 iOS 资源过滤在副本内完成，源码保留 Android 的全部内容。C# 文件按 Unity 目标宏编译；目录整理保留现有 `.meta` GUID，不改变脚本类型或存档协议。
 
+## 宿主路由、纪录与检查点
+
+大厅入口先检查当前页面、前台状态、蒙层和外部宿主。游戏的构建、进入和大厅纪录回调位于各玩法目录中的 `AppController.<玩法>.cs`。已有独立宿主和外部容器位于 `Runtime/App`。增加入口时同步检查大厅绑定、系统返回、离页和后台路径。[大厅入口](../Assets/Scripts/Runtime/Lobby/AppController.Lobby.cs) · [页面交接](../Assets/Scripts/Runtime/App/AppController.Navigation.cs)
+
+首次进大厅只加载纪录所需的数据。预览数独与连连看旧存档时只计算迁移结果，进入玩法后由原存储类提交迁移。推箱子和数字华容道也在实际进入时处理损坏文件。进入某款游戏才创建它的画布、输入对象和表现资源。[大厅纪录投影](../Assets/Scripts/Runtime/Lobby/AppController.LobbyRecords.cs)
+
+离页调用当前玩法自己的保存和清理。宿主记录尚未成功的写入，随后在导航或生命周期检查点重试。公共偏好和 2048 同用一个文件，偏好变化和有效移动直接保存。后台时先取消当前玩法的输入。文字游戏的软键盘失焦与应用真正进入后台分别处理。[生命周期](../Assets/Scripts/Runtime/App/AppController.Lifecycle.cs) · [保存和重试](../Assets/Scripts/Runtime/App/AppController.Persistence.cs)
+
 ## 玩法模块与存储
 
 | 模块 | 规则 / 表现 | 独立文件 | 记录 |

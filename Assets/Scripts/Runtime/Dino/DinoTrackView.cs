@@ -77,7 +77,7 @@ namespace XanaduYonder.Runtime.Dino
             nightAmount = state.NightAmount;
         }
 
-        public void Initialize(RectTransform parent)
+        public void Initialize(RectTransform parent, Func<string, Texture2D> loadAtlas = null)
         {
             if (parent == null) throw new ArgumentNullException(nameof(parent));
             if (root != null)
@@ -85,7 +85,7 @@ namespace XanaduYonder.Runtime.Dino
                 root.SetParent(parent, false);
                 return;
             }
-            atlas = Resources.Load<Texture2D>("Dino/Sprites");
+            atlas = loadAtlas == null ? Resources.Load<Texture2D>("Dino/Sprites") : loadAtlas("Dino/Sprites");
             if (atlas == null || atlas.width != 2446 || atlas.height != 194)
                 throw new InvalidOperationException("Dino/Sprites must be the verified 2446 x 194 Chromium atlas.");
             var shader = Shader.Find("UI/Default");
@@ -216,9 +216,13 @@ namespace XanaduYonder.Runtime.Dino
                 filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp
             };
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            return texture;
+            try
+            {
+                texture.SetPixels32(pixels);
+                texture.Apply(false, true);
+                return texture;
+            }
+            catch { Destroy(texture); throw; }
         }
 
         private void ApplySpritePalette(RawImage image)

@@ -901,7 +901,7 @@ namespace XanaduYonder.EditorTools
                     Set(host.Shell, "game", new Game2048(new SeededRandom(2718)));
                     var game = host.Game;
                     game.Start(1);
-                    Invoke(host.Shell, "Save");
+                    Invoke(host.Shell, "SetFeedbackSetting", true, false);
                     string sharedWarning = Get<string>(host.Shell, "saveWarning");
                     Require(Get<bool>(host.Shell, "saveFailed") && !string.IsNullOrEmpty(sharedWarning),
                         "The isolated shared store actually fails while saving through the host");
@@ -928,7 +928,7 @@ namespace XanaduYonder.EditorTools
                     game.Page.Save();
                     Require(string.IsNullOrEmpty(compact.text) && string.IsNullOrEmpty(host.Status.text),
                         "Page save clears both status surfaces after the shared error has cleared");
-                    Invoke(host.Shell, "Save");
+                    Invoke(host.Shell, "SetFeedbackSetting", false, false);
                     Require(Get<bool>(host.Shell, "saveFailed") && compact.text == sharedWarning,
                         "A new host save failure updates the visible compact status immediately");
                     File.Delete(sharedDirectory);

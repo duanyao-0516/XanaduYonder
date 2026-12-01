@@ -738,6 +738,32 @@ namespace XanaduYonder.EditorTools
                 var sheet = layer.GetComponentInChildren<DialogSheetLayout>();
                 if (sheet != null && sheet.IsDismissing) sheet.AdvanceDismissal(1f);
             }
+            void CheckRestartCurrentDeal(SheepMode mode)
+            {
+                var game = session.Game;
+                string initialBoard = JsonUtility.ToJson(game.GetSnapshot());
+                string initialSave = File.ReadAllText(store.SavePath);
+                var restart = (RectTransform)Icon(pageRoot, UiIconKind.Restart).transform;
+                f.Click(restart);
+                Require(panel.GetComponentsInChildren<Text>().Any(t => t.text == "重新开始本关？"),
+                    mode + " opens its current-level confirmation from the real top bar");
+                DialogScreenshotAudit.CaptureCurrent(panel);
+                f.Click(UiFactory.Rect(layer.transform, "Outside the restart card", 20, 20, 2, 2));
+                Require(Get<GameObject>(shell, "modal") == null && session.Game == game &&
+                    JsonUtility.ToJson(session.Game.GetSnapshot()) == initialBoard && File.ReadAllText(store.SavePath) == initialSave,
+                    mode + " outside cancellation preserves the live board and both saved slots");
+
+                f.Click(restart);
+                Click("重新开始");
+                if (mode == SheepMode.Challenge)
+                {
+                    CheckSheepChallengeColumn(panel);
+                    Click("开始挑战");
+                }
+                Require(session.Game != game && session.Game.GetSnapshot().Mode == mode &&
+                    session.Game.Phase == SheepPhase.Playing && Get<GameObject>(shell, "modal") == null,
+                    mode + " explicitly restarts a fresh playable board in the same mode");
+            }
             try
             {
                 Set(shell, "data", new SaveData());
@@ -814,6 +840,7 @@ namespace XanaduYonder.EditorTools
                 Click("继续第二关");
                 Require(session.Game.GetSnapshot().Difficulty == SheepDifficulty.Hard &&
                     session.Game.GetSnapshot().RandomState == challengeState, "Continue restores the original challenge");
+                CheckRestartCurrentDeal(SheepMode.Challenge);
                 Invoke(page, "ShowModes");
                 Click("第二关挑战");
                 Click("另开新局");
@@ -841,6 +868,7 @@ namespace XanaduYonder.EditorTools
                 Click("继续热身");
                 Require(session.Game.GetSnapshot().RandomState == warmup.RandomState && session.Data.Endless.RandomState == endlessState,
                     "Returning to warmup preserves both the existing deal and the endless slot");
+                CheckRestartCurrentDeal(SheepMode.Tutorial);
                 Invoke(page, "ShowModes");
                 Click("无尽模式");
                 Click("继续无尽");

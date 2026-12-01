@@ -74,11 +74,21 @@ namespace XanaduYonder.Runtime
             Artwork(parent, "Zuma", "Lobby/ZumaLogo");
         }
 
-        internal static void Dino(Transform parent)
+        internal static void Dino(Transform parent) => Dino(parent, Resources.Load<Texture2D>("Dino/Sprites"));
+
+        internal static void Dino(Transform parent, Texture2D atlas)
         {
             var root = Frame(parent, "Dino");
-            var image = UiFactory.Rect(root, "Dino standing frame", 31, 5, 88, 94).gameObject.AddComponent<RawImage>();
-            var atlas = Resources.Load<Texture2D>("Dino/Sprites");
+            var frame = UiFactory.Rect(root, "Dino standing frame", 31, 5, 88, 94);
+            if (atlas == null || atlas.width < 1678 + 88 || atlas.height < 2 + 94)
+            {
+                var fallback = frame.gameObject.AddComponent<Image>();
+                fallback.sprite = Resources.Load<Sprite>("Lobby/Icons/dino");
+                fallback.preserveAspect = true;
+                fallback.raycastTarget = false;
+                return;
+            }
+            var image = frame.gameObject.AddComponent<RawImage>();
             image.texture = atlas;
             // Same standing frame and top-origin atlas coordinates as DinoTrackView.RenderPlayer.
             image.uvRect = new Rect(1678f / atlas.width, (atlas.height - 2 - 94f) / atlas.height,

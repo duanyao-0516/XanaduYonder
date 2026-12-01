@@ -11,11 +11,19 @@ namespace XanaduYonder.Runtime.Snake
         private RectTransform ShowDialog(string title,string message,string primary,Action primaryAction,
             string secondary=null,Action secondaryAction=null,string tertiary=null,Action tertiaryAction=null,float height=620,bool primaryEnabled=true,bool reading=false)
         {
+            bool compact = height == 620 && secondary != null && tertiary == null && !reading;
             var panel = OpenDialog(title, height, reading: reading);
             float actions=tertiary!=null?270:secondary!=null?182:94;
             var body = reading ? DialogUi.ScrollText(panel, message, 32, 116, 532, height - actions - 132, 26) :
                 UiFactory.Label(panel, message, 32, 116, 532, height - actions - 132, 26, UiFactory.Muted, TextAnchor.MiddleCenter);
             body.name="Dialog message";body.supportRichText=false;
+            if (compact)
+            {
+                float bodyHeight = Mathf.Ceil(body.preferredHeight) + 8;
+                body.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, bodyHeight);
+                height = 116 + bodyHeight + 24 + actions + 8;
+                panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            }
             float top=height-actions-8;
             var primaryButton=DialogUi.ActionButton(panel.transform,primary,32,top,532,78,()=>{CloseDialog();primaryAction?.Invoke();},true);
             primaryButton.interactable=primaryEnabled;
@@ -27,7 +35,7 @@ namespace XanaduYonder.Runtime.Snake
 
         private RectTransform OpenDialog(string title, float height, Action sheetBack = null, bool reading = false)
         {
-            input.Cancel();session.Pause();board.FinishAnimation();levelDropdown.Hide();countdown.SetActive(false);CloseDialog();Save();
+            input.Cancel();session.Pause();board.FinishAnimation();levelDropdown.HideForDialog();countdown.SetActive(false);CloseDialog();Save();
             var overlay = DialogUi.ModalOverlay(root, "Snake dialog overlay");
             DialogOutsideTap.Bind(overlay, () => dismissDialog?.Invoke());
             dialog = overlay.gameObject;
@@ -97,9 +105,22 @@ namespace XanaduYonder.Runtime.Snake
         private void ShowModePicker(Action after)
         {
             if(!Available)return;
-            ShowDialog("选择玩法","经典无限挑战，或沿着障碍逐关前进。","经典无限",()=>StartClassic(profile.SelectedDifficulty,profile.SelectedBoundary,false),
-                "障碍闯关",()=>EnterCampaignMode(()=>ShowModePicker(after)),"取消",after,640);
-            dismissDialog=()=>{CloseDialog();after();};
+            void Cancel() { CloseDialog(); after(); }
+            var panel = OpenDialog("选择玩法", 420, Cancel);
+            var rows = new DialogSheetSections(panel);
+            rows.Body("经典无限挑战，或沿着障碍逐关前进。");
+            rows.Entry("经典无限", DialogSheetLayout.AfterClose(panel, () =>
+            {
+                CloseDialog();
+                StartClassic(profile.SelectedDifficulty, profile.SelectedBoundary, false);
+            }));
+            rows.Entry("障碍闯关", DialogSheetLayout.AfterClose(panel, () =>
+            {
+                CloseDialog();
+                EnterCampaignMode(() => ShowModePicker(after));
+            }));
+            rows.Action("取消", dismissDialog);
+            rows.Finish();
         }
         private void EnterCampaignMode(Action back)
         {
@@ -115,7 +136,11 @@ namespace XanaduYonder.Runtime.Snake
             var after=returnFromDropdown;returnFromDropdown=null;
             levelDropdown.SetValueWithoutNotify(current);levelDropdown.RefreshShownValue();levelDropdown.Hide();
             if(selected==current){if(after!=null)after();else ShowCurrentState();return;}
-            if(rules.Mode==SnakeMode.Campaign){PreviewCampaign(selected,()=>ReopenLevelDropdown(after));return;}
+            if(rules.Mode==SnakeMode.Campaign)
+            {
+                PreviewCampaign(selected,()=>ReopenLevelDropdown(after));
+                return;
+            }
             if(selected<0||selected>=Difficulties.Length)return;
             // Each difficulty owns its own slot; ordinary selection never replaces another one.
             StartClassic(selected,rules.Boundary,false);

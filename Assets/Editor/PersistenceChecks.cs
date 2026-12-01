@@ -413,6 +413,10 @@ namespace XanaduYonder.EditorTools
                 File.WriteAllText(store.SavePath + ".bak", "also broken");
                 Assert(store.Load(out var warning) == null, "Two corrupt files returned a saved game.");
                 Assert(!string.IsNullOrWhiteSpace(warning), "Corrupt files need a user-visible warning.");
+                Assert(store.TrySave(Example(), out var error), error);
+                var preserved = Directory.GetFiles(directory, "*.corrupt-*");
+                Assert(preserved.Length == 1 && File.ReadAllText(preserved[0]) == "broken",
+                    "Replacing an unreadable primary must preserve its bytes for recovery.");
             });
         }
 

@@ -184,15 +184,16 @@ namespace XanaduYonder.Runtime.BoardGames
             Color cover = UiFactory.Hex("173D35");
             var dark = UiFactory.Panel(view, "Army handoff opaque screen", 0, 0, Width, Height, cover, false);
             dark.raycastTarget = true;
+            dark.gameObject.AddComponent<DialogFocusScope>().BlockBackground(view);
             int side = screen == ScreenKind.Formation ? forming : screen == ScreenKind.Tutorial ? 1 : match.Position.CurrentSide;
             float y = Height * .45f;
-            var symbol = UiFactory.Rect(view, "Handoff lock", (Width - 120) * .5f, y - 139, 120, 120).gameObject.AddComponent<UiIconGraphic>();
+            var symbol = UiFactory.Rect(dark.transform, "Handoff lock", (Width - 120) * .5f, y - 139, 120, 120).gameObject.AddComponent<UiIconGraphic>();
             symbol.Kind = UiIconKind.Lock;
             symbol.color = UiFactory.Hex("D7E5D7");
             symbol.raycastTarget = false;
-            Label("交给玩家 " + (side + 1), Margin, y, ContentWidth, 87, 48, UiFactory.Paper, TextAnchor.MiddleCenter);
-            Label("棋盘已遮挡", Margin, y + 94, ContentWidth, 53, 25, UiFactory.Hex("D7E5D7"), TextAnchor.MiddleCenter);
-            GameButton(view, "我是玩家 " + (side + 1) + "，揭开棋盘", (Width - 352) * .5f, y + 167, 352, 92, Continue);
+            UiFactory.Label(dark.transform, "交给玩家 " + (side + 1), Margin, y, ContentWidth, 87, 48, UiFactory.Paper, TextAnchor.MiddleCenter);
+            UiFactory.Label(dark.transform, "棋盘已遮挡", Margin, y + 94, ContentWidth, 53, 25, UiFactory.Hex("D7E5D7"), TextAnchor.MiddleCenter);
+            GameButton(dark.transform, "我是玩家 " + (side + 1) + "，揭开棋盘", (Width - 352) * .5f, y + 167, 352, 92, Continue);
         }
 
         private void DrawMatch()

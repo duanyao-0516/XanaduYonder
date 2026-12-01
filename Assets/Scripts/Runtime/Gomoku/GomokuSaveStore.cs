@@ -8,14 +8,12 @@ namespace XanaduYonder.Runtime.Gomoku
 
     public sealed class GomokuSaveStore
     {
-        private readonly string directory;
         public string SavePath { get; private set; }
         public GomokuLoadStatus LastLoadStatus { get; private set; }
 
         public GomokuSaveStore(string directory)
         {
             if (string.IsNullOrWhiteSpace(directory)) throw new ArgumentException("Save directory is missing.", nameof(directory));
-            this.directory = directory;
             SavePath = Path.Combine(directory, "gomoku-v1.json");
         }
 
@@ -42,19 +40,7 @@ namespace XanaduYonder.Runtime.Gomoku
             {
                 // Validate before opening files. Only committed, valid main data may replace the backup.
                 byte[] bytes = new UTF8Encoding(false, true).GetBytes(GomokuSaveCodec.Encode(data));
-                Directory.CreateDirectory(directory);
-                string temporary = SavePath + ".tmp";
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush(true);
-                }
-                if (File.Exists(SavePath))
-                {
-                    bool previousIsValid = TryRead(SavePath, out var previous, out var readError);
-                    File.Replace(temporary, SavePath, previousIsValid ? SavePath + ".bak" : null);
-                }
-                else File.Move(temporary, SavePath);
+                AtomicSaveFile.Write(SavePath, bytes, path => TryRead(path, out _, out _), archiveInvalidPrimary: false);
                 return true;
             }
             catch (Exception exception) when (IsStorageFailure(exception) || exception is ArgumentException)

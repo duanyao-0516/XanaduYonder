@@ -28,6 +28,7 @@ RUNTIME_INPUTS = (
     "scripts/cut-the-rope/build-runtime.py",
     "ThirdParty/CutTheRopeRuntime/AndroidManifest.xml",
     "ThirdParty/CutTheRopeRuntime/src/Host.java",
+    "Assets/Plugins/Android/WebGameAlertDialog.java",
 )
 
 

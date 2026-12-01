@@ -19,6 +19,7 @@ namespace XanaduYonder.Runtime.Gomoku
         private bool visible, foreground = true, invalidSave, saveFailed, resultShown, settingsOpen;
         private string warning, aiError;
         public event Action Changed;
+        internal bool NeedsCheckpointRetry => saveFailed;
         public string SaveError { get { return saveFailed ? "五子棋进度暂未保存，请重试。" : invalidSave ? warning : null; } }
 
         public void Initialize(RectTransform parent, Action lobby, Action<Action> settings, Func<bool> canInput,

@@ -162,30 +162,53 @@ namespace XanaduYonder.Runtime.Sokoban
         {
             string id=level.LevelId; bool active=IsActive(id),complete=profile.IsCompleted(id);
             var button=ActionButton(parent,name,x,y,width,height,()=>RequestLevel(id),(tutorial?10:9)*Scale);
+            DescribeLevel(button, id);
             var shape=button.GetComponent<SokobanGraphic>(); shape.BorderWidth=(active&&!tutorial?2:1)*Scale;
             shape.BorderColor=UiFactory.Hex(tutorial?(active?"90AA82":"E0E5D8"):(active?"78996C":complete?"C6D8BD":"DFE5D7"));
             shape.color=UiFactory.Hex(tutorial?(active?"E8EDDF":complete?"EEF2E8":"F9F8F2"):(active?"EDF2E7":complete?"E1EADB":"F9F8F2"));
             if(!tutorial) Label(button.transform,DisplayLevelNumber(id).ToString("00"),0,0,width,height,14,complete?UiFactory.Hex("436A3B"):UiFactory.Ink,TextAnchor.MiddleCenter,active?FontStyle.Bold:FontStyle.Normal);
             return button;
         }
+        private void DescribeLevel(Button button, string id)
+        {
+            bool current = IsActive(id);
+            var record = profile.GetRecord(id);
+            string progress = current ? "当前关，进行中，" + session.Game.Moves + " 步，已归位 " +
+                session.Game.GoalsFilled + " / " + session.Game.Level.BoxCount : "";
+            string completed = record == null ? "" : "已完成，最佳纪录 " + record.BestMoves.Moves + " 步，" +
+                record.BestMoves.Pushes + " 次推动";
+            string hint = current && record != null ? progress + "。" + completed : current ? progress : completed;
+            MenuAccessibilityDetails.Set(button, DisplayLevelLabel(id), hint, current);
+        }
+
         private void BuildChapterTabs(RectTransform viewportRect,string selected,bool picker)
         {
             var existing=viewportRect.GetComponent<ScrollRect>(); float oldX=existing!=null&&existing.content!=null?existing.content.anchoredPosition.x:0;
             ClearChildren(viewportRect);
-            float s=Scale,h=(picker?34:38)*s,x=0,padding=(picker?10:13)*s;
+            float s=Scale,h=(picker?44:38)*s,x=0,padding=(picker?10:13)*s;
+            float selectedStart = 0, selectedEnd = 0;
             var content=UiFactory.Rect(viewportRect,"Chapter tabs",0,0,1,h);
             foreach(string id in ChapterIds())
             {
                 string chapter=id; var text=Label(content,ChapterLabel(id),0,0,1,h,picker?10:11,id==selected?UiFactory.Accent:UiFactory.Muted,TextAnchor.MiddleCenter,id==selected?FontStyle.Bold:FontStyle.Normal);
                 float width=text.preferredWidth+2*padding+2*s;
                 var button=ActionButton(content,(picker?"Picker chapter ":"Entry chapter ")+id,x,0,width,h,()=>{ if(picker) { pickerChapter=chapter; BuildLevelPicker(); } else SelectChapter(chapter); },9*s);
+                MenuAccessibilityDetails.Set(button, ChapterLabel(id), id == selected ? "当前章节" : "", id == selected);
                 text.transform.SetParent(button.transform,false); text.rectTransform.sizeDelta=new Vector2(width,h);
                 var shape=button.GetComponent<SokobanGraphic>(); shape.color=UiFactory.Hex(id==selected?"DCE7D6":"E9EDE3");
-                if(id==selected) { shape.BorderWidth=s; shape.BorderColor=UiFactory.Hex("CADAC4"); }
+                if(id==selected)
+                {
+                    shape.BorderWidth=s; shape.BorderColor=UiFactory.Hex("CADAC4");
+                    selectedStart = x;
+                    selectedEnd = x + width;
+                }
                 x+=width+7*s;
             }
             content.sizeDelta=new Vector2(Mathf.Max(viewportRect.rect.width,x-7*s),h);
-            Scroll(viewportRect,content,true); content.anchoredPosition=new Vector2(Mathf.Clamp(oldX,Mathf.Min(0,viewportRect.rect.width-content.rect.width),0),0);
+            Scroll(viewportRect,content,true);
+            if (picker)
+                oldX = Mathf.Clamp(oldX, -selectedStart, viewportRect.rect.width - selectedEnd);
+            content.anchoredPosition=new Vector2(Mathf.Clamp(oldX,Mathf.Min(0,viewportRect.rect.width-content.rect.width),0),0);
         }
         private bool CompactWidth
         {

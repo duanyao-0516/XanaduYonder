@@ -102,8 +102,8 @@ namespace XanaduYonder.Runtime
         {
             var bird = UiFactory.Rect(parent, "Bird artwork", 0, 0, 82, 74).gameObject.AddComponent<Image>();
             bird.preserveAspect = true;
-            if (flappyLobbySprite == null) flappyLobbySprite = FlappyArt.LoadSprite("BirdRest");
-            bird.sprite = flappyLobbySprite;
+            if (flappyLobbySprite == null) flappyLobbySprite = FlappyArt.FindSprite("BirdRest");
+            bird.sprite = flappyLobbySprite != null ? flappyLobbySprite : Resources.Load<Sprite>("Lobby/Icons/flappy-bird");
             bird.raycastTarget = false;
             bird.rectTransform.localRotation = Quaternion.Euler(0, 0, 7);
         }

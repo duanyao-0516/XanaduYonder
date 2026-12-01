@@ -106,101 +106,116 @@ namespace XanaduYonder.Runtime.BakeryBasket
         internal int Recoveries { get; private set; }
         internal bool IsEntering => entranceElapsed >= 0;
 
+#if UNITY_EDITOR
+        internal static Action<Scene> ScenePrepared;
+#endif
+
         internal BakeryWorld(RawImage target, BakeryRound round, int seed, bool tapered, BakeryTheme theme,
             bool bake = false, bool animateOpening = false, BakeryModelCache models = null)
         {
             image = target;
             ownsModelCache = models == null;
-            modelCache = models ?? new BakeryModelCache(BakeryThemeCatalog.Get(theme));
-            surfaceShader = Resources.Load<Shader>("BakeryBasket/BakerySurface");
-            outlineMaterial = Own(new Material(Resources.Load<Shader>("BakeryBasket/BakeryOutline")));
-            scene = SceneManager.CreateScene("Bakery basket " + Guid.NewGuid().ToString("N"),
-                new CreateSceneParameters(LocalPhysicsMode.Physics3D));
-            physics = scene.GetPhysicsScene();
-            stage = new GameObject("Bakery 3D stage") { layer = StageLayer };
-            SceneManager.MoveGameObjectToScene(stage, scene);
-            stage.transform.position = Origin;
-            shadowShader = Resources.Load<Shader>("BakeryBasket/BakeryShadowDepth");
-            shadowMap = Own(new RenderTexture(ShadowResolution, ShadowResolution, 24,
-                RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
+            try
             {
-                name = "Bakery shadow map", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
-            });
-            shadowCamera = Child(stage.transform, "Bakery key shadow camera").gameObject.AddComponent<Camera>();
-            shadowCamera.transform.SetLocalPositionAndRotation(Vector3.up * 2.8f + KeyDirection * 11,
-                Quaternion.LookRotation(-KeyDirection));
-            shadowCamera.enabled = false;
-            shadowCamera.orthographic = true;
-            shadowCamera.orthographicSize = 5.4f;
-            shadowCamera.aspect = 1;
-            shadowCamera.nearClipPlane = .1f;
-            shadowCamera.farClipPlane = 20;
-            shadowCamera.cullingMask = 1 << StageLayer;
-            shadowCamera.useOcclusionCulling = false;
-            shadowCamera.clearFlags = CameraClearFlags.SolidColor;
-            shadowCamera.backgroundColor = Color.white;
-            shadowCamera.allowHDR = false;
-            shadowCamera.allowMSAA = false;
-            shadowCamera.targetTexture = shadowMap;
-            basket = Child(stage.transform, "Bakery basket");
-            pan = basket.gameObject.AddComponent<Rigidbody>();
-            pan.isKinematic = true;
-            pan.useGravity = false;
-            Depth = tapered ? BakeryBasketGeometry.TaperedDepth : BakeryBasketGeometry.StraightDepth;
-            tossHeight = tapered ? .35f : .30f;
-            Mesh geometry = Own(BakeryBasketGeometry.Create(tapered));
-            basketMesh = new BakeryMesh(geometry);
-            FloorRadius = tapered ? BakeryBasketGeometry.TaperedBottom : BakeryBasketGeometry.StraightBottom;
-            basket.gameObject.AddComponent<MeshFilter>().sharedMesh = geometry;
-            basket.gameObject.AddComponent<MeshRenderer>().sharedMaterials = new[]
-            {
-                MakePaint(UiFactory.Hex("63422F"), .06f, .15f), MakePaint(UiFactory.Hex("A87B54"), 0, .22f),
-                MakePaint(UiFactory.Hex("483124"), 0, .13f), MakePaint(UiFactory.Hex("69482E"), 0, .12f)
-            };
-            var contact = Own(new PhysicsMaterial("Bakery contact") { staticFriction = .44f, dynamicFriction = .33f, bounciness = .075f });
-            var bowlCollider = basket.gameObject.AddComponent<MeshCollider>();
-            bowlCollider.sharedMesh = geometry;
-            bowlCollider.sharedMaterial = contact;
-            bowlCollider.contactOffset = ContactOffset;
-            var guard = Child(basket, "Toss guard").gameObject.AddComponent<MeshCollider>();
-            // Keep the drop zone covered when a tall piece slides off another near the rim.
-            guard.sharedMesh = Own(BakeryBasketGeometry.RetainingWall(Depth, !tapered && theme == BakeryTheme.Pastry ? 2.25f : 4.25f));
-            guard.sharedMaterial = contact;
-            guard.contactOffset = ContactOffset;
+                modelCache = models ?? new BakeryModelCache(BakeryThemeCatalog.Get(theme));
+                surfaceShader = Resources.Load<Shader>("BakeryBasket/BakerySurface");
+                outlineMaterial = Own(new Material(Resources.Load<Shader>("BakeryBasket/BakeryOutline")));
+                scene = SceneManager.CreateScene("Bakery basket " + Guid.NewGuid().ToString("N"),
+                    new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+                physics = scene.GetPhysicsScene();
+                stage = new GameObject("Bakery 3D stage") { layer = StageLayer };
+                SceneManager.MoveGameObjectToScene(stage, scene);
+                stage.transform.position = Origin;
+                shadowShader = Resources.Load<Shader>("BakeryBasket/BakeryShadowDepth");
+                shadowMap = Own(new RenderTexture(ShadowResolution, ShadowResolution, 24,
+                    RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
+                {
+                    name = "Bakery shadow map", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
+                });
+                shadowCamera = Child(stage.transform, "Bakery key shadow camera").gameObject.AddComponent<Camera>();
+                shadowCamera.transform.SetLocalPositionAndRotation(Vector3.up * 2.8f + KeyDirection * 11,
+                    Quaternion.LookRotation(-KeyDirection));
+                shadowCamera.enabled = false;
+                shadowCamera.orthographic = true;
+                shadowCamera.orthographicSize = 5.4f;
+                shadowCamera.aspect = 1;
+                shadowCamera.nearClipPlane = .1f;
+                shadowCamera.farClipPlane = 20;
+                shadowCamera.cullingMask = 1 << StageLayer;
+                shadowCamera.useOcclusionCulling = false;
+                shadowCamera.clearFlags = CameraClearFlags.SolidColor;
+                shadowCamera.backgroundColor = Color.white;
+                shadowCamera.allowHDR = false;
+                shadowCamera.allowMSAA = false;
+                shadowCamera.targetTexture = shadowMap;
+                basket = Child(stage.transform, "Bakery basket");
+                pan = basket.gameObject.AddComponent<Rigidbody>();
+                pan.isKinematic = true;
+                pan.useGravity = false;
+                Depth = tapered ? BakeryBasketGeometry.TaperedDepth : BakeryBasketGeometry.StraightDepth;
+                tossHeight = tapered ? .35f : .30f;
+                Mesh geometry = Own(BakeryBasketGeometry.Create(tapered));
+                basketMesh = new BakeryMesh(geometry);
+                FloorRadius = tapered ? BakeryBasketGeometry.TaperedBottom : BakeryBasketGeometry.StraightBottom;
+                basket.gameObject.AddComponent<MeshFilter>().sharedMesh = geometry;
+                basket.gameObject.AddComponent<MeshRenderer>().sharedMaterials = new[]
+                {
+                    MakePaint(UiFactory.Hex("63422F"), .06f, .15f), MakePaint(UiFactory.Hex("A87B54"), 0, .22f),
+                    MakePaint(UiFactory.Hex("483124"), 0, .13f), MakePaint(UiFactory.Hex("69482E"), 0, .12f)
+                };
+                var contact = Own(new PhysicsMaterial("Bakery contact") { staticFriction = .44f, dynamicFriction = .33f, bounciness = .075f });
+                var bowlCollider = basket.gameObject.AddComponent<MeshCollider>();
+                bowlCollider.sharedMesh = geometry;
+                bowlCollider.sharedMaterial = contact;
+                bowlCollider.contactOffset = ContactOffset;
+                var guard = Child(basket, "Toss guard").gameObject.AddComponent<MeshCollider>();
+                // Keep the drop zone covered when a tall piece slides off another near the rim.
+                guard.sharedMesh = Own(BakeryBasketGeometry.RetainingWall(Depth, !tapered && theme == BakeryTheme.Pastry ? 2.25f : 4.25f));
+                guard.sharedMaterial = contact;
+                guard.contactOffset = ContactOffset;
 
-            var cameraRoot = Child(stage.transform, "Bakery camera");
-            Quaternion view = Quaternion.Euler(tapered ? 69 : 74, 0, 0);
-            float distance = tapered ? 15 : StraightViewDistance;
-            float originalSize = tapered ? 4.75f : 4.64f;
-            float size = originalSize * ViewHeight / PreviousViewHeight;
-            float verticalOffset = theme == BakeryTheme.Desk ? -.09f : -.38f;
-            if (tapered) verticalOffset += .26f;
-            verticalOffset -= size - originalSize;
-            var focus = new Vector3(0, 1.14f, 0) + view * Vector3.up * verticalOffset;
-            cameraRoot.SetLocalPositionAndRotation(focus + view * Vector3.back * distance, view);
-            camera = cameraRoot.gameObject.AddComponent<Camera>();
-            camera.enabled = false;
-            camera.orthographic = tapered;
-            camera.orthographicSize = size;
-            camera.fieldOfView = 2 * Mathf.Atan(size / distance) * Mathf.Rad2Deg;
-            camera.nearClipPlane = .1f;
-            camera.farClipPlane = 44;
-            camera.cullingMask = (1 << StageLayer) | (1 << DisplayLayer);
-            camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = Color.clear;
-            camera.allowHDR = false;
-            camera.allowMSAA = true;
-            texture = Own(new RenderTexture(ViewWidth, ViewHeight, 24, RenderTextureFormat.ARGB32)
+                var cameraRoot = Child(stage.transform, "Bakery camera");
+                Quaternion view = Quaternion.Euler(tapered ? 69 : 74, 0, 0);
+                float distance = tapered ? 15 : StraightViewDistance;
+                float originalSize = tapered ? 4.75f : 4.64f;
+                float size = originalSize * ViewHeight / PreviousViewHeight;
+                float verticalOffset = theme == BakeryTheme.Desk ? -.09f : -.38f;
+                if (tapered) verticalOffset += .26f;
+                verticalOffset -= size - originalSize;
+                var focus = new Vector3(0, 1.14f, 0) + view * Vector3.up * verticalOffset;
+                cameraRoot.SetLocalPositionAndRotation(focus + view * Vector3.back * distance, view);
+                camera = cameraRoot.gameObject.AddComponent<Camera>();
+                camera.enabled = false;
+                camera.orthographic = tapered;
+                camera.orthographicSize = size;
+                camera.fieldOfView = 2 * Mathf.Atan(size / distance) * Mathf.Rad2Deg;
+                camera.nearClipPlane = .1f;
+                camera.farClipPlane = 44;
+                camera.cullingMask = (1 << StageLayer) | (1 << DisplayLayer);
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = Color.clear;
+                camera.allowHDR = false;
+                camera.allowMSAA = true;
+                texture = Own(new RenderTexture(ViewWidth, ViewHeight, 24, RenderTextureFormat.ARGB32)
+                {
+                    name = "Bakery basket view", antiAliasing = 2, filterMode = FilterMode.Bilinear
+                });
+                camera.targetTexture = texture;
+                image.texture = texture;
+#if UNITY_EDITOR
+                ScenePrepared?.Invoke(scene);
+#endif
+                var opening = bake ? null : BakeryOpeningPoses.Get(seed, theme, tapered);
+                Spawn(round, seed, contact, theme, tapered, opening);
+                if (opening == null) SettleOpening(tapered ? MaximumTaperedOpeningSteps : MaximumOpeningSteps);
+                if (animateOpening) BeginEntrance();
+                else Render();
+            }
+            catch
             {
-                name = "Bakery basket view", antiAliasing = 2, filterMode = FilterMode.Bilinear
-            });
-            camera.targetTexture = texture;
-            image.texture = texture;
-            var opening = bake ? null : BakeryOpeningPoses.Get(seed, theme, tapered);
-            Spawn(round, seed, contact, theme, tapered, opening);
-            if (opening == null) SettleOpening(tapered ? MaximumTaperedOpeningSteps : MaximumOpeningSteps);
-            if (animateOpening) BeginEntrance();
-            else Render();
+                Dispose();
+                throw;
+            }
         }
 
         private void BeginEntrance()
@@ -727,14 +742,18 @@ namespace XanaduYonder.Runtime.BakeryBasket
         {
             if (disposed) return;
             disposed = true;
-            if (stage != null) stage.SetActive(false);
+            if (stage != null)
+            {
+                stage.SetActive(false);
+                if (stage.scene != scene) Object.Destroy(stage);
+            }
             if (camera != null) camera.targetTexture = null;
             if (shadowCamera != null) shadowCamera.targetTexture = null;
             if (image != null && image.texture == texture) image.texture = null;
             if (texture != null) texture.Release();
             if (shadowMap != null) shadowMap.Release();
             foreach (Object item in owned) if (item != null) Object.Destroy(item);
-            if (ownsModelCache) modelCache.Dispose();
+            if (ownsModelCache) modelCache?.Dispose();
             if (scene.IsValid() && scene.isLoaded) SceneManager.UnloadSceneAsync(scene);
         }
 

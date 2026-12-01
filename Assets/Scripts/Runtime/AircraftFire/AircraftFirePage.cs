@@ -27,6 +27,7 @@ namespace XanaduYonder.Runtime.AircraftFire
         private string loadWarning, saveError, hostSaveWarning;
         public event Action Changed;
         public long BestScore => profile?.BestScore ?? 0;
+        internal bool NeedsCheckpointRetry => saveError != null;
         public string SaveError => saveError ?? loadWarning;
         internal AircraftGame Game => game;
         internal RectTransform Surface => surface;

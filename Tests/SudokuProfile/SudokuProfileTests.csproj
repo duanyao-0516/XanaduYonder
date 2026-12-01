@@ -9,6 +9,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/Runtime/AtomicSaveFile.cs"/>
     <Compile Include="Program.cs" />
     <Compile Include="../../Assets/Scripts/Core/Sudoku/**/*.cs" Link="Core/Sudoku/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../Assets/Scripts/Runtime/Sudoku/SudokuSave*.cs" Link="Runtime/Sudoku/%(Filename)%(Extension)" />

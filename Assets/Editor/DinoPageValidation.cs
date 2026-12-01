@@ -70,6 +70,7 @@ namespace XanaduYonder.EditorTools
                 Check("cancel orientation waits for two stable portrait frames", CancelDirection);
                 Check("entry immediately presents the actual direction selection", EntryWithoutPlaceholder);
                 Check("orientation changes retain the previous page until ready", DirectionWithoutPlaceholder);
+                Check("track loading can retry without changing a run or its stored orientation", TrackLoadRecovery);
                 Check("safe resize keeps the same game and permits countdown", SafeResize);
                 Check("background resize is applied on return and preserves the paused picture", BackgroundResize);
                 Check("unsafe resize preserves progress and refuses continuation", UnsafeResize);
@@ -107,7 +108,17 @@ namespace XanaduYonder.EditorTools
 
         private static void PauseAndBack(Fixture f)
         {
-            f.Ready(); f.PressJump();
+            f.EnableRendering(720, 1320);
+            f.ReadyAt(720, 1320);
+            f.PrepareRenderViewport(720, 1320);
+            var readyGame = f.Game;
+            f.Click(Get<Button>(f.Page, "pauseButton"));
+            Require(f.HasText("准备出发"), "Pausing before the first jump opens the ready menu");
+            var readyMenu = Get<RectTransform>(f.Page, "overlay");
+            Require(readyMenu.GetComponent<DialogOutsideTap>().Dismiss() && f.Page.CurrentPhase == "Ready" &&
+                ReferenceEquals(f.Game, readyGame) && !readyGame.IsStarted,
+                "Dismissing the ready menu preserves the unstarted run without a countdown");
+            f.PressJump();
             DinoGame game = f.Game;
             for (int i = 0; i < 9; i++) game.Step();
             long tick = game.Tick; double y = game.PlayerY, velocity = game.PlayerVelocity;
@@ -273,6 +284,7 @@ namespace XanaduYonder.EditorTools
 
         private static void UnsafeResize(Fixture f)
         {
+            f.EnableRendering(720, 1320);
             f.Ready();
             float physicalWidth = Get<float>(f.Viewport, "Width"), physicalHeight = Get<float>(f.Viewport, "Height");
             bool landscape = Get<bool>(f.Viewport, "Landscape");
@@ -286,6 +298,14 @@ namespace XanaduYonder.EditorTools
             Require(Get<bool>(f.Page, "windowBlocked") && f.HasText("等待恢复游戏窗口"), "Window below legible scale is blocked");
             Invoke(f.Page, "Continue");
             Require(f.Page.CurrentPhase == "Paused" && f.HasText("等待恢复游戏窗口") && original.Tick == tick, "Continue cannot bypass unsafe viewport");
+            var window = Get<RectTransform>(f.Page, "overlay");
+            FindText(window, "返回大厅").GetComponentInParent<Button>().onClick.Invoke();
+            Require(f.HasText("结束本局并返回大厅？"), "The waiting screen confirms leaving for the lobby separately from returning to selection");
+            f.Capture("blocked-window-exit-lobby");
+            var confirmation = Get<RectTransform>(f.Page, "overlay");
+            Require(confirmation.GetComponent<DialogOutsideTap>().Dismiss() && f.HasText("等待恢复游戏窗口") &&
+                ReferenceEquals(original, f.Game) && original.Tick == tick && f.HomeCalls == 0,
+                "Tapping outside the lobby confirmation keeps the exact run and restores the blocked-window actions");
             // Return to a legible, sufficiently tall window. This validates the real recheck and Continue
             // methods separately from platform-specific Screen/rotation delivery.
             float restoredWidth = (float)(original.Rules.ViewportWidth * 1.2 + 64);
@@ -428,27 +448,89 @@ namespace XanaduYonder.EditorTools
                 "Duck release restores standing idle UV");
         }
 
+        private static void TrackLoadRecovery(Fixture f)
+        {
+            f.EnableRendering(1320, 720);
+            var profile = Get<DinoSaveData>(f.Page, "profile");
+            profile.Record(false, 123);
+            Require(f.Store.TrySave(profile, out _), "Seeded portrait record is durable");
+            var originalSave = Convert.ToBase64String(File.ReadAllBytes(f.Store.SavePath));
+            f.SelectionAt(720, 1320);
+            Set(f.Page, "loadTrackAtlas", (Func<string, Texture2D>)(_ => null));
+            f.BeginTurn(true, "Game");
+            f.FakeViewport(1320, 720, true); f.CacheViewport();
+            Invoke(f.Page, "Update"); Invoke(f.Page, "Update");
+            Require(f.Page.CurrentPhase == "TrackUnavailable" && Get<DinoTrackView>(f.Page, "track") == null &&
+                Convert.ToBase64String(File.ReadAllBytes(f.Store.SavePath)) == originalSave,
+                "Missing real track atlas clears the incomplete picture and keeps the previous preference and best");
+            f.PrepareRenderViewport(1320, 720);
+            f.Capture("track-load-retry");
+            var game = f.Game;
+            var retry = Array.Find(Get<RectTransform>(f.Page, "content").GetComponentsInChildren<Button>(),
+                item => item.GetComponentInChildren<Text>()?.text == "重新加载");
+            Require(retry != null, "The unavailable track exposes an actionable retry");
+            Set(f.Page, "loadTrackAtlas", (Func<string, Texture2D>)Resources.Load<Texture2D>);
+            retry.onClick.Invoke();
+            Require(f.Page.CurrentPhase == "Ready" && ReferenceEquals(game, f.Game) &&
+                f.Store.Load(out _).PreferredOrientation == "landscape", "Retry rebuilds the exact run and commits the chosen orientation");
+            f.PressJump();
+            for (int i = 0; i < 10; i++) game.Step();
+            long tick = game.Tick;
+            var unreadable = new Texture2D(2446, 194);
+            try
+            {
+                unreadable.Apply(false, true);
+                Set(f.Page, "loadTrackAtlas", (Func<string, Texture2D>)(_ => unreadable));
+                Set(f.Page, "pendingLayoutChange", true);
+                Invoke(f.Page, "Update");
+                Require(f.Page.CurrentPhase == "TrackUnavailable" && f.Game.Tick == tick, "Unreadable pixels while resizing freeze the run");
+                f.Page.Back();
+                Require(f.HasText("结束本局并返回选择？"), "An in-progress run still asks before leaving");
+                f.Page.Back();
+                Require(Get<RectTransform>(f.Page, "overlay") == null && f.Page.CurrentPhase == "TrackUnavailable",
+                    "Canceling exit keeps the retry on screen");
+                Set(f.Page, "loadTrackAtlas", (Func<string, Texture2D>)Resources.Load<Texture2D>);
+                Invoke(f.Page, "RetryTrack");
+                Require(f.Page.CurrentPhase == "Paused" && ReferenceEquals(game, f.Game) && f.Game.Tick == tick &&
+                    profile.BestPortraitScore == 123, "Rebuilt track resumes through pause without replaying or losing scores");
+            }
+            finally { Object.DestroyImmediate(unreadable); }
+        }
+
         private static void BlockedNewRun(Fixture f)
         {
+            f.EnableRendering(720, 1320);
             f.Page.Enter();
             Set(f.Page, "landscape", true);
-            f.FakeViewport(720, 1320, false); f.CacheViewport();
+            f.RenderWindow(720, 1320);
             Invoke(f.Page, "StartNewGame");
             Require(f.Page.CurrentPhase == "Unavailable" && f.Game == null && f.HasText("请调整游戏窗口"), "Wrong orientation cannot create a run");
+            f.CheckWindowCard("window-adjust-portrait");
             var profile = Get<DinoSaveData>(f.Page, "profile");
             Require(profile.PreferredOrientation == "portrait", "Failed entry does not commit the requested preference");
-            f.FakeViewport(1320, 520, true); f.CacheViewport();
-            Invoke(f.Page, "StartNewGame");
-            Require(f.Page.CurrentPhase == "Unavailable" && f.Game == null, "Insufficient vertical clearance cannot create a run");
+
+            // A short physical landscape window still uses a 720-unit logical short edge in DinoViewport.
             Set(f.Page, "landscape", false);
-            foreach (float height in new[] { 1068f, 1080f, 1107f })
+            f.RenderWindow(1320, 520);
+            Invoke(f.Page, "StartNewGame");
+            Require(f.Page.CurrentPhase == "Unavailable" && f.Game == null && f.HasText("请调整游戏窗口"),
+                "The portrait request remains blocked in an actual short landscape frame.");
+            f.CheckWindowCard("window-adjust-short-landscape");
+            f.Click(FindText(Get<RectTransform>(f.Page, "overlay"), "重新检查").GetComponentInParent<Button>());
+            Require(f.Page.CurrentPhase == "Unavailable" && f.Game == null, "The visible short-window retry rechecks the same orientation.");
+
+            foreach (int height in new[] { 1068, 1080, 1107 })
             {
-                f.FakeViewport(720, height, false); f.CacheViewport();
+                f.RenderWindow(720, height);
                 Invoke(f.Page, "StartNewGame");
                 Require(f.Page.CurrentPhase == "Unavailable" && f.Game == null, "A compact portrait window cannot overlap status and track: " + height);
+                f.CheckWindowCard("window-adjust-compact");
             }
             Set(f.Page, "landscape", true);
-            f.FakeViewport(1320, 720, true); f.CacheViewport();
+            f.FakeViewport(1320, 520, true);
+            Require(!(bool)Invoke(f.Page, "WindowFits", (double)new DinoPageLayout(1320, 520).WorldWidth),
+                "A synthetic undersized logical viewport still rejects an overlapping track.");
+            f.RenderWindow(1320, 720);
             Invoke(f.Page, "StartNewGame");
             Require(f.Page.CurrentPhase == "Ready" && f.Game != null && !f.Game.IsStarted, "Adequate restored window reaches Ready");
             Require(profile.PreferredOrientation == "landscape", "Only successful entry commits preference");
@@ -936,6 +1018,55 @@ namespace XanaduYonder.EditorTools
                 pageRoot.localScale=Vector3.one;pageRoot.sizeDelta=new Vector2(width,height);pageRoot.anchoredPosition=Vector2.zero;
                 CacheViewport();FlushRender();
             }
+            internal void RenderWindow(int width, int height)
+            {
+                Canvas.sizeDelta = new Vector2(width, height);
+                if (renderWidth != width || renderHeight != height)
+                {
+                    renderCamera.targetTexture = null;
+                    renderTarget.Release();
+                    Object.DestroyImmediate(renderTarget);
+                    renderWidth = width;
+                    renderHeight = height;
+                    renderTarget = new RenderTexture(width, height, 24);
+                    renderTarget.Create();
+                    renderCamera.targetTexture = renderTarget;
+                    renderCamera.orthographicSize = height * .5f;
+                    renderCamera.aspect = width / (float)height;
+                }
+                float scale = Mathf.Min(width, height) / 720f;
+                var pageRoot = Get<RectTransform>(Page, "root");
+                pageRoot.anchorMin = pageRoot.anchorMax = pageRoot.pivot = new Vector2(.5f, .5f);
+                pageRoot.sizeDelta = new Vector2(width / scale, height / scale);
+                pageRoot.anchoredPosition = Vector2.zero;
+                pageRoot.localScale = Vector3.one * scale;
+                FakeViewport(pageRoot.rect.width, pageRoot.rect.height, width > height);
+                CacheViewport();
+            }
+
+            internal void CheckWindowCard(string frameName)
+            {
+                FlushRender();
+                var overlay = Get<RectTransform>(Page, "overlay");
+                var panel = (RectTransform)overlay.Find("Dino dialog");
+                var corners = new Vector3[4];
+                overlay.GetWorldCorners(corners);
+                Require(Vector2.Distance(Canvas.InverseTransformPoint(corners[0]), Canvas.rect.min) < 1 &&
+                    Vector2.Distance(Canvas.InverseTransformPoint(corners[2]), Canvas.rect.max) < 1,
+                    "The error scrim covers all four edges of the actual window.");
+                Require(Vector2.Distance(Canvas.InverseTransformPoint(panel.TransformPoint(panel.rect.center)), Canvas.rect.center) < 1,
+                    "The error card is centered in the actual camera frame.");
+                foreach (var button in panel.GetComponentsInChildren<Button>())
+                {
+                    ((RectTransform)button.transform).GetWorldCorners(corners);
+                    foreach (var corner in corners)
+                        Require(panel.rect.Contains(panel.InverseTransformPoint(corner)) && Canvas.rect.Contains(Canvas.InverseTransformPoint(corner)),
+                            "The visible error card contains the entire button " + button.name);
+                }
+                DialogScreenshotAudit.CaptureCurrent(overlay);
+                Capture(frameName);
+            }
+
             private static void RenderLayer(Transform value)
             {value.gameObject.layer=5;foreach(Transform child in value)RenderLayer(child);}
             private void FlushRender()

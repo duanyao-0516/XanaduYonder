@@ -19,6 +19,8 @@ extern "C" int XanaduAudio_PrepareSession(void) { return 1; }
 }
 @end
 
+#import "CutRecoveryChecks.h"
+
 @interface Host : UIResponder <UIApplicationDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @end
@@ -27,7 +29,7 @@ extern "C" int XanaduAudio_PrepareSession(void) { return 1; }
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.rootViewController = [UIViewController new];
     [self.window makeKeyAndVisible];
-    dispatch_async(dispatch_get_main_queue(), ^{ [self run]; });
+    [self performSelector:@selector(run) withObject:nil afterDelay:0];
     return YES;
 }
 - (void)run {
@@ -88,6 +90,8 @@ extern "C" int XanaduAudio_PrepareSession(void) { return 1; }
                 [controller.view removeFromSuperview];
             }
         }
+        NSString *gamePath = [NSBundle.mainBundle pathForResource:@"OfflineCut" ofType:nil];
+        if (gamePath) CheckCutDiskRecovery(self.window.rootViewController.view, docs, gamePath);
     } @catch (NSException *exc) {
         outcome = [@"FAIL " stringByAppendingString:exc.reason];
     }

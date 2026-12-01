@@ -410,6 +410,24 @@ namespace XanaduYonder.EditorTools
                 Require(game.Start(IdiomActor.Player).Success && game.Submit("一心一意").Success, "Preferences fixture starts a live transcript");
                 var disk = new IdiomSaveStore(directory, lexicon); string warning; disk.Load(out warning); Set(page, "store", disk);
                 Invoke(page, "Refresh", true); page.Save();
+                var priorRoute = Get<object>(shell, "activePage");
+                Set(shell, "activePage", Enum.Parse(priorRoute.GetType(), "Idiom"));
+                Set(shell, "idiomPage", page);
+                var composer = Get<InputField>(page, "input");
+                composer.text = "首次暂停";
+                Invoke(shell, "OnApplicationPause", true);
+                Require(new IdiomSaveStore(directory, lexicon).Load(out _).Character.Draft == "首次暂停",
+                    "Direct Activity pause writes the current draft before its debounce timer fires");
+                Invoke(shell, "OnApplicationPause", false);
+                Invoke(shell, "OnApplicationFocus", false);
+                composer.text = "失焦后编辑";
+                Invoke(shell, "OnApplicationPause", true);
+                Require(new IdiomSaveStore(directory, lexicon).Load(out _).Character.Draft == "失焦后编辑",
+                    "An IME edit arriving after focus loss is captured by the later Activity pause");
+                Invoke(shell, "OnApplicationPause", false);
+                Invoke(shell, "OnApplicationFocus", true);
+                composer.text = "";
+                Set(shell, "activePage", priorRoute);
                 CheckTranscript(page, game, "default preferences");
                 var chat = Get<IdiomVirtualList>(page, "chat");
                 var firstRow = Get<List<IdiomVirtualList.Row>>(chat, "rows")[0];
@@ -498,6 +516,7 @@ namespace XanaduYonder.EditorTools
                 Invoke(page, "Restart");
                 var restart = Get<GameObject>(shell, "modal");
                 Require(restart != null && Array.Exists(restart.GetComponentsInChildren<Text>(), label => label.text == "开始新的一局？"), "An active local match confirms before replacing its progress.");
+                DialogTypographyChecks.CheckCompactText(restart.transform, "当前这一局将结束");
                 DialogScreenshotAudit.CaptureCurrent(restart.transform);
                 fixture.Click(Center((RectTransform)FindNamedButton(restart, "取消").transform));
                 var damagedDirectory = Path.Combine(directory, "protected");
@@ -764,8 +783,10 @@ namespace XanaduYonder.EditorTools
                     "Failed notebook edit rolls back the same shared learner instance and notebook");
                 Require(Convert.ToBase64String(savedBytes) == Convert.ToBase64String(File.ReadAllBytes(disk.SavePath)),
                     "Failed edit keeps complete old disk snapshot");
+                var unsavedPreferences = Get<IdiomSaveData>(page, "data");
+                unsavedPreferences.ShowPinyin = !unsavedPreferences.ShowPinyin;
                 page.Save();
-                Require(Get<bool>(page, "saveFailed"), "Fixture observes an ordinary save failure before recovery");
+                Require(Get<bool>(page, "saveFailed"), "An actual preference change fails while the write path is blocked");
                 var removed = new IdiomNotebookItem { Id = "ui-1", SenseId = "sense-1", Word = "意气风发",
                     Pinyin = "yì qì fēng fā", Meaning = "精神振奋。", AddedAt = 2, DictionaryVersion = lexicon.Version };
                 book.Entries.Add(removed);
@@ -1008,6 +1029,15 @@ namespace XanaduYonder.EditorTools
                 foreach (var text in fallback.content.GetComponentsInChildren<Text>()) fallbackText.Append(text.text);
                 Require(fallbackText.ToString().Contains(fullText), "Resource failure fallback retains every saved source character");
                 Require(FindButton(modal, "重新读取资料") != null, "Failed detail still exposes retry");
+                Invoke(page, "ShowDefinition", definition.Id, null, null, false);
+                modal = Get<GameObject>(shell, "modal");
+                fixture.Flush();
+                var shortText = modal.GetComponentInChildren<ScrollRect>();
+                var shortPanel = (RectTransform)shortText.transform.parent;
+                Require(shortPanel.rect.height < 550 && !shortText.vertical &&
+                    Mathf.Abs(shortText.viewport.rect.height - LayoutUtility.GetPreferredHeight(shortText.content)) < 2,
+                    "The two-line explanation fits its actual paragraphs and leaves the retry and notebook actions visible.");
+                DialogScreenshotAudit.CaptureCurrent(modal.transform);
             }
             finally
             {

@@ -9,6 +9,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/Runtime/AtomicSaveFile.cs"/>
     <Compile Include="Program.cs" />
     <Compile Include="../../Assets/Scripts/Core/Sheep/**/*.cs" Link="Core/Sheep/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../Assets/Scripts/Runtime/Sheep/SheepSave*.cs" Link="Runtime/Sheep/%(Filename)%(Extension)" />

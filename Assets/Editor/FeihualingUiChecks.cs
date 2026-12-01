@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
@@ -13,12 +15,26 @@ using XanaduYonder.Runtime;
 
 namespace XanaduYonder.EditorTools
 {
+    [InitializeOnLoad]
     public static class FeihualingUiChecks
     {
         private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
 
+        private const string Pending = "Xanadu.FeihualingUiChecks.Pending";
+
+        static FeihualingUiChecks() { EditorApplication.playModeStateChanged += StateChanged; }
+
         public static void Run()
         {
+            SessionState.SetBool(Pending, true);
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            EditorApplication.EnterPlaymode();
+        }
+
+        private static void StateChanged(PlayModeStateChange state)
+        {
+            if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Pending, false)) return;
+            SessionState.SetBool(Pending, false);
             try { Verify(); EditorApplication.Exit(0); }
             catch (Exception exception) { Debug.LogException(exception); EditorApplication.Exit(1); }
         }
@@ -44,7 +60,7 @@ namespace XanaduYonder.EditorTools
 
         private static void CheckPage(Type pageType, PoetryCatalog catalog, Vector2 size)
         {
-            var rootObject = new GameObject("Feihualing UI fixture", typeof(RectTransform), typeof(Canvas));
+            var rootObject = new GameObject("Feihualing UI fixture", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
             var root = (RectTransform)rootObject.transform;
             var workingDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "feihualing-ui-" + Guid.NewGuid());
             System.IO.Directory.CreateDirectory(workingDirectory);
@@ -67,12 +83,19 @@ namespace XanaduYonder.EditorTools
                     modal.name = title;
                     return modal;
                 };
+                var createSheet = typeof(AppController).GetMethod("CreateSheet", Private);
+                Func<string, float, Action, RectTransform> sheet = (title, height, back) =>
+                {
+                    modal = (RectTransform)createSheet.Invoke(shell, new object[] {title, height, back});
+                    modal.name = title;
+                    return modal;
+                };
                 Action close = () =>
                 {
                     if (modal != null)
                     {
-                        DialogScreenshotAudit.CaptureCurrent(modal);
-                        var shade = modal.GetComponentInParent<DialogFocusScope>().gameObject;
+                        if (modal.gameObject.activeInHierarchy) DialogScreenshotAudit.CaptureCurrent(modal);
+                        var shade = modal.GetComponentInParent<DialogFocusScope>(true).gameObject;
                         shade.SetActive(false);
                         Object.DestroyImmediate(shade);
                         Set(shell, "modal", null);
@@ -80,7 +103,7 @@ namespace XanaduYonder.EditorTools
                     modal = null;
                 };
                 var settingsRequests = 0;
-                page.Initialize(root, () => lobbyVisits++, () => settingsRequests++, () => modal == null, _ => { }, open, close);
+                page.Initialize(root, () => lobbyVisits++, () => settingsRequests++, () => modal == null, _ => { }, open, close, sheet);
                 var answers = 0;
                 page.AnswerAccepted += () => answers++;
                 var store = new FeihualingSaveStore(workingDirectory, catalog);
@@ -112,14 +135,48 @@ namespace XanaduYonder.EditorTools
                 Find<Button>(header, "Notebook button").onClick.Invoke();
                 Require(modal != null && modal.name == "诗词收藏" && modal.GetComponentsInChildren<Text>().Any(t => t.text.Contains("还没有")),
                     "The notebook opens from setup and explains the empty state");
+                DialogTypographyChecks.CheckCompactText(modal, "还没有收藏");
+                Require(modal.rect.height < 400, "The empty notebook follows the two-line explanation and action.");
                 Click(modal, "关闭");
                 CheckRules(root, () => modal);
                 Require(page.HandleBack() && modal == null, "Back closes setup rules");
                 Require(root.GetComponentsInChildren<Text>().Any(text => text.text == "月"), "The default opening card is 月");
                 Require(page.ShowsAutoCompanionSetting && !page.AutoCompanionEnabled, "Solo Learning preference defaults to off");
                 Click(root, "选题");
-                Require(modal != null && modal.GetComponentInChildren<ScrollRect>() != null,
-                    "Topics can be selected directly in a scrollable list");
+                var topicSheet = modal.GetComponentInParent<DialogSheetLayout>();
+                Require(topicSheet != null && modal.GetComponentsInChildren<ScrollRect>().Length == 0,
+                    "The topic directory uses one shared bottom sheet and its vertical viewport.");
+                DialogSheetGeometryChecks.CompletePresentation(modal);
+                Canvas.ForceUpdateCanvases();
+                var row = (RectTransform)Buttons(modal, "月").Single().transform;
+                var topmost = modal.GetComponentInParent<DialogOutsideTap>();
+                Require(!topicSheet.IsPresenting && topmost.GetComponent<Graphic>().color.a > .3f &&
+                    root.rect.Contains(root.InverseTransformPoint(row.TransformPoint(row.rect.center))),
+                    "The selected topic row is visibly inside the canvas above its dimmed backdrop before recording.");
+                DialogScreenshotAudit.CaptureCurrent(modal);
+                profile.Drafts[profile.SelectedSlot] = "草稿";
+                Require(page.HandleBack(), "System Back returns from topic selection.");
+                if (Application.isPlaying)
+                {
+                    Require(modal != null && topicSheet.IsDismissing, "Runtime Back starts the topic sheet exit.");
+                    topicSheet.AdvanceDismissal(1f);
+                }
+                Require(modal == null && profile.Drafts[profile.SelectedSlot] == "草稿",
+                    "Cancelling topics preserves both the setup and current draft.");
+                int selectionSlot = profile.SelectedSlot;
+                string selection = profile.SelectedCards[selectionSlot];
+                Click(root, "选题");
+                var picker = modal.GetComponentInParent<DialogSheetLayout>();
+                TapBackdropOverBook(modal);
+                if (Application.isPlaying)
+                {
+                    Require(picker.IsDismissing, "Tapping the topic scrim starts the same exit as Back.");
+                    picker.AdvanceDismissal(1f);
+                }
+                Require(modal == null && profile.SelectedSlot == selectionSlot && profile.SelectedCards[selectionSlot] == selection &&
+                    profile.Drafts[selectionSlot] == "草稿" && Buttons(root, "选题").Length == 1 && lobbyVisits == 0,
+                    "The actual scrim tap keeps the selected topic and its draft on the same setup screen.");
+                Click(root, "选题");
                 Click(modal, "月");
                 profile.Drafts[profile.SelectedSlot] = "旧草稿";
                 Click(root, "换一题");
@@ -142,6 +199,7 @@ namespace XanaduYonder.EditorTools
                 Click(root, "准备好了");
                 pageType.GetMethod("EndLearning", Private).Invoke(page, null);
                 Require(modal != null && modal.name == "结束这局学习？", "Learning can be ended or retained.");
+                DialogTypographyChecks.CheckCompactText(modal, "已答的句子会保留");
                 Click(modal, "取消");
                 Click(root, "提示");
                 Require(modal != null, "Learning prompts mount one modal");
@@ -258,11 +316,13 @@ namespace XanaduYonder.EditorTools
             Click(root, "继续");
             Click(root, "接不上");
             Require(modal() != null && session.Phase == PoetryPhase.Active, "The Pass confirmation leaves the clock running");
+            DialogTypographyChecks.CheckCompactText(modal(), "对方将赢得这一小局");
             Click(modal(), "确认接不上");
             Require(session.Phase == PoetryPhase.RoundOver && session.Wins(0) == 1, "Conceding credits one round to the other player");
             Click(root, "下一小局");
             Require(session.Phase == PoetryPhase.Handoff && session.Round == 2 && session.CurrentPlayer == 1,
                 "Between-round navigation swaps the first player");
+            CheckAbandon(root, modal, session, "竞速");
         }
 
         private static void CheckSoloGoals(Transform root, FeihualingPage page, PoetryCatalog catalog,
@@ -533,7 +593,82 @@ namespace XanaduYonder.EditorTools
                 fresh.History.Length == 0 && fresh.CompetitionHintLines.Length == 0 &&
                 saved.Matches.Count(match => match != null) > 1,
                 "Confirmed new game starts a clean handoff, persists the slot, and keeps the other matches");
+            session = (PoetrySession)page.GetType().GetField("match", Private).GetValue(page);
+            CheckAbandon(root, modal, session, "竞技");
             Require(page.HandleBack(), "The replacement match returns to setup");
+        }
+
+        private static void CheckAbandon(Transform root, Func<RectTransform> modal, PoetrySession session, string goal)
+        {
+            var phase = session.Phase;
+            var history = session.History.Count;
+            var wins = new[] { session.Wins(0), session.Wins(1) };
+            Click(root, "结束" + goal);
+            var card = modal();
+            Require(card != null && card.name == "结束整场" + goal + "？", "The gate opens the correct full-match confirmation");
+            DialogScreenshotAudit.CaptureCurrent(card);
+            TapBackdropOverBook(card);
+            Require(modal() == null && session.Phase == phase && session.Outcome == PoetryOutcome.None &&
+                session.History.Count == history && session.Wins(0) == wins[0] && session.Wins(1) == wins[1],
+                "The backdrop preserves the original gate, answers and round scores");
+            Click(root, "结束" + goal);
+            Click(modal(), "确认结束");
+            Require(modal() == null && session.Phase == PoetryPhase.Finished && session.Outcome == PoetryOutcome.Abandoned &&
+                session.History.Count == history && session.Wins(0) == wins[0] && session.Wins(1) == wins[1],
+                "Only confirmation abandons the whole match and preserves its recorded history");
+        }
+
+        private static void TapBackdropOverBook(RectTransform content)
+        {
+            var canvas = content.GetComponentInParent<Canvas>().rootCanvas;
+            var root = (RectTransform)canvas.transform;
+            var book = (RectTransform)Find<Button>(root, "Book button").transform;
+            var shade = content.GetComponentInParent<DialogOutsideTap>();
+            var cameraOwner = new GameObject("Feihualing pointer camera", typeof(Camera));
+            var camera = cameraOwner.GetComponent<Camera>();
+            var previous = canvas.worldCamera;
+            var previousTarget = RenderTexture.active;
+            var target = new RenderTexture(Mathf.RoundToInt(root.rect.width), Mathf.RoundToInt(root.rect.height), 24);
+            try
+            {
+                camera.enabled = false;
+                camera.transform.position = root.TransformPoint(root.rect.center) - root.forward * 10;
+                camera.transform.rotation = root.rotation;
+                camera.orthographic = true;
+                camera.orthographicSize = root.TransformVector(Vector3.up * root.rect.height * .5f).magnitude;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = UiFactory.Paper;
+                target.Create();
+                camera.targetTexture = target;
+                camera.aspect = target.width / (float)target.height;
+                canvas.worldCamera = camera;
+                DialogSheetGeometryChecks.CompletePresentation(shade.transform);
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left,
+                    pointerId = -1, position = RectTransformUtility.WorldToScreenPoint(camera, book.TransformPoint(book.rect.center)) };
+                var hits = new List<RaycastResult>();
+                canvas.GetComponent<GraphicRaycaster>().Raycast(pointer, hits);
+                var hit = hits.Count == 0 ? null : hits[0].gameObject;
+                Require(hit != null && (hit == shade.gameObject || hit.transform.parent == shade.transform && hit.GetComponent<DialogBackdrop>() != null),
+                    "The ray over the underlying rules button hits the active scrim. Actual hit: " + (hit != null ? hit.name : "none"));
+                Debug.Log("FEIHUALING_SCRIM_HIT " + content.name + " over " + book.name + " -> " + hit.name);
+                pointer.pointerPressRaycast = pointer.pointerCurrentRaycast = hits[0];
+                pointer.pointerPress = ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerDownHandler);
+                Require(pointer.pointerPress == shade.gameObject && ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit) == pointer.pointerPress,
+                    "The active scrim owns the actual pointer press and click.");
+                ExecuteEvents.Execute(pointer.pointerPress, pointer, ExecuteEvents.pointerUpHandler);
+                ExecuteEvents.Execute(pointer.pointerPress, pointer, ExecuteEvents.pointerClickHandler);
+            }
+            finally
+            {
+                canvas.worldCamera = previous;
+                camera.targetTexture = null;
+                RenderTexture.active = previousTarget;
+                target.Release();
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(cameraOwner);
+            }
         }
 
         private static void CheckRules(Transform root, Func<RectTransform> currentModal)
@@ -566,11 +701,19 @@ namespace XanaduYonder.EditorTools
             var match = Buttons(root, caption);
             Require(match.Length == 1, $"Exactly one active '{caption}' button is present (found {match.Length})");
             Require(match[0].IsInteractable(), $"'{caption}' can be pressed");
+            var sheet = match[0].GetComponentInParent<DialogSheetLayout>();
+            if (sheet != null)
+            {
+                DialogSheetGeometryChecks.CompletePresentation(sheet.transform);
+                sheet.Reveal((RectTransform)match[0].transform);
+                DialogScreenshotAudit.CaptureCurrent(sheet.transform);
+            }
             match[0].onClick.Invoke();
+            if (sheet != null && sheet.IsDismissing) sheet.AdvanceDismissal(1f);
         }
 
         private static Button[] Buttons(Transform root, string caption) => root.GetComponentsInChildren<Button>()
-            .Where(button => button.GetComponentsInChildren<Text>().Any(text => text.text == caption)).ToArray();
+            .Where(button => button.name == caption || button.GetComponentsInChildren<Text>().Any(text => text.text == caption)).ToArray();
 
         private static T Find<T>(Transform root, string name) where T : Component =>
             root.GetComponentsInChildren<T>().SingleOrDefault(component => component.gameObject.name == name);

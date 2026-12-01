@@ -4,12 +4,17 @@
   let panel = null;
   let owner = null;
 
-  function close() {
+  function closeNow() {
+    if (panel) XanaduDialogs.reset(panel);
     panel?.remove();
     panel = null;
     const battle = owner;
     owner = null;
     battle?.close();
+  }
+
+  function close() {
+    if (panel) XanaduDialogs.finishSheet(panel, closeNow);
   }
 
   function node(tag, text, className) {
@@ -31,7 +36,7 @@
       owner = battle;
       let freeSlots = snapshot.freeSlots;
       const generals = snapshot.generals;
-      panel = node('div', undefined, 'xy-dialog xanadu-save-editor xanadu-battle-aid');
+      panel = node('div', undefined, 'xy-dialog xy-sheet xanadu-save-editor xanadu-battle-aid');
       const card = node('div', undefined, 'save-editor-card');
       card.setAttribute('role', 'dialog');
       card.setAttribute('aria-modal', 'true');
@@ -93,11 +98,11 @@
       back.focus({preventScroll:true});
       return true;
     } catch (error) {
-      close();
+      closeNow();
       showResult(error.message || String(error));
       return false;
     }
   }
 
-  window.XanaduBattleAidUI = Object.freeze({open, close});
+  window.XanaduBattleAidUI = Object.freeze({open, close:closeNow});
 })();

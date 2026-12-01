@@ -64,6 +64,7 @@ internal static class Program
             var store=new GomokuSaveStore(directory); Assert(store.Load(out var warning)==null && warning==null && store.LastLoadStatus==GomokuLoadStatus.Missing);
             Assert(store.SavePath==Path.Combine(directory,"gomoku-v1.json")); var profile=Profile(); Assert(store.TrySave(profile,out var error),error); Assert(store.Load(out warning)!=null && warning==null && store.LastLoadStatus==GomokuLoadStatus.Loaded);
             Assert(!File.Exists(store.SavePath+".bak")); profile.PreferredBlackPlayer=1; Assert(store.TrySave(profile,out error),error); Assert(File.Exists(store.SavePath+".bak"));
+            Assert(new GomokuSaveStore(directory).TrySave(profile,out error),error);
             File.WriteAllText(store.SavePath,"broken"); var recovered=store.Load(out warning); Assert(recovered!=null && recovered.PreferredBlackPlayer==2 && warning!=null && store.LastLoadStatus==GomokuLoadStatus.Recovered);
             File.WriteAllText(store.SavePath+".bak","broken"); Assert(store.Load(out warning)==null && warning!=null && store.LastLoadStatus==GomokuLoadStatus.Invalid);
         });

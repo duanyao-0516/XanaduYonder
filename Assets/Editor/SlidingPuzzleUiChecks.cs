@@ -171,6 +171,22 @@ namespace XanaduYonder.EditorTools
                 page.SelectMode(1); page.StartLevel(0); page.LayoutNow(); yield return null;
                 Require(page.Session.Game.Size == 3 && page.Session.Game.Moves == 0, "First campaign level opens its 3x3 puzzle");
                 f.Capture("campaign-1");
+                var levelStart = page.Session.Game.GetCells();
+                page.Move(5); yield return new WaitForSeconds(.18f);
+                var played = page.Session.Game.GetCells();
+                int completedBefore = profile.CompletedCount;
+                f.Click(f.Find("Restart"));
+                Require(page.HasDialog && f.ContainsText("重玩本关？") && !f.ContainsText("换一题"),
+                    "The campaign restart opens its own confirmation without a shuffle action");
+                f.Capture("campaign-replay-confirm");
+                f.Click(f.Find("Home"), f.Find("SlidingPuzzle dialog overlay"));
+                Require(!page.HasDialog && page.Session.Game.Moves == 1 && profile.CompletedCount == completedBefore,
+                    "Outside tap keeps the current campaign move and unlock progress");
+                Same(played, page.Session.Game.GetCells(), "Cancel preserves the active level arrangement");
+                f.Click(f.Find("Restart")); f.Click(f.Find("Replay same"));
+                Require(!page.HasDialog && page.Session.Game.Moves == 0 && profile.CompletedCount == completedBefore,
+                    "Confirmed replay resets the same level without modifying campaign progress");
+                Same(levelStart, page.Session.Game.GetCells(), "Replay restores the catalog arrangement");
                 page.Move(5); yield return new WaitForSeconds(.18f);
                 page.Move(6);
                 Require(page.Session.Game.Won, "Winning move updates the model before animation completion");

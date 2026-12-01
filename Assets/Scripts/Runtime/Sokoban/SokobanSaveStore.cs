@@ -12,21 +12,26 @@ namespace XanaduYonder.Runtime.Sokoban
         private readonly SokobanCatalog catalog;
         private bool primaryChecked, primaryValid, primaryArchived;
         private string primaryFingerprint;
+        internal const string FileName = "sokoban-v1.json";
         public string SavePath { get; private set; }
         public SokobanSaveStore(string directory, SokobanCatalog catalog)
         {
             if (string.IsNullOrWhiteSpace(directory)) throw new ArgumentException("Missing save directory.", nameof(directory));
-            this.directory = directory; this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog)); SavePath = Path.Combine(directory, "sokoban-v1.json");
+            this.directory = directory; this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog)); SavePath = Path.Combine(directory, FileName);
         }
-        public SokobanSaveData Load(out string warning)
+        internal SokobanSaveData ReadLobbyPreview() => Load(out _, true);
+
+        public SokobanSaveData Load(out string warning) => Load(out warning, false);
+
+        private SokobanSaveData Load(out string warning, bool previewOnly)
         {
             warning = null; primaryChecked = true; primaryArchived = false;
             primaryValid = TryRead(SavePath, out var data, out var mainError, out primaryFingerprint);
             if (primaryValid) { warning = data.RestoreWarning; return data; }
-            if (mainError != null) primaryArchived = TryArchive(SavePath);
+            if (!previewOnly && mainError != null) primaryArchived = TryArchive(SavePath);
             if (TryRead(SavePath + ".bak", out data, out var backupError))
             { warning = "推箱子存档异常，已恢复最近一次完整备份。" + (data.RestoreWarning ?? ""); return data; }
-            if (backupError != null) TryArchive(SavePath + ".bak");
+            if (!previewOnly && backupError != null) TryArchive(SavePath + ".bak");
             if (mainError != null || backupError != null) warning = "推箱子进度无法恢复，已保留异常文件，请开始新关卡。其他游戏不受影响。";
             return null;
         }
@@ -36,20 +41,25 @@ namespace XanaduYonder.Runtime.Sokoban
             try
             {
                 var bytes = new UTF8Encoding(false).GetBytes(SokobanSaveCodec.Encode(data, catalog));
-                Directory.CreateDirectory(directory);
-                string currentFingerprint = FingerprintFile(SavePath);
-                if (!primaryChecked || currentFingerprint != primaryFingerprint)
+                lock (AtomicSaveFile.CommitLock)
                 {
-                    primaryValid = TryRead(SavePath, out var previous, out var priorError, out primaryFingerprint);
-                    primaryChecked = true; primaryArchived = false;
+                    if (AtomicSaveFile.MatchesRecoverableSnapshot(SavePath, bytes, path => TryRead(path, out _, out _)))
+                    { return true; }
+                    Directory.CreateDirectory(directory);
+                    string currentFingerprint = FingerprintFile(SavePath);
+                    if (!primaryChecked || currentFingerprint != primaryFingerprint)
+                    {
+                        primaryValid = TryRead(SavePath, out var previous, out var priorError, out primaryFingerprint);
+                        primaryChecked = true; primaryArchived = false;
+                    }
+                    // Ordinary action saves compare bytes only; replay occurs only after an external file change.
+                    if (File.Exists(SavePath) && !primaryValid && !primaryArchived) { Archive(SavePath); primaryArchived = true; }
+                    string temporary = SavePath + ".tmp";
+                    using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None)) { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
+                    if (File.Exists(SavePath)) File.Replace(temporary, SavePath, primaryValid ? SavePath + ".bak" : null);
+                    else File.Move(temporary, SavePath);
+                    primaryChecked = primaryValid = true; primaryArchived = false; primaryFingerprint = Fingerprint(bytes, bytes.Length); return true;
                 }
-                // Ordinary action saves compare bytes only; replay occurs only after an external file change.
-                if (File.Exists(SavePath) && !primaryValid && !primaryArchived) { Archive(SavePath); primaryArchived = true; }
-                string temporary = SavePath + ".tmp";
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None)) { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                if (File.Exists(SavePath)) File.Replace(temporary, SavePath, primaryValid ? SavePath + ".bak" : null);
-                else File.Move(temporary, SavePath);
-                primaryChecked = primaryValid = true; primaryArchived = false; primaryFingerprint = Fingerprint(bytes, bytes.Length); return true;
             }
             catch (Exception exception) when (IsStorageFailure(exception) || exception is ArgumentException)
             { error = exception.Message; return false; }

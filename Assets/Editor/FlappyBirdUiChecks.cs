@@ -72,6 +72,26 @@ namespace XanaduYonder.EditorTools
             Require(atlas != null && atlas.spriteCount == 4, "Runtime atlas contains only four selected sprites");
             var packed=atlas.GetSprite("BirdRest");
             Require(packed.texture.width<=512&&packed.texture.height<=512,"Used sprites occupy a compact runtime texture");Object.Destroy(packed);
+            using (var f = new Fixture(784, 388))
+            {
+                LobbyPreviews.Dino(f.Root, null);
+                Require(f.Find("Dino standing frame").GetComponent<Image>().sprite == Resources.Load<Sprite>("Lobby/Icons/dino"),
+                    "The other atlas-backed game preview remains usable with its missing gameplay atlas");
+                var owned = new List<Sprite>();
+                Sprite LoadUntilPipe(string name)
+                {
+                    if (name == "PipeCap") throw new InvalidOperationException("Injected missing pipe cap");
+                    var loaded = FlappyArt.LoadSprite(name);
+                    owned.Add(loaded);
+                    return loaded;
+                }
+                bool rejected = false;
+                try { new FlappyScene(f.Root, LoadUntilPipe); }
+                catch (InvalidOperationException error) { rejected = error.Message == "Injected missing pipe cap"; }
+                Require(rejected && owned.Count == 2, "A missing third atlas region interrupts real scene construction");
+                yield return null;
+                Require(owned.TrueForAll(sprite => sprite == null), "An interrupted first scene releases every earlier atlas clone");
+            }
             foreach (var size in new[] { new Vector2Int(388,784), new Vector2Int(320,640), new Vector2Int(388,896), new Vector2Int(720,1455) })
             using (var f = new Fixture(size.y,size.x))
             {
@@ -171,7 +191,21 @@ namespace XanaduYonder.EditorTools
                     var host=inert.AddComponent<AppController>();
                     Set(host,"canvasRoot",(RectTransform)f.Root.parent);Set(host,"frame",f.Root);Set(host,"data",new SaveData());
                     Set(host,"feedback",inert.AddComponent<GameFeedback>());
-                    Invoke(host,"BuildLobby");Invoke(host,"RefreshFlappyRecord");
+                    var atlasField = typeof(FlappyArt).GetField("atlas", BindingFlags.NonPublic | BindingFlags.Static);
+                    var savedAtlas = atlasField.GetValue(null);
+                    var emptyAtlas = new UnityEngine.U2D.SpriteAtlas();
+                    try
+                    {
+                        atlasField.SetValue(null, emptyAtlas);
+                        Invoke(host, "BuildLobby");
+                        var lobby = Get<LobbyView>(host, "lobbyView");
+                        lobby.SetMode(LobbyDisplayMode.Single);
+                        Require(f.Find("Bird artwork").GetComponent<Image>().sprite == Resources.Load<Sprite>("Lobby/Icons/flappy-bird") &&
+                            f.Find("Feihualing game card") != null, "A missing flight atlas still renders the entire detailed lobby with a fallback icon");
+                        lobby.SetMode(LobbyDisplayMode.Double);
+                    }
+                    finally { atlasField.SetValue(null, savedAtlas); Object.Destroy(emptyAtlas); }
+                    Invoke(host,"RefreshFlappyRecord");
                     var scroll=f.Root.GetComponentInChildren<ScrollRect>();f.Flush();
                     var card=f.Find("FlappyBird game card");
                     scroll.StopMovement();

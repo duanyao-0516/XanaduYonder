@@ -160,8 +160,13 @@ namespace XanaduYonder.EditorTools
                 host = shell.AddComponent<AppController>();
                 typeof(AppController).GetField("frame", Flags).SetValue(host, frame);
                 typeof(AppController).GetField("canvasRoot", Flags).SetValue(host, rect);
-                page.Initialize(frame,()=>{},after=>after(),()=>hostAcceptsInput,()=>false,()=>false,null,_=>{},
-                    (title, body, yes, confirm, no, cancel) => Invoke(host, "ShowDialog", title, body, yes, confirm, no, cancel),
+                page.Initialize(frame,()=>{},after=>after(),()=>hostAcceptsInput && (GameObject)Get(host, "modal") == null,()=>false,()=>false,null,_=>{},
+                    (title, body, yes, confirm, no, cancel) =>
+                    {
+                        Invoke(host, "ShowDialog", title, body, yes, confirm, no, cancel);
+                        // The game hides its own overlays in the host modal's first LateUpdate, before rendering.
+                        Invoke(page, "LateUpdate");
+                    },
                     new TetrisSaveStore(directory));
                 SetLayer(canvasObject.transform);Canvas.ForceUpdateCanvases();page.Enter();
             }
@@ -394,9 +399,28 @@ namespace XanaduYonder.EditorTools
                 Require(File.ReadAllText(file)=="{","Corrupt save stays intact before explicit reset");
                 Require(frame.GetComponentsInChildren<Text>(true).Any(t=>t.text=="重置损坏存档"),"Corrupt save exposes explicit reset action");
                 Invoke(page, "ConfirmReset");
+                Require(!page.View.OverlayRoot.gameObject.activeSelf, "Only the host reset confirmation is visible");
                 Capture("corrupt-save-confirmation");
                 Click(DialogAction("取消"));
-                Require(File.ReadAllText(file) == "{", "Cancelling the reset confirmation preserves the damaged file");
+                Require(page.View.OverlayRoot.gameObject.activeSelf && File.ReadAllText(file) == "{",
+                    "Cancelling the reset confirmation returns to the original error and preserves the damaged file");
+                var reset = page.View.OverlayRoot.GetComponentsInChildren<Button>()
+                    .Single(button => button.GetComponentInChildren<Text>()?.text == "重置损坏存档");
+                var filesBefore = Directory.GetFiles(directory).OrderBy(path => path).ToArray();
+                Click(reset);
+                var confirmation = (GameObject)Get(host, "modal");
+                Require(confirmation != null && !page.View.OverlayRoot.gameObject.activeSelf,
+                    "The visible error action opens the reset confirmation and covers its source");
+                SetLayer(frame.parent); Canvas.ForceUpdateCanvases(); camera.Render();
+                var outside = new Vector2(7, height * .5f);
+                var hits = new System.Collections.Generic.List<RaycastResult>();
+                EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = outside }, hits);
+                Require(hits.Count > 0 && hits[0].gameObject == confirmation &&
+                    confirmation.TryGetComponent<DialogOutsideTap>(out _), "The host scrim receives the outside press above the corrupt-save page");
+                using (var driver = new LobbyInputTestDriver(EventSystem.current)) driver.Tap(outside);
+                Require((GameObject)Get(host, "modal") == null && reset.gameObject.activeInHierarchy && reset.IsInteractable() &&
+                    File.ReadAllText(file) == "{" && Directory.GetFiles(directory).OrderBy(path => path).SequenceEqual(filesBefore),
+                    "A full outside tap returns to the original usable error action without archiving or replacing the file");
             }
             private void CheckArenaPresentation(RectTransform overlay)
             {

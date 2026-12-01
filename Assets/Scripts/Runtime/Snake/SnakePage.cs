@@ -42,10 +42,7 @@ namespace XanaduYonder.Runtime.Snake
         public event Action Changed;
         public string SaveError { get { return saveFailed ? warning : null; } }
         public int CompletedCount { get { return profile == null ? 0 : profile.CompletedCount; } }
-        public int BestScore
-        {
-            get { int best=0; if(profile!=null)for(int d=0;d<3;d++)foreach(SnakeBoundary b in new[]{SnakeBoundary.Wrap,SnakeBoundary.Solid})best=Math.Max(best,profile.GetBestScore(d,b));return best; }
-        }
+        public int BestScore => profile?.BestScore ?? 0;
         private bool Available { get { return visible && foreground && acceptsInput != null && acceptsInput(); } }
         private bool Interactive { get { return Available && dialog == null && !levelDropdown.IsExpanded && !input.IsQuarantined && session != null && session.CanPlay; } }
         public void Initialize(RectTransform parent, Action lobby, Func<bool, bool, bool> updateFeedback, Func<bool> canInput,

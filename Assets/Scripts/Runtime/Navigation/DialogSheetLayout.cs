@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
@@ -15,6 +16,9 @@ namespace XanaduYonder.Runtime
         private GameObject lastSelection;
         private readonly Vector3[] selectionCorners = new Vector3[4];
         private float designWidth, contentHeight;
+        private float extraTextHeight;
+        private readonly Dictionary<RectTransform, Vector2> textOffsets = new Dictionary<RectTransform, Vector2>();
+        private readonly List<KeyValuePair<float, float>> textGrowth = new List<KeyValuePair<float, float>>();
         [Serializable]
         private sealed class MotionSettings { public int durationMs; }
         private static float transitionDuration;
@@ -55,7 +59,7 @@ namespace XanaduYonder.Runtime
             var layout = content.GetComponentInParent<DialogSheetLayout>();
             if (layout == null || layout.content != content) throw new ArgumentException("Expected the current sheet content.");
             layout.contentHeight = Mathf.Max(1, height);
-            layout.content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, layout.contentHeight);
+            layout.content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, layout.contentHeight + layout.extraTextHeight);
             layout.Refresh();
         }
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -72,6 +76,46 @@ namespace XanaduYonder.Runtime
             Attach(surface.rectTransform, body, designWidth, height);
             DialogOutsideTap.Bind(overlay, AfterClose(body, back));
             return body;
+        }
+
+        // Sheets use absolute top-aligned rows. Grow wrapped reading text and move only the rows below it.
+        internal void FitReadingRows(float scale)
+        {
+            if (content == null || (scale <= 1 && textOffsets.Count == 0)) return;
+            foreach (var pair in textOffsets)
+            {
+                if (pair.Key == null) continue;
+                pair.Key.anchoredPosition += new Vector2(0, pair.Value.x);
+                pair.Key.sizeDelta -= new Vector2(0, pair.Value.y);
+            }
+            textOffsets.Clear();
+            textGrowth.Clear();
+            extraTextHeight = 0;
+            if (scale > 1)
+            {
+                foreach (RectTransform row in content)
+                {
+                    if (!row.gameObject.activeSelf || !row.TryGetComponent<Text>(out var text)) continue;
+                    float growth = Mathf.Max(0, Mathf.Ceil(text.preferredHeight - row.rect.height));
+                    if (growth <= 0) continue;
+                    growth *= Mathf.Abs(row.localScale.y);
+                    textGrowth.Add(new KeyValuePair<float, float>(-row.anchoredPosition.y + row.rect.height * Mathf.Abs(row.localScale.y), growth));
+                    textOffsets[row] = new Vector2(0, growth / Mathf.Abs(row.localScale.y));
+                    extraTextHeight += growth;
+                }
+                foreach (RectTransform row in content)
+                {
+                    textOffsets.TryGetValue(row, out var offset);
+                    foreach (var growth in textGrowth)
+                        if (-row.anchoredPosition.y + 1 >= growth.Key) offset.x += growth.Value;
+                    if (offset == Vector2.zero) continue;
+                    textOffsets[row] = offset;
+                    row.anchoredPosition -= new Vector2(0, offset.x);
+                    row.sizeDelta += new Vector2(0, offset.y);
+                }
+            }
+            content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, contentHeight + extraTextHeight);
+            Refresh();
         }
 
         // Menu callbacks retain their original owner; late input from a replaced sheet is inert.
@@ -222,7 +266,8 @@ namespace XanaduYonder.Runtime
                 }
             }
 
-            var body = ContentBounds(bounds, safe, designWidth, contentHeight);
+            float totalHeight = contentHeight + extraTextHeight;
+            var body = ContentBounds(bounds, safe, designWidth, totalHeight);
             float scale = body.width / designWidth;
             Vector2 dimensions = new Vector2(bounds.width / scale, (body.yMax - bounds.yMin) / scale);
             if (surface.sizeDelta != dimensions) surface.sizeDelta = dimensions;
@@ -240,7 +285,7 @@ namespace XanaduYonder.Runtime
             if (viewport.anchoredPosition != offset) viewport.anchoredPosition = offset;
             var visibleSize = new Vector2(designWidth, body.height / scale);
             if (viewport.sizeDelta != visibleSize) viewport.sizeDelta = visibleSize;
-            bool overflow = contentHeight > visibleSize.y + .1f;
+            bool overflow = totalHeight > visibleSize.y + .1f;
             if (overflow && scroll == null)
             {
                 viewport.gameObject.AddComponent<Image>().color = Color.clear;
@@ -263,7 +308,7 @@ namespace XanaduYonder.Runtime
         // Directional navigation keeps the newly selected action visible without snapping a touch drag back.
         private void LateUpdate()
         {
-            if (scroll == null || !scroll.enabled || IsDismissing) return;
+            if (IsDismissing) return;
             var selected = EventSystem.current?.currentSelectedGameObject;
             if (selected == lastSelection) return;
             lastSelection = selected;
@@ -273,13 +318,23 @@ namespace XanaduYonder.Runtime
 
         internal void Reveal(RectTransform item)
         {
-            if (scroll == null || !scroll.enabled || item == null || !item.IsChildOf(content)) return;
-            item.GetWorldCorners(selectionCorners);
-            float bottom = viewport.InverseTransformPoint(selectionCorners[0]).y;
-            float top = viewport.InverseTransformPoint(selectionCorners[1]).y;
-            float delta = bottom < viewport.rect.yMin ? viewport.rect.yMin - bottom :
-                top > viewport.rect.yMax ? viewport.rect.yMax - top : 0;
-            if (delta != 0) content.anchoredPosition += new Vector2(0, delta);
+            if (item == null || content == null || !item.IsChildOf(content)) return;
+            // A horizontal chapter strip can sit inside the sheet's vertical viewport.
+            for (var parent = item.parent; parent != null && parent != transform; parent = parent.parent)
+            {
+                if (!parent.TryGetComponent<ScrollRect>(out var owner) || !owner.isActiveAndEnabled ||
+                    owner.viewport == null || owner.content == null || !item.IsChildOf(owner.content)) continue;
+                var view = owner.viewport;
+                item.GetWorldCorners(selectionCorners);
+                Vector2 low = view.InverseTransformPoint(selectionCorners[0]), high = view.InverseTransformPoint(selectionCorners[2]);
+                float x = !owner.horizontal ? 0 : low.x < view.rect.xMin ? view.rect.xMin - low.x :
+                    high.x > view.rect.xMax ? view.rect.xMax - high.x : 0;
+                float y = !owner.vertical ? 0 : low.y < view.rect.yMin ? view.rect.yMin - low.y :
+                    high.y > view.rect.yMax ? view.rect.yMax - high.y : 0;
+                if (x == 0 && y == 0) continue;
+                owner.StopMovement();
+                owner.content.anchoredPosition += (Vector2)owner.content.parent.InverseTransformVector(view.TransformVector(new Vector2(x, y)));
+            }
         }
 
         // Inputs are in the same Canvas coordinate system. The safe rectangle already includes platform insets.

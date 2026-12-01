@@ -1,6 +1,6 @@
 // Computer-only integration checks. Real Ruffle/SWF; native feedback ACKs are
 // explicitly simulated. This does not verify physical audio or phone vibration.
-const { settingsMetrics, swipeSettings } = require('../../Tests/WebDialogs/metrics.cjs');
+const { captureSheet, readingSheet, settingsMetrics, swipeSettings } = require('../../Tests/WebDialogs/metrics.cjs');
 const { sheetMotion } = require('../../Tests/WebDialogs/motion.cjs');
 const fs=require('fs'),path=require('path'),assert=require('assert/strict');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright-core');
@@ -28,7 +28,7 @@ fs.mkdirSync(output,{recursive:true});
       assert(url.origin===new URL(origin).origin&&!name.includes('..')&&!name.includes('\\'),'unexpected external request');
       report.requests.push(name);await route.fulfill({path:path.join(content,name)});
     });
-    page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',e=>report.errors.push(String(e)));
+    page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',e=>report.errors.push(e.stack || String(e)));
     const state=()=>page.evaluate(()=>document.querySelector('ruffle-player').ruffle().callExternalInterface('xanaduState'));
     const ready=async()=>{
       await page.waitForFunction(()=>BombItHost.status().ready);
@@ -163,10 +163,17 @@ fs.mkdirSync(output,{recursive:true});
     await page.locator('#pause').tap();await page.locator('#help').tap();
     assert((await page.locator('#modal-copy').textContent()).includes('同一难度内不会随关数加强电脑'));
     for(const word of ['火箭','地雷','手榴弹','汽弹','冰箭','火焰箭'])assert((await page.locator('#modal-copy').textContent()).includes(word));
-    await shot('help');await page.touchscreen.tap(5,5);assert.equal((await state()).manualPaused,true);
+    const helpExit=await sheetMotion(page.locator('.sheet'));
+    const helpViewport=page.viewportSize();
+    await readingSheet(page.locator('.sheet'),'#modal-copy h3');await shot('help');
+    await page.setViewportSize({width:320,height:568});await readingSheet(page.locator('.sheet'),'#modal-copy h3');await captureSheet(page.locator('.sheet'),path.join(output,'help-portrait.png'));
+    await page.setViewportSize(helpViewport);await page.touchscreen.tap(5,5);await helpExit();assert.equal((await state()).manualPaused,true);
     await page.locator('#help').tap();
-    assert(await page.locator('#modal-confirm').evaluate(e=>e.getBoundingClientRect().top>=document.querySelector('.sheet-scroll').getBoundingClientRect().bottom),'help close action follows the long content instead of occupying a fixed footer');
-    await page.locator('#modal-confirm').scrollIntoViewIfNeeded();await shot('help-end');
+    assert(await page.locator('#modal-confirm').evaluate(e=>e.getBoundingClientRect().top>=document.querySelector('.sheet-scroll').getBoundingClientRect().bottom),'help action remains available below the scrolling guide');
+    await page.locator('#modal-copy > :last-child').scrollIntoViewIfNeeded();
+    await page.locator('.sheet-scroll').evaluate(e=>{e.scrollTop=e.scrollHeight;});
+    assert(await page.locator('.sheet-scroll').evaluate(e=>e.scrollTop>0 && e.scrollTop+e.clientHeight>=e.scrollHeight-2));
+    await shot('help-end');
     await page.locator('#modal-confirm').tap();assert.equal((await state()).manualPaused,true);
     await page.locator('#settings').tap();await page.locator('#haptics-setting').tap();await page.waitForFunction(()=>document.querySelector('#haptics-setting').getAttribute('aria-checked')==='false');
     await page.touchscreen.tap(5,5);assert.equal((await state()).manualPaused,true);

@@ -32,6 +32,7 @@ namespace XanaduYonder.EditorTools
         private static readonly HashSet<Transform> Open = new HashSet<Transform>();
         private static readonly HashSet<string> Observed = new HashSet<string>(), Captured = new HashSet<string>();
         private static readonly Dictionary<Transform, string> Rendered = new Dictionary<Transform, string>();
+        private static readonly Dictionary<Canvas, Vector2Int> GameViewSizes = new Dictionary<Canvas, Vector2Int>();
         private static readonly FieldInfo BoardKind = typeof(BoardGamePage).GetField("game", BindingFlags.NonPublic | BindingFlags.Instance);
         private static bool capturing;
         private static Transform sectionScope;
@@ -97,6 +98,7 @@ namespace XanaduYonder.EditorTools
             var entry = new Entry { suite = Suite, game = Game(scope, canvas), window = title, overlay = scope.name,
                 presentation = sheet == null ? "dialog" : "sheet", scrimAlpha = shade == null ? -1 : shade.color.a,
                 section = sectionScope == scope ? sectionName : null };
+            if (entry.game == "Army" && scope.name == "Army handoff opaque screen") entry.role = "同机交接";
             if (entry.game == "Sudoku" && title == "一步解题提示")
             {
                 var actions = scope.GetComponentsInChildren<Button>(true);
@@ -174,15 +176,40 @@ namespace XanaduYonder.EditorTools
             return first.depth > second.depth;
         }
 
+        private static bool SheetInFrame(DialogSheetLayout sheet, Camera camera)
+        {
+            var corners = new Vector3[4];
+            ((RectTransform)sheet.transform).GetWorldCorners(corners);
+            float toleranceX = 1f / camera.targetTexture.width;
+            float toleranceY = 1f / camera.targetTexture.height;
+            foreach (var corner in corners)
+            {
+                var point = camera.WorldToViewportPoint(corner);
+                if (point.z <= 0 || point.x < -toleranceX || point.x > 1 + toleranceX ||
+                    point.y < -toleranceY || point.y > 1 + toleranceY) return false;
+            }
+            return true;
+        }
+
+        internal static void SetGameViewSize(Canvas canvas, Vector2Int? size)
+        {
+            if (size.HasValue) GameViewSizes[canvas] = size.Value;
+            else GameViewSizes.Remove(canvas);
+        }
+
         private static void AfterCamera(Camera camera)
         {
             var target = camera.targetTexture;
             if (target == null || Open.Count == 0) return;
             var scope = ForegroundScope(camera);
             if (scope == null) return;
-            var sheet = scope.GetComponentInChildren<DialogSheetLayout>();
-            if (sheet != null && (sheet.IsPresenting || sheet.IsDismissing)) return;
+            var canvas = scope.GetComponentInParent<Canvas>();
+            if (canvas != null && GameViewSizes.TryGetValue(canvas.rootCanvas, out var sizeInGame) &&
+                (target.width != sizeInGame.x || target.height != sizeInGame.y)) return;
+            var sheet = scope.GetComponentInChildren<DialogSheetLayout>(true);
+            if (sheet != null && (!sheet.isActiveAndEnabled || sheet.IsPresenting || sheet.IsDismissing)) return;
             var entry = Describe(scope, out var heading);
+            if (sheet != null && (!entry.bottomAligned || entry.scrimAlpha <= .01f || !SheetInFrame(sheet, camera))) return;
             string identity = Identity(entry);
             string size = target.width + "x" + target.height;
             string key = identity + "/" + size;
@@ -245,7 +272,7 @@ namespace XanaduYonder.EditorTools
 
         internal static void CaptureCurrent(Transform owner)
         {
-            if (string.IsNullOrWhiteSpace(Output) || capturing || owner == null) return;
+            if (string.IsNullOrWhiteSpace(Output) || capturing || owner == null || !owner.gameObject.activeInHierarchy) return;
             DialogSheetGeometryChecks.CompletePresentation(owner);
             var parent = owner.GetComponentInParent<Canvas>();
             Canvas temporary = null;

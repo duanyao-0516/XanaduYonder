@@ -22,6 +22,7 @@ namespace XanaduYonder.Runtime
             void Paint(int index, bool active)
             {
                 buttons[index].image.color = active ? Color.white : DialogUi.Secondary;
+                ((DialogMenuButton)buttons[index]).Chosen = active;
                 labels[index].color = active ? UiFactory.Accent : UiFactory.Ink;
                 labels[index].fontStyle = active ? FontStyle.Bold : FontStyle.Normal;
             }

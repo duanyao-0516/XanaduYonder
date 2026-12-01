@@ -21,7 +21,7 @@ namespace XanaduYonder.Runtime
         }
 
         private readonly List<CanvasGroup> blocked = new List<CanvasGroup>();
-        private readonly List<Button> focusTargets = new List<Button>();
+        private readonly List<Selectable> focusTargets = new List<Selectable>();
         private Transform host;
         private GameObject previousSelection;
         private bool acquired;
@@ -30,6 +30,7 @@ namespace XanaduYonder.Runtime
         public void BlockBackground(Transform host)
         {
             this.host = host;
+            MenuAccessibility.Attach(gameObject);
             if (isActiveAndEnabled) Acquire();
         }
 
@@ -68,6 +69,11 @@ namespace XanaduYonder.Runtime
         {
             var events = EventSystem.current;
             if (events == null || !events.isFocused || events.alreadySelecting) return;
+            if (Input.GetKeyDown(KeyCode.Tab))
+            {
+                StepFocus(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+                return;
+            }
             var selected = events.currentSelectedGameObject;
             if (selected != null && selected.activeInHierarchy && selected.transform.IsChildOf(transform)) return;
             GetComponentsInChildren(false, focusTargets);
@@ -77,6 +83,22 @@ namespace XanaduYonder.Runtime
                 events.SetSelectedGameObject(control.gameObject);
                 break;
             }
+        }
+
+        internal void StepFocus(bool reverse)
+        {
+            var events = EventSystem.current;
+            if (events == null || events.alreadySelecting) return;
+            GetComponentsInChildren(false, focusTargets);
+            focusTargets.RemoveAll(control => control.navigation.mode == Navigation.Mode.None || !control.IsInteractable());
+            if (focusTargets.Count == 0) return;
+            var selected = events.currentSelectedGameObject;
+            int current = selected == null ? -1 : focusTargets.IndexOf(selected.GetComponent<Selectable>());
+            int next = current < 0 ? (reverse ? focusTargets.Count - 1 : 0) :
+                (current + (reverse ? focusTargets.Count - 1 : 1)) % focusTargets.Count;
+            DialogMenuButton.SelectByKeyboard(focusTargets[next], events);
+            var rect = (RectTransform)focusTargets[next].transform;
+            rect.GetComponentInParent<DialogSheetLayout>()?.Reveal(rect);
         }
 
         private void OnDisable()

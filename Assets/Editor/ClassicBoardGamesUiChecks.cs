@@ -5,9 +5,11 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Accessibility;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using XanaduYonder.Core;
@@ -73,29 +75,17 @@ namespace XanaduYonder.EditorTools
             CheckXiangqiRiverLayer();
             using (var fixture = new Fixture(new Vector2Int(360, 720)))
                 fixture.CheckModalFocusAndFeedbackRetry();
-            using (var fixture = new Fixture(new Vector2Int(360, 720)))
-            {
-                fixture.Enter(BoardGameId.Chess, "EnterChess");
-                string blocked = fixture.SavePath(BoardGameId.Chess) + ".tmp";
-                Directory.CreateDirectory(blocked);
-                fixture.Click(fixture.Navigation(UiIconKind.Settings));
-                fixture.Click("显示棋盘坐标");
-                Require(fixture.HasLabel("重试棋局保存"), "An unwritable slot offers an inline save retry.");
-                fixture.Click("完成");
-                fixture.Click(fixture.Navigation(UiIconKind.Home));
-                Require(fixture.HasLabel("棋局尚未保存"), "A real failed write requires an explicit choice before leaving the match.");
-                fixture.Capture("chess-unsaved-exit");
-                DialogScreenshotAudit.CaptureCurrent(fixture.NamedRect("Board modal backdrop"));
-                fixture.Back();
-                Require(fixture.Page.gameObject.activeInHierarchy && !fixture.HasLabel("棋局尚未保存"), "Back preserves the previous match.");
-                Directory.Delete(blocked);
-            }
             Require(BoardTutorial.Create(BoardGameId.Checkers).Length >= 6, "Checkers teaches transit, stopping, and the endgame in addition to opening moves.");
             CheckCompleteTutorials();
             foreach (Vector2Int viewport in new[] { new Vector2Int(360, 720), new Vector2Int(320, 568) })
             {
                 foreach (var game in new[] { BoardGameId.Army, BoardGameId.Xiangqi, BoardGameId.Chess, BoardGameId.Checkers })
+                {
                     using (var menus = new Fixture(viewport)) menus.CheckSettingsDirectory(game);
+                    using (var prompts = new Fixture(viewport)) prompts.CheckBoardPrompts(game);
+                    using (var failure = new Fixture(viewport)) failure.CheckUnsavedExit(game);
+                    using (var results = new Fixture(viewport)) results.CheckResults(game);
+                }
                 using (var fixture = new Fixture(viewport))
                 {
                     CheckArmy(fixture);
@@ -107,6 +97,8 @@ namespace XanaduYonder.EditorTools
                 {
                     CheckDamagedSave(fixture, BoardGameId.Xiangqi, "EnterXiangqi");
                     CheckDamagedSave(fixture, BoardGameId.Army, "EnterArmyChess");
+                    CheckDamagedSave(fixture, BoardGameId.Chess, "EnterChess");
+                    CheckDamagedSave(fixture, BoardGameId.Checkers, "EnterChineseCheckers");
                 }
                 Debug.Log("PASS " + viewport.x + "×" + viewport.y + " board navigation, setup, board layout, and Army handoff");
             }
@@ -383,15 +375,22 @@ namespace XanaduYonder.EditorTools
             }
         }
 
+        private static BoardMatch ArmyQuietMatch(int plies, out BoardMove next)
+        {
+            var formation = ArmyGame.CreateFormation(9);
+            var match = new BoardMatch(BoardGameId.Army, new BoardMatchOptions(true, BoardDifficulty.Normal, 2), formation, formation);
+            var cycle = new[] { new BoardMove(31, 36), new BoardMove(26, 21), new BoardMove(36, 31), new BoardMove(21, 26) };
+            for (int ply = 0; ply < plies; ply++)
+                Require(match.Play(cycle[ply % cycle.Length]), "The Army quiet-draw record uses legal moves from the initial formations.");
+            next = cycle[plies % cycle.Length];
+            return match;
+        }
+
         private static void CheckFinishedArmyReplay()
         {
             using (var fixture = new Fixture(new Vector2Int(360, 720)))
             {
-                var formation = ArmyGame.CreateFormation(9);
-                var options = new BoardMatchOptions(true, BoardDifficulty.Normal, 2);
-                var match = new BoardMatch(BoardGameId.Army, options, formation, formation);
-                var cycle = new[] { new BoardMove(31, 36), new BoardMove(26, 21), new BoardMove(36, 31), new BoardMove(21, 26) };
-                for (int ply = 0; ply < 60; ply++) Require(match.Play(cycle[ply % cycle.Length]), "Army replay sample uses legal turns.");
+                var match = ArmyQuietMatch(ArmyGame.QuietPlyLimit, out _);
                 fixture.WriteMatch(match);
                 fixture.Enter(BoardGameId.Army, "EnterArmyChess");
                 fixture.Click(fixture.Navigation(UiIconKind.Settings));
@@ -926,6 +925,11 @@ namespace XanaduYonder.EditorTools
             fixture.Click("新一局");
             fixture.Click(army ? "开始布阵" : "开始对弈");
             Require(fixture.HasLabel("开始新一局？") && File.ReadAllText(path) == damaged, game + " asks before replacing a damaged save.");
+            fixture.CaptureModal(BoardCatalog.Id(game) + "-replace-damaged");
+            fixture.TapOutsideCard();
+            Require(!fixture.HasLabel("开始新一局？") && File.ReadAllText(path) == damaged,
+                game + " preserves the damaged file and setup when the replacement confirmation is dismissed.");
+            fixture.Click(army ? "开始布阵" : "开始对弈");
             fixture.Click("确认新局");
             if (army)
             {
@@ -1018,7 +1022,7 @@ namespace XanaduYonder.EditorTools
                 Page = root.gameObject.AddComponent<BoardGamePage>();
                 var setFeedback = (Func<bool, bool, bool>)Method(typeof(AppController), "SetFeedbackSetting")
                     .CreateDelegate(typeof(Func<bool, bool, bool>), shell);
-                Page.Initialize(root, directory, () => { Page.Leave(); lobby.SetActive(true); },
+                Page.Initialize(root, directory, () => Method(typeof(AppController), "ShowLobby").Invoke(shell, null),
                     () => true, () => preferences.SoundEnabled, () => preferences.HapticsEnabled, setFeedback, null);
                 SetHost("boardPage", Page);
             }
@@ -1066,6 +1070,8 @@ namespace XanaduYonder.EditorTools
 
             internal void Enter(BoardGameId game, string route)
             {
+                if (!lobby.activeSelf)
+                    Method(typeof(AppController), "ShowLobby").Invoke(shell, null);
                 Method(typeof(AppController), route).Invoke(shell, null);
                 Flush();
                 Require(Page.gameObject.activeInHierarchy && (BoardGameId)Field(typeof(BoardGamePage), "game").GetValue(Page) == game,
@@ -1134,6 +1140,184 @@ namespace XanaduYonder.EditorTools
                 var profile = new BoardProfile(match.Game) { Options = match.Options };
                 profile.Matches.Add(match.Options.Slot, match);
                 Require(new BoardSaveStore(directory, match.Game).Save(profile), "The replay fixture writes a valid save.");
+            }
+
+            private static string Route(BoardGameId game) => game == BoardGameId.Checkers ? "EnterChineseCheckers" :
+                game == BoardGameId.Army ? "EnterArmyChess" : game == BoardGameId.Xiangqi ? "EnterXiangqi" : "EnterChess";
+
+            internal void CaptureModal(string name)
+            {
+                Capture(name);
+                DialogScreenshotAudit.CaptureCurrent(NamedRect("Board modal backdrop"));
+            }
+
+            internal void TapOutsideCard()
+            {
+                var shade = NamedRect("Board modal backdrop");
+                Dispatch(shade, new Vector2(shade.rect.xMin + 8, shade.rect.yMax - 8));
+            }
+
+            internal void CheckUnsavedExit(BoardGameId game)
+            {
+                Enter(game, Route(game));
+                if (game == BoardGameId.Army) Click("确认布阵");
+                var match = Page.Match;
+                Require(match != null, game + " starts the unsaved-exit check with a live match.");
+                string blocked = SavePath(game) + ".tmp";
+                Directory.CreateDirectory(blocked);
+                Click(Navigation(UiIconKind.Settings));
+                Click("显示棋盘坐标");
+                Require(HasLabel("重试棋局保存"), game + " offers inline retry after a failed write.");
+                Click("完成");
+                Click(Navigation(UiIconKind.Home));
+                Require(HasLabel("棋局尚未保存"), game + " asks how to leave after a failed write.");
+                CaptureModal(BoardCatalog.Id(game) + "-unsaved-exit");
+                TapOutsideCard();
+                Require(Page.Match == match && !HasLabel("棋局尚未保存"), game + " keeps the live match on outside dismissal.");
+                Click(Navigation(UiIconKind.Home));
+                Click("重试保存");
+                Require(Page.Match == match && !HasLabel("棋局尚未保存") && Page.SaveError != null,
+                    game + " keeps the same board when the retry still fails.");
+                Directory.Delete(blocked);
+                Click(Navigation(UiIconKind.Home));
+                Click("重试保存");
+                Require(lobby.activeSelf && File.Exists(SavePath(game)), game + " returns to the lobby after saving successfully.");
+            }
+
+            internal void CheckResults(BoardGameId game)
+            {
+                Enter(game, Route(game));
+                string win = game == BoardGameId.Army ? "普通棋子也能夺旗" : game == BoardGameId.Checkers ? "第十颗棋子进营" : "将死";
+                CheckLessonResult(game, win, false);
+                if (game == BoardGameId.Checkers) return; // The pass-to-draw path uses the blocked six-seat board below.
+                if (game == BoardGameId.Army)
+                {
+                    var match = ArmyQuietMatch(ArmyGame.QuietPlyLimit - 1, out var last);
+                    Method(typeof(BoardGamePage), "StartMatch").Invoke(Page, new object[] { match });
+                    Method(typeof(BoardGamePage), "Commit").Invoke(Page, new object[] { last });
+                    CheckResultReview(match, true);
+                    Click(Navigation(UiIconKind.Settings));
+                    Click("查看结算");
+                    Require(HasLabel(match.Position.Status + " · 共 60 手"), "Settings reopens the finished sixty-turn Army match.");
+                    return;
+                }
+                CheckLessonResult(game, game == BoardGameId.Chess ? "逼和" : "循环和棋", true);
+            }
+
+            private void CheckLessonResult(BoardGameId game, string title, bool draw)
+            {
+                var lesson = BoardTutorial.Create(game).Single(item => item.Title == title);
+                var position = lesson.Position.Copy();
+                var move = position.LegalMoves().First(item => item.From == lesson.From && item.To == lesson.To);
+                var options = new BoardMatchOptions(false, BoardDifficulty.Normal, 2, position.CurrentSide);
+                var match = game == BoardGameId.Army
+                    ? new BoardMatch(game, options, ArmyGame.CreateFormation(9), ArmyGame.CreateFormation(9))
+                    : new BoardMatch(game, options);
+                // Place a real rules-engine endgame on the playing page; the final turn goes through normal match commit.
+                typeof(BoardMatch).GetProperty("Position", Members).SetValue(match, position);
+                Method(typeof(BoardGamePage), "StartMatch").Invoke(Page, new object[] { match });
+                Method(typeof(BoardGamePage), "Commit").Invoke(Page, new object[] { move });
+                if (game == BoardGameId.Xiangqi)
+                {
+                    Field(typeof(BoardGamePage), "xiangqiMotionStartedAt").SetValue(Page, Time.unscaledTime - 1f);
+                    Method(typeof(BoardGamePage), "Update").Invoke(Page, null);
+                }
+                CheckResultReview(match, draw);
+            }
+
+            private void CheckResultReview(BoardMatch match, bool draw)
+            {
+                Require(match.Terminal && (match.Position.Winner == BoardResult.Draw) == draw,
+                    match.Game + " reaches the expected outcome through a legal final turn.");
+                string title = draw ? "和棋" : match.SideName(match.Position.Winner) + "获胜";
+                string status = match.Position.Status + " · 共 " + match.MoveCount + " 手";
+                Require(HasLabel(title) && HasLabel(status) && HasLabel("复盘本局") && HasLabel("回看棋盘"),
+                    match.Game + " shows the result reason, move count and available review controls.");
+                CaptureModal(BoardCatalog.Id(match.Game) + (draw ? "-result-draw" : "-result-win"));
+                var position = match.Position;
+                int count = match.MoveCount;
+                TapOutsideCard();
+                Require(Page.Match == match && Page.Match.Position == position && Page.Match.MoveCount == count &&
+                    !HasLabel("回看棋盘") && ResultPresentation.IsInspecting(Page),
+                    match.Game + " dismisses to the same terminal board without replacing or advancing it.");
+                Page.GetComponent<ResultPresentation>().Reopen();
+                Require(HasLabel(status) && HasLabel("再来一局"), match.Game + " reopens the same result after inspection.");
+                Click("回看棋盘");
+                Require(ResultPresentation.IsInspecting(Page) && !HasLabel("回看棋盘") && Page.Match == match,
+                    match.Game + " gives the explicit review action the same meaning as scrim dismissal.");
+            }
+
+            internal void CheckBoardPrompts(BoardGameId game)
+            {
+                Enter(game, Route(game));
+                var computerFirst = new BoardMatchOptions(false, BoardDifficulty.Easy, 2, 1);
+                var match = game == BoardGameId.Army
+                    ? new BoardMatch(game, computerFirst, ArmyGame.CreateFormation(17), ArmyGame.CreateFormation(31))
+                    : new BoardMatch(game, computerFirst);
+                var type = typeof(BoardGamePage);
+                Method(type, "StartMatch").Invoke(Page, new object[] { match });
+                // Complete the real search-consumption path with no legal result for the current revision.
+                Field(type, "search").SetValue(Page, Task.FromResult(BoardMove.None));
+                Field(type, "searchOwner").SetValue(Page, match);
+                Field(type, "searchSide").SetValue(Page, match.Position.CurrentSide);
+                Field(type, "searchRevision").SetValue(Page, match.Revision);
+                Field(type, "cancellation").SetValue(Page, new CancellationTokenSource());
+                Method(type, "Update").Invoke(Page, null);
+                Require(HasLabel("电脑暂时无法落子"), game + " offers a retry after a computer search returns no move.");
+                CollapsePrompt();
+                Require(match.MoveCount == 0 && !HasLabel("电脑暂时无法落子") && HasLabel("重试电脑落子"),
+                    game + " retains the retry and intact board after tapping outside the prompt.");
+                Click("重试电脑落子");
+                Method(type, "Update").Invoke(Page, null);
+                Require(match.MoveCount == 0 && Field(type, "search").GetValue(Page) != null,
+                    game + " retries one computer search on the original position.");
+                Method(type, "CancelSearch").Invoke(Page, null);
+                if (game != BoardGameId.Checkers) return;
+
+                var blocked = new BoardMatch(game, new BoardMatchOptions(false, BoardDifficulty.Easy, 6));
+                var position = (ChineseCheckersGame)blocked.Position;
+                var pieces = (int[])Field(typeof(ChineseCheckersGame), "occupancy").GetValue(position);
+                // Surround the home camp with opposing pieces. Keep all sixty actual pieces on the star.
+                var frontier = new HashSet<int>();
+                foreach (string grid in new[] { "Neighbors", "Jumps" })
+                {
+                    var neighbors = (int[,])typeof(ChineseCheckersGame).GetField(grid, BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                    for (int i = 0; i < pieces.Length; i++)
+                        if (pieces[i] == 0)
+                            for (int dir = 0; dir < 6; dir++) if (neighbors[i, dir] >= 0) frontier.Add(neighbors[i, dir]);
+                }
+                var donors = new Queue<int>(Enumerable.Range(0, pieces.Length).Where(i => pieces[i] > 0 && !frontier.Contains(i)));
+                foreach (int hole in frontier.Where(i => pieces[i] < 0))
+                {
+                    int from = donors.Dequeue();
+                    pieces[hole] = pieces[from];
+                    pieces[from] = -1;
+                }
+                Require(position.LegalMoves().SequenceEqual(new[] { BoardMove.Pass }), "The six-player position allows exactly a pass.");
+                var finalPass = position.Copy();
+                Method(type, "StartMatch").Invoke(Page, new object[] { blocked });
+                Require(HasLabel("当前没有可走的棋子"), "The real no-move position opens the pass prompt.");
+                CollapsePrompt();
+                Require(blocked.MoveCount == 0 && !HasLabel("当前没有可走的棋子") && HasLabel("跳过本手"),
+                    "Dismissing the no-move prompt neither advances nor strands the turn.");
+                Click("跳过本手");
+                Require(blocked.MoveCount == 1 && blocked.LastMove == BoardMove.Pass && position.CurrentSide == 1,
+                    "The remaining action records exactly one pass and advances one seat.");
+
+                // Restore the final blocked seat after five consecutive passes, then play its only legal turn.
+                Field(typeof(ChineseCheckersGame), "passes").SetValue(finalPass, position.Seats - 1);
+                var lastSeat = new BoardMatch(game, blocked.Options);
+                typeof(BoardMatch).GetProperty("Position", Members).SetValue(lastSeat, finalPass);
+                Method(type, "StartMatch").Invoke(Page, new object[] { lastSeat });
+                Click("跳过本手");
+                CheckResultReview(lastSeat, true);
+            }
+
+            private void CollapsePrompt()
+            {
+                var shade = NamedRect("Board action overlay");
+                DialogScreenshotAudit.CaptureCurrent(shade);
+                Dispatch(shade, new Vector2(shade.rect.xMin + 8, shade.rect.yMin + 8));
             }
 
             internal void CheckSettingsDirectory(BoardGameId game)
@@ -1290,6 +1474,25 @@ namespace XanaduYonder.EditorTools
                     Mathf.Abs(bounds.yMin - page.yMin) < .5f && Mathf.Abs(bounds.yMax - page.yMax) < .5f,
                     "The opaque cover spans the whole page.");
                 Require(HasLabel("交给玩家 " + (side + 1)), "The handoff identifies the correct next player.");
+                var readerStatus = AssistiveSupport.screenReaderStatusOverride;
+                try
+                {
+                    AssistiveSupport.screenReaderStatusOverride = AssistiveSupport.ScreenReaderStatusOverride.ForceEnabled;
+                    var reader = cover.GetComponent<MenuAccessibility>();
+                    Require(reader != null, "The opaque handoff owns its screen-reader hierarchy.");
+                    reader.Refresh();
+                    string player = (side + 1).ToString();
+                    var nodes = AssistiveSupport.activeHierarchy.rootNodes;
+                    var expected = new[] { "交给玩家 " + player, "棋盘已遮挡", "我是玩家 " + player + "，揭开棋盘" };
+                    Require(nodes.Select(node => node.label).OrderBy(label => label).SequenceEqual(expected.OrderBy(label => label)) &&
+                        nodes.Count(node => node.role == AccessibilityRole.Button && node.isActive) == 1,
+                        "Only the handoff notices and reveal action can be read. No board or formation is published.");
+                }
+                finally { AssistiveSupport.screenReaderStatusOverride = readerStatus; }
+                DialogScreenshotAudit.CaptureCurrent(cover);
+                Dispatch(cover, new Vector2(cover.rect.xMin + 8, cover.rect.yMin + 8));
+                Require(HasLabel("棋盘已遮挡") && !Page.GetComponentsInChildren<BoardSurface>().Any(),
+                    "Touching outside the reveal action preserves the private handoff.");
             }
 
             internal void Reveal(int side) => Click("我是玩家 " + (side + 1) + "，揭开棋盘");

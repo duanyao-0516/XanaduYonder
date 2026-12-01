@@ -17,16 +17,20 @@ namespace XanaduYonder.Runtime
         {
             // This entry is available only from the lobby, so other pages have left
             // and released their input/IME ownership before the new page enters.
-            if (activePage != Page.Lobby || modal != null) return;
+            if (!CanEnterFromLobby()) return;
             if (feihualingPage == null)
             {
                 var pageRoot = UiFactory.Rect(frame, "Feihualing page", 0, 0, 720, 1320);
                 UiFactory.Stretch(pageRoot);
-                feihualingPage = pageRoot.gameObject.AddComponent<FeihualingPage>();
-                feihualingPage.Initialize(pageRoot, ShowLobby, OpenSettings,
-                    () => activePage == Page.Feihualing && modal == null && !paused && (focused || IsTextKeyboardInForeground()),
-                    SetStatus, OpenTextGameModal, CloseModal);
-                feihualingPage.AnswerAccepted += () => feedback.Play(false, data.SoundEnabled, data.HapticsEnabled);
+                if (!TryInitializeGameRoot(pageRoot.gameObject, () =>
+                {
+                    var page = pageRoot.gameObject.AddComponent<FeihualingPage>();
+                    page.Initialize(pageRoot, ShowLobby, OpenSettings,
+                        () => activePage == Page.Feihualing && modal == null && !paused && (focused || IsTextKeyboardInForeground()),
+                        SetStatus, OpenTextGameModal, CloseModal, CreateSheet);
+                    page.AnswerAccepted += () => feedback.Play(false, data.SoundEnabled, data.HapticsEnabled);
+                    feihualingPage = page;
+                })) return;
             }
             frame.GetComponent<SafeDesignFrame>().WidthOnly = true;
             SetActivePage(Page.Feihualing);

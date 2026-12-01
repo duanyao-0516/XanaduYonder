@@ -1,7 +1,7 @@
 'use strict';
 // Real original game, local assets, Chromium touchscreen. NODE_PATH may point to a
 // separately installed playwright-core. Use --source DIR to check a candidate build.
-const { settingsMetrics, swipeSettings, swipeUp } = require('../../Tests/WebDialogs/metrics.cjs');
+const { captureSheet, readingSheet, settingsMetrics, swipeSettings, swipeUp } = require('../../Tests/WebDialogs/metrics.cjs');
 const { sheetMotion } = require('../../Tests/WebDialogs/motion.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -1017,9 +1017,17 @@ async function battleAid(browser) {
     assert.match(await panel.getByRole('status').innerText(),/腾出.*1.*格/);
     const failed=await rackState(page);
     assert.deepEqual(failed.player,after.player,'second three-letter request must not overwrite or partially fill either empty slot');
-    await page.screenshot({path:path.join(evidence,'battle-aid-dialog.png')});
+    const aidExit = await sheetMotion(panel);
+    await readingSheet(panel,'.save-editor-body > p');
+    await page.setViewportSize({width:568,height:320});
+    await readingSheet(panel,'.save-editor-body > p');
+    await panel.locator('.save-editor-body').evaluate(e=>{e.scrollTop=e.scrollHeight;});
+    await page.screenshot({path:path.join(evidence,'battle-aid-short-landscape.png')});
+    await page.setViewportSize({width:320,height:568});
+    await captureSheet(panel,path.join(evidence,'battle-aid-dialog.png'));
     await page.touchscreen.tap(3,3);
     await panel.waitFor({state:'hidden'});
+    await aidExit();
     note('fresh low-rank battle aid creates three rendered player cards and rejects insufficient space without changing either occupied cards or progress');
     const cells = await page.evaluate(() => {
       const i=window.__XanaduZhaoyunInternals, m=i.DataMgr.instance().map, board=i.ContainersMgr.instance().bP(1,true);

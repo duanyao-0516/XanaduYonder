@@ -19,8 +19,7 @@ namespace XanaduYonder.Runtime
 
         private void EnterZhaoyunAdou()
         {
-            if (activePage != Page.Lobby || paused || !focused || IsExternalGameRunning) return;
-            CloseModal();
+            if (!CanEnterFromLobby()) return;
             Save();
             feedback?.Stop();
             EnsureZhaoyunAdouLauncher();

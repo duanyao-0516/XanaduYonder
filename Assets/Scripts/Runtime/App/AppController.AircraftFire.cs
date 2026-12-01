@@ -28,7 +28,7 @@ namespace XanaduYonder.Runtime
 
         private void EnterAircraftFire()
         {
-            if (activePage != Page.Lobby || paused || !focused || modal != null || IsExternalGameRunning) return;
+            if (!CanEnterFromLobby()) return;
             StopAnimation();
             CloseModal();
             Screen.orientation = ScreenOrientation.Portrait;
@@ -89,8 +89,7 @@ namespace XanaduYonder.Runtime
         {
             if (aircraftFirePage == null) return;
             aircraftFirePage.Changed -= RefreshAircraftFireRecord;
-            aircraftFirePage.Suspend();
-            aircraftFirePage.Save();
+            if (activePage == Page.AircraftFire) aircraftFirePage.Suspend();
         }
     }
 }

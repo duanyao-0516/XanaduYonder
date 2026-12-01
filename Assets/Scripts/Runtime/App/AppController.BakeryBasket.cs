@@ -21,22 +21,31 @@ namespace XanaduYonder.Runtime
 
         private void EnterBakeryBasket()
         {
-            CloseModal();
+            if (!CanEnterFromLobby()) return;
             frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
-            SetActivePage(Page.BakeryBasket);
             if (status != null) status.gameObject.SetActive(false);
-            if (bakeryPage == null)
+            var page = bakeryPage;
+            var root = page == null ? UiFactory.Rect(frame, "Bakery Basket page", 0, 0, 720, 1320) : (RectTransform)page.transform;
+            if (!TryInitializeGameRoot(root.gameObject, () =>
             {
-                bakeryPreferences = BakeryPreferences.Load();
-                var root = UiFactory.Rect(frame, "Bakery Basket page", 0, 0, 720, 1320);
-                UiFactory.Stretch(root);
-                bakeryPage = root.gameObject.AddComponent<BakeryPage>();
-                bakeryPage.Initialize(root, ShowLobby,
-                    () => activePage == Page.BakeryBasket && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback,
-                    bakeryPreferences, ShowBakeryHelp, OpenBakerySettings);
+                if (page == null)
+                {
+                    bakeryPreferences = BakeryPreferences.Load();
+                    UiFactory.Stretch(root);
+                    page = root.gameObject.AddComponent<BakeryPage>();
+                    page.Initialize(root, ShowLobby,
+                        () => activePage == Page.BakeryBasket && modal == null && !paused && focused,
+                        () => data.SoundEnabled, () => data.HapticsEnabled, feedback,
+                        bakeryPreferences, ShowBakeryHelp, OpenBakerySettings);
+                }
+                page.Enter();
+            }))
+            {
+                bakeryPage = null;
+                return;
             }
-            bakeryPage.Enter();
+            bakeryPage = page;
+            SetActivePage(Page.BakeryBasket);
         }
 
         private void ShowBakeryHelp()

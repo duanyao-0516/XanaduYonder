@@ -19,6 +19,12 @@ def label(role, text, left=20, alignment="MiddleLeft", top=0, width=320, **overr
 
 
 class AlignmentChecks(unittest.TestCase):
+    def test_conditional_dialog_heading_requires_both_real_states(self):
+        matcher = report["CONDITIONAL_CALLS"]
+        heading = 'OpenDialog(free ? "重新开始" : "重玩本关？", free ? 304 : 250)'
+        self.assertEqual(("重新开始", "重玩本关？"), matcher.search(heading).groups())
+        self.assertIsNone(matcher.search('ShowDialog("提示", message, retry ? "重试" : "关闭", action)'))
+
     def test_documented_presentations_match_observed_scope(self):
         inventory = report["presentation_inventory"]()
         baseline = json.loads(report["BASELINE"].read_text(encoding="utf-8"))

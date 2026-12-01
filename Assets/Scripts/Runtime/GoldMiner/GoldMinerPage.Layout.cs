@@ -12,6 +12,8 @@ namespace XanaduYonder.Runtime.GoldMiner
         private static readonly Color Amber = UiFactory.Hex("E99A22");
         private static readonly Color Teal = UiFactory.Hex("238F8A");
 
+        private bool selectionArtworkMissing;
+
         private void PrepareCanvas(bool landscape)
         {
             scaler.referenceResolution = landscape ? new Vector2(1320, 720) : new Vector2(720, 1320);
@@ -55,6 +57,12 @@ namespace XanaduYonder.Runtime.GoldMiner
             UiFactory.Stretch(view);
             layout = new GoldMinerLayout(canvasRoot.rect.width, canvasRoot.rect.height,
                 GoldMinerLayout.WindowSafeArea(canvasRoot), mode, profile, catalogVersion);
+            if (backgroundKey == null)
+            {
+                var paper = UiFactory.Panel(view, "Gold Miner recovery background", 0, 0, layout.Width, layout.Height, UiFactory.Paper, false);
+                UiFactory.Stretch(paper.rectTransform);
+                return;
+            }
             var sprite = art.Get("backgrounds/" + backgroundKey);
             if (backgroundKey == "bg-solo" || backgroundKey == "bg-coop")
             {
@@ -86,7 +94,8 @@ namespace XanaduYonder.Runtime.GoldMiner
             session.Suspend(GoldMinerSuspendReason.OrientationPending);
             sound?.StopAll();
             PrepareCanvas(false);
-            ShowWaiting("返回模式选择…");
+            selectionArtworkMissing = false;
+            if (!TryDrawSelection(() => ShowWaiting("返回模式选择…"))) return;
             orientation.Request(false, generation =>
             {
                 if (!visible || !selecting) return;
@@ -96,6 +105,30 @@ namespace XanaduYonder.Runtime.GoldMiner
         }
 
         private void BuildSelection()
+        {
+            if (selectionArtworkMissing) ShowSelectionResourceError();
+            else TryDrawSelection(DrawSelection);
+        }
+
+        private bool TryDrawSelection(Action render)
+        {
+            try { render(); return true; }
+            catch (Exception error) when (error is InvalidOperationException || error is ArgumentException)
+            {
+                Debug.LogWarning("Gold Miner mode selection could not load its artwork: " + error.Message);
+                selectionArtworkMissing = true;
+                ShowSelectionResourceError();
+                return false;
+            }
+        }
+
+        private void ShowSelectionResourceError()
+        {
+            NewView(null, GoldMinerMode.Solo);
+            ShowOperationError(ShowSelection, true, "模式选择画面未能加载，已有进度已保留。");
+        }
+
+        private void DrawSelection()
         {
             NewView("bg-mode-select", GoldMinerMode.Solo);
             var safe = layout.Safe;
@@ -157,6 +190,18 @@ namespace XanaduYonder.Runtime.GoldMiner
         {
             var run = session.GetRunSnapshot();
             if (run == null) { ShowSelection(); return; }
+            try { DrawRun(run); }
+            catch (Exception error) when (error is InvalidOperationException || error is ArgumentException)
+            {
+                Debug.LogWarning("Gold Miner run artwork could not be displayed: " + error.Message);
+                session.Suspend(GoldMinerSuspendReason.NeedsExplicitContinue);
+                NewView(null, run.Mode);
+                ShowOperationError(RebuildRun, false, "矿场画面未能加载，已有进度已保留。");
+            }
+        }
+
+        private void DrawRun(GoldMinerRunSnapshot run)
+        {
             renderedPhase = run.Current.Phase;
             if (renderedPhase == GoldMinerPhase.Shop && !AtSourceSaveLimit(run)) { BuildShop(run); return; }
             BuildGameplay(run);

@@ -6,10 +6,12 @@ namespace XanaduYonder.Runtime
 {
     internal sealed class DialogSwitch : MonoBehaviour
     {
-        private static readonly Color Off = UiFactory.Hex("78877F");
+        private static readonly Color Off = DialogUi.NoteInk;
         private Image track;
         private RectTransform thumb;
         private float inset, travel, position;
+        private float captionInset, captionGap;
+        private Text compactCaption;
         public bool Value { get; private set; }
 
         internal void Initialize(float x, float y, float diameter, float width, bool initial)
@@ -20,6 +22,29 @@ namespace XanaduYonder.Runtime
             thumb = UiFactory.CirclePanel(track.transform, "Thumb", inset, inset, diameter - 2 * inset, Color.white).rectTransform;
             Value = initial;
             Paint(initial ? 1 : 0);
+        }
+
+        internal void CenterCaption(Text caption, float horizontalInset, float spacing)
+        {
+            compactCaption = caption;
+            captionInset = horizontalInset;
+            captionGap = spacing;
+            FitCaption();
+        }
+
+        internal void FitCaption()
+        {
+            if (compactCaption == null) return;
+            var label = compactCaption.rectTransform;
+            var rail = track.rectTransform;
+            float cell = ((RectTransform)transform).rect.width;
+            float available = Mathf.Max(1, cell - rail.rect.width - 2 * captionInset);
+            float width = Mathf.Min(available, Mathf.Ceil(compactCaption.preferredWidth));
+            float gap = Mathf.Min(captionGap, available - width);
+            float left = (cell - width - gap - rail.rect.width) * .5f;
+            label.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            label.anchoredPosition = new Vector2(left, label.anchoredPosition.y);
+            rail.anchoredPosition = new Vector2(left + width + gap, rail.anchoredPosition.y);
         }
 
         public void SetValueWithoutNotify(bool value)

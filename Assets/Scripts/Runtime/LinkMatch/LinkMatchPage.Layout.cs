@@ -57,6 +57,7 @@ namespace XanaduYonder.Runtime.LinkMatch
             var bg=Shape(content,"LinkMatch board",margin,(float)layout.BoardTop,w,(float)layout.BoardHeight,15*s,UiFactory.Hex("EBEEE2"));bg.BorderWidth=s;bg.BorderColor=UiFactory.Hex("DCE2D6");bg.raycastTarget=true;
             surface=bg.rectTransform;board=new LinkMatchBoardView(surface,session.Game.Level,session.PatternIds);pointer=surface.gameObject.AddComponent<LinkMatchPointer>();
             pointer.Surface=surface;pointer.Layout=()=>layout;pointer.Allowed=()=>CanPlay&&!removalFeedback;pointer.Submit=SelectTile;
+            pointer.Preview=board.SetPressed;
             toastPanel=Shape(surface,"LinkMatch toast",12*s,(float)layout.BoardHeight-42*s,w-24*s,30*s,9*s,UiFactory.Ink).rectTransform;
             toastText=Label(toastPanel,"",8*s,0,w-40*s,30*s,10,UiFactory.Paper,TextAnchor.MiddleCenter);toastPanel.gameObject.SetActive(false);
             var operations=UiFactory.Rect(content,"LinkMatch operations",margin,(float)(layout.BoardTop+layout.BoardHeight+layout.ToolGap),w,(float)layout.ToolHeight);

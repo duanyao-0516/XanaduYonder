@@ -24,8 +24,8 @@
   function close(){if(modal)XanaduDialogs.finishSheet(dom.dialog,closeNow);}
   function open(kind){
     if(!runtime||!runtime.status().menuAvailable)return;
-    modal=kind;XanaduDialogs.reset(dom.dialog);dom.dialog.classList.toggle('xy-sheet',kind==='settings');dom.dialog.dataset.kind=kind;runtime.modal(true);dom.title.textContent=kind==='settings'?'设置':'玩法说明';
-    dom.settings.hidden=kind!=='settings';dom.guide.hidden=kind!=='help';render();
+    modal=kind;XanaduDialogs.reset(dom.dialog);dom.dialog.classList.add('xy-sheet');dom.dialog.dataset.kind=kind;runtime.modal(true);dom.title.textContent=kind==='settings'?'设置':'玩法说明';
+    dom.settings.hidden=kind!=='settings';dom.guide.hidden=kind!=='help';render();dom.dialog.querySelector('.level-menu-scroll').scrollTop=0;
   }
   window.__levelDevilMenu=Object.freeze({
     attach(value){runtime=value;sync();render();},

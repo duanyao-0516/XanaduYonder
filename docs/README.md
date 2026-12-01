@@ -1,5 +1,7 @@
 # 文档导航
 
+本轮手机验收从[逐游戏测试手册](testing-project-optimization.md)开始。实测设备、模拟器数据、审查修复和截图入口见[本轮验证记录](verification-project-optimization.md)。
+
 ## 当前源码与开发入口
 
 Android 和 iOS 共用 **29 个大厅入口**，包括 25 个 Unity 原生玩法和 4 个离线网页玩法。源码构建号为 **0.9.8 / build 17**。下载已发布的 APK 或 IPA 时，请按下方发布记录核对该包包含的玩法。
@@ -7,7 +9,7 @@ Android 和 iOS 共用 **29 个大厅入口**，包括 25 个 Unity 原生玩法
 | 要做的事 | 从哪里开始 |
 | --- | --- |
 | 查看重构优先级与逐窗取舍 | [项目优化路线](project-optimization.md)、[Unity 弹窗清单](dialog-inventory.md)、[网页及平台宿主清单](web-dialog-inventory.md) |
-| 接入新玩法或复用已有组件 | [公共组件与接入示例](shared-components.md)、[弹窗与设置规范](dialogs.md) |
+| 接入新玩法或复用已有组件 | [公共组件与接入示例](shared-components.md)、[弹窗与设置规范](dialogs.md)、[输入反馈与菜单可访问性](input-accessibility.md) |
 | 在编辑器运行项目 | [项目总览](../README.md)、[工具链与启动场景](development.md#打开项目) |
 | 查找游戏规则、页面或存档 | [玩法模块与存储](architecture.md#玩法模块与存储)、[Core](../Assets/Scripts/Core/)、[Runtime](../Assets/Scripts/Runtime/) |
 | 检查大厅、导航和共享交互 | [大厅入口清单](../Assets/Scripts/Runtime/Lobby/AppController.Lobby.cs)、[大厅设计](design/lobby-v2/README.md)、[弹窗与设置规范](dialogs.md)、[小游戏 UI 开发参考](sokoban-development-guide.md)、[项目整理基线](project-refactor-baseline.md) |

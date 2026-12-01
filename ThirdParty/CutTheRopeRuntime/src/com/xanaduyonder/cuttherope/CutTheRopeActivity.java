@@ -2,6 +2,7 @@ package com.xanaduyonder.cuttherope;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -18,6 +19,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -37,7 +39,9 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import com.xanaduyonder.webgames.WebGameAlertDialog;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -68,9 +72,15 @@ public final class CutTheRopeActivity extends Activity {
     private boolean audioFocused;
     private boolean closing;
     private volatile boolean destroyed;
+    private boolean exitAfterSave;
+    private int saveAttempt;
+    private String saveError;
+    private AlertDialog saveDialog;
+    private FrameLayout recoveryShield;
+    private Button recoverySummary;
     private int lifecycleRevision;
     private final Runnable startupTimeout = () -> fail("割绳子加载超时：离线游戏未报告 ready");
-    private final Runnable flushTimeout = () -> fail("割绳子退出保存失败：游戏未在 3 秒内完成保存");
+    private final Runnable flushTimeout = () -> saveFailed("离线游戏尚未确认保存，请重试。");
 
     @Override protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
@@ -187,7 +197,8 @@ public final class CutTheRopeActivity extends Activity {
         backPolicy.reset();
         if (web != null) web.onResume();
         main.removeCallbacks(startupTimeout);
-        if (ownsSession && !ready && !closing) main.postDelayed(startupTimeout, START_TIMEOUT_MS);
+        if (ownsSession && !ready && !closing && saveError == null) main.postDelayed(startupTimeout, START_TIMEOUT_MS);
+        if (saveError != null && recoveryShield == null) showSaveRecovery();
         requestAudioIfActive();
         applyFullscreen();
         applyHostState();
@@ -215,9 +226,8 @@ public final class CutTheRopeActivity extends Activity {
         cancelTouches();
         releaseAudio();
         int revision = ++lifecycleRevision;
-        if (web != null && ready && !destroyed) {
-            // Let the synchronous JS pause/flush call finish before pausing its WebView.
-            evaluate("window.CutTheRopeOffline.setHostPaused(true);window.CutTheRopeOffline.setSoundEnabled(false);window.CutTheRopeOffline.flush();", ignored -> {
+        if (web != null && ready && !destroyed && saveError == null && !exitAfterSave) {
+            flushProgress(false, () -> {
                 if (web != null && !resumed && lifecycleRevision == revision) web.onPause();
             });
         } else if (web != null) web.onPause();
@@ -233,7 +243,7 @@ public final class CutTheRopeActivity extends Activity {
     }
 
     private void requestAudioIfActive() {
-        if (audio != null && soundEnabled && resumed && focused && !closing && !audioFocused) {
+        if (audio != null && soundEnabled && resumed && focused && !closing && saveError == null && !audioFocused) {
             audioFocused = audio.requestAudioFocus(audioRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         }
     }
@@ -245,7 +255,7 @@ public final class CutTheRopeActivity extends Activity {
 
     private void applyHostState() {
         if (!ready || web == null || destroyed || closing) return;
-        boolean paused = !resumed || !focused || (soundEnabled && !audioFocused);
+        boolean paused = saveError != null || exitAfterSave || !resumed || !focused || (soundEnabled && !audioFocused);
         boolean audible = soundEnabled && !paused;
         evaluate("window.CutTheRopeOffline.setHostPaused(" + paused + ");window.CutTheRopeOffline.setSoundEnabled(" + audible + ");", null);
     }
@@ -261,7 +271,8 @@ public final class CutTheRopeActivity extends Activity {
     @Override public void onBackPressed() { completedBack(); }
 
     private void completedBack() {
-        if (!ownsSession || destroyed || closing) return;
+        if (!ownsSession || destroyed || closing || exitAfterSave && saveError == null) return;
+        if (saveError != null) { showSaveRecovery(); return; }
         if (!backPolicy.onCompletedBack(SystemClock.elapsedRealtime())) {
             cancelBackToast();
             backToast = Toast.makeText(this, "再返回一次退出割绳子", Toast.LENGTH_SHORT);
@@ -269,18 +280,83 @@ public final class CutTheRopeActivity extends Activity {
             return;
         }
         cancelBackToast();
-        closing = true;
+        exitAfterSave = true;
         cancelTouches();
         main.removeCallbacks(startupTimeout);
         if (!ready || web == null) { finish(); return; }
+        flushProgress(false, null);
+    }
+
+    private void flushProgress(boolean retry, Runnable after) {
+        int attempt = ++saveAttempt;
+        main.removeCallbacks(flushTimeout);
         main.postDelayed(flushTimeout, FLUSH_TIMEOUT_MS);
-        evaluate("window.CutTheRopeOffline.setHostPaused(true);window.CutTheRopeOffline.setSoundEnabled(false);return window.CutTheRopeOffline.flush() === true;", result -> {
-            main.removeCallbacks(flushTimeout);
-            if (destroyed || isFinishing()) return;
-            if (!"true".equals(result)) {
-                fail("割绳子退出保存失败：离线保存未确认成功（" + result + "）");
-            } else finish();
-        });
+        String operation = retry ? "retrySave()" : "flush()";
+        String body = "window.CutTheRopeOffline.setHostPaused(true);window.CutTheRopeOffline.setSoundEnabled(false);"
+                + "return window.CutTheRopeOffline." + operation + " === true;";
+        try {
+            web.evaluateJavascript("(function(){try{" + body + "}catch(e){return false;}})()", result -> {
+                if (destroyed || isFinishing() || saveAttempt != attempt) return;
+                main.removeCallbacks(flushTimeout);
+                if (!"true".equals(result)) saveFailed("本次进度未写入，当前页面已保留。");
+                else if (retry) {
+                    clearSaveRecovery();
+                    if (!ready) {
+                        // A first-load schema migration can fail before the game registers ready.
+                        // The page now has a durable copy; restart initialization from that copy.
+                        if (resumed) main.postDelayed(startupTimeout, START_TIMEOUT_MS);
+                        web.reload();
+                    } else if (exitAfterSave) finish();
+                    else { requestAudioIfActive(); applyHostState(); }
+                } else if (exitAfterSave) finish();
+                if (after != null) after.run();
+            });
+        } catch (RuntimeException error) {
+            if (saveAttempt == attempt) saveFailed("无法确认页面保存状态，请重试。");
+            if (after != null) after.run();
+        }
+    }
+
+    private void saveFailed(String message) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { main.post(() -> saveFailed(message)); return; }
+        if (destroyed || isFinishing() || closing) return;
+        ++saveAttempt; // A late callback after a timeout cannot finish this Activity.
+        main.removeCallbacks(flushTimeout);
+        main.removeCallbacks(startupTimeout);
+        backPolicy.reset();
+        saveError = message;
+        cancelBackToast();
+        cancelTouches();
+        releaseAudio();
+        applyHostState();
+        if (resumed) showSaveRecovery();
+        else if (web != null) web.onPause();
+    }
+
+    private void showSaveRecovery() {
+        if (saveError == null || isFinishing() || destroyed || (saveDialog != null && saveDialog.isShowing())) return;
+        if (recoveryShield == null) {
+            recoveryShield = new FrameLayout(this);
+            recoveryShield.setClickable(true);
+            recoverySummary = new Button(this);
+            recoverySummary.setText("查看保存错误");
+            recoverySummary.setOnClickListener(view -> showSaveRecovery());
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+            recoveryShield.addView(recoverySummary, params);
+            content.addView(recoveryShield, new FrameLayout.LayoutParams(-1, -1));
+        }
+        recoverySummary.setVisibility(View.INVISIBLE);
+        Runnable collapse = () -> recoverySummary.setVisibility(View.VISIBLE);
+        saveDialog = WebGameAlertDialog.create(this, "进度尚未保存", saveError,
+                exitAfterSave ? "重试保存并返回" : "重试保存",
+                () -> flushProgress(true, null), "收起", collapse, collapse);
+        saveDialog.show();
+    }
+
+    private void clearSaveRecovery() {
+        saveError = null;
+        if (saveDialog != null) { saveDialog.dismiss(); saveDialog = null; }
+        if (recoveryShield != null) { content.removeView(recoveryShield); recoveryShield = null; recoverySummary = null; }
     }
 
     private void evaluate(String body, android.webkit.ValueCallback<String> callback) {
@@ -309,6 +385,7 @@ public final class CutTheRopeActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        clearSaveRecovery();
         main.removeCallbacksAndMessages(null);
         backPolicy.reset();
         cancelBackToast();
@@ -343,6 +420,7 @@ public final class CutTheRopeActivity extends Activity {
 
     public final class NativeBridge {
         private final SharedPreferences saves;
+        private boolean readFailed;
         NativeBridge(SharedPreferences saves) { this.saves = saves; }
 
         @JavascriptInterface public void ready() {
@@ -354,11 +432,16 @@ public final class CutTheRopeActivity extends Activity {
             });
         }
         @JavascriptInterface public void reportError(String error) { fail("割绳子游戏错误：" + error); }
+        @JavascriptInterface public void reportSaveFailure(String detail) {
+            Log.w("CutTheRope", String.valueOf(detail));
+            saveFailed("本次进度未写入，当前页面已保留。");
+        }
         @JavascriptInterface public String readSave(String key) {
             try {
                 validateKey(key);
                 return saves.getString(key, null);
             } catch (RuntimeException error) {
+                readFailed = true; // Do not let a fallback default overwrite unreadable storage.
                 fail("割绳子读取进度失败：" + error);
                 return null;
             }
@@ -367,22 +450,18 @@ public final class CutTheRopeActivity extends Activity {
             try {
                 validateKey(key);
                 if (value == null || value.length() > 4 * 1024 * 1024) throw new IllegalArgumentException("Invalid save value size");
-                boolean durable = saves.edit().putString(key, value).commit();
-                if (!durable) fail("割绳子保存进度失败：SharedPreferences commit 返回 false");
-                return durable;
+                return !readFailed && saves.edit().putString(key, value).commit();
             } catch (RuntimeException error) {
-                fail("割绳子保存进度失败：" + error);
+                Log.e("CutTheRope", "保存进度失败", error);
                 return false;
             }
         }
         @JavascriptInterface public boolean removeSave(String key) {
             try {
                 validateKey(key);
-                boolean durable = saves.edit().remove(key).commit();
-                if (!durable) fail("割绳子清除进度失败：SharedPreferences commit 返回 false");
-                return durable;
+                return !readFailed && saves.edit().remove(key).commit();
             } catch (RuntimeException error) {
-                fail("割绳子清除进度失败：" + error);
+                Log.e("CutTheRope", "清除进度失败", error);
                 return false;
             }
         }

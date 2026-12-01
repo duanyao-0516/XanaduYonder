@@ -14,6 +14,30 @@ class Program
  static void Tap(TetrisSession s,int id=4,double duration=.05){var serial=s.Snapshot.PieceSerial;Frame(s.Input,serial,P(id,TetrisAction.SoftDrop));s.Advance(duration);Frame(s.Input,s.Snapshot.PieceSerial,P(id,TetrisAction.SoftDrop,TetrisPointerPhase.Ended));s.Advance(0);}
  static void Wait(TetrisSession s,double seconds){while(seconds>.2){s.Advance(.2);seconds-=.2;}s.Advance(seconds);}
  static void Main(){
+ foreach(int hz in new[]{30,60,120})
+ {
+  Test("timestamped contacts never repeat or hard-drop early at "+hz+" Hz",()=>{
+   var results=new List<double>();
+   foreach(var action in new[]{TetrisAction.Left,TetrisAction.SoftDrop})
+   {
+    var s=New();Start(s);long serial=s.Snapshot.PieceSerial;int initialX=s.Snapshot.X;
+    double step=1d/hz,recognized=-1;int firstMovement=-1;
+    for(int frame=0;frame<=hz;frame++)
+    {
+     double elapsed=frame*step;
+     s.Input.ProcessFrame(new[]{P(7,action,frame==0?TetrisPointerPhase.Began:TetrisPointerPhase.Stationary)},true,serial,10+elapsed);
+     s.Advance(step);
+     if(firstMovement<0&&(s.Snapshot.X!=initialX||s.Snapshot.Y>0))firstMovement=frame;
+     if(action==TetrisAction.Left?s.Snapshot.X<=initialX-2:s.Snapshot.PieceSerial!=serial){recognized=elapsed;break;}
+    }
+    double threshold=action==TetrisAction.Left?.18:.5;
+    Console.WriteLine("{0} Hz {1}: first movement {2:F1} ms, threshold action {3:F1} ms",hz,action,firstMovement*step*1000,recognized*1000);
+    results.Add(recognized-threshold);
+    Equal(true,firstMovement>=0&&firstMovement*step<=1d/15);
+   }
+   foreach(double late in results) Equal(true,late>=-1e-9&&late<=1d/hz+.00001);
+  });
+ }
  Test("ready does not advance",()=>{var s=New();s.Advance(.2);Equal(0L,s.Snapshot.ElapsedTicks);});
  Test("running fixed step matches split frame",()=>{var a=New();var b=New();a.StartOrResume();b.StartOrResume();for(int i=0;i<100;i++){a.Advance(.02);b.Advance(.01);b.Advance(.01);}Equal(a.Snapshot.ElapsedTicks,b.Snapshot.ElapsedTicks);Equal(a.Snapshot.Y,b.Snapshot.Y);Equal(120L,a.Snapshot.ElapsedTicks);});
  Test("pause freezes and continue counts down",()=>{var s=New();Start(s);s.Advance(.1);s.Pause();var t=s.Snapshot.ElapsedTicks;for(int i=0;i<50;i++)s.Advance(.1);Equal(t,s.Snapshot.ElapsedTicks);Start(s);Equal(TetrisSessionPhase.Countdown,s.Phase);for(int i=0;i<29;i++)s.Advance(.1);Equal(t,s.Snapshot.ElapsedTicks);s.Advance(.1);Equal(TetrisSessionPhase.Running,s.Phase);s.Advance(.1);Equal(t+6,s.Snapshot.ElapsedTicks);});

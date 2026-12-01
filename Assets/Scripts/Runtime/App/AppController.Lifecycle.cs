@@ -4,58 +4,91 @@ namespace XanaduYonder.Runtime
     {
         private void OnApplicationPause(bool value)
         {
-            if (value) ResetBackExitConfirmation();
+            if (paused == value) return;
+            bool wasForeground = focused && !paused;
             paused = value;
-            UpdatePageForeground(losingFocusOrPausing: value);
-            if (value)
-            {
-                if (activePage == Page.Feihualing) feihualingPage?.PauseForBackground();
-                idiomPage?.PauseForBackground();
-                StopAnimation();
-                feedback?.Stop();
-                Save();
-            }
-            else CheckEndState();
+            ApplyForegroundChange(wasForeground, activityPaused: value);
         }
 
         private void OnApplicationFocus(bool value)
         {
-            if (!value) ResetBackExitConfirmation();
+            if (focused == value) return;
+            bool wasForeground = focused && !paused;
             focused = value;
-            UpdatePageForeground(losingFocusOrPausing: !value);
-            if (!value)
-            {
-                // Android's soft input dialog sends focus(false) while the Activity
-                // remains resumed. Real backgrounding is handled by OnApplicationPause.
-                if (activePage != Page.Idiom && activePage != Page.Feihualing) StopAnimation();
-                feedback?.Stop();
-                Save();
-            }
-            else CheckEndState();
+            ApplyForegroundChange(wasForeground, false);
         }
 
-        private void UpdatePageForeground(bool losingFocusOrPausing)
+        private void ApplyForegroundChange(bool wasForeground, bool activityPaused)
+        {
+            bool foreground = focused && !paused;
+            bool pageHandled = false;
+            // The landscape session distinguishes loss of input from pausing its Activity.
+            if (activePage == Page.GoldMiner)
+            {
+                goldMinerPage?.SetForeground(focused, paused);
+                pageHandled = true;
+            }
+            // A native IME can deliver further edits after focus(false). Its Activity pause owns
+            // keyboard dismissal and must persist the resulting text even if focus changed first.
+            if (activityPaused && activePage == Page.Feihualing)
+            {
+                feihualingPage?.PauseForBackground();
+                pageHandled = true;
+            }
+            else if (activityPaused && activePage == Page.Idiom)
+            {
+                idiomPage?.PauseForBackground();
+                Checkpoint(activePage);
+                pageHandled = true;
+            }
+            if (foreground == wasForeground)
+            {
+                if (!foreground) RetryPendingCheckpoints(pageHandled);
+                return;
+            }
+            pageHandled |= UpdatePageForeground(losingFocusOrPausing: !foreground);
+            if (foreground) { CheckEndState(); return; }
+            ResetBackExitConfirmation();
+            if (!pageHandled && activePage != Page.Idiom && activePage != Page.Feihualing)
+            {
+                StopAnimation();
+                pageHandled = activePage == Page.Dino; // Dino.Suspend commits its own checkpoint.
+            }
+            feedback?.Stop();
+            if (pageHandled) RememberFailedCheckpoint(activePage);
+            else Checkpoint(activePage);
+            RetryOtherCheckpoints(activePage);
+        }
+
+        private bool UpdatePageForeground(bool losingFocusOrPausing)
         {
             bool foreground = !paused && focused;
-            goldMinerPage?.SetForeground(focused, paused);
-            zumaPage?.HostActivity(foreground);
+
             if (losingFocusOrPausing && (activePage == Page.Minesweeper || activePage == Page.Gomoku ||
                 activePage == Page.HappyBall || activePage == Page.Sokoban || activePage == Page.SlidingPuzzle ||
                 activePage == Page.Tetris || activePage == Page.FlappyBird || activePage == Page.LinkMatch ||
                 activePage == Page.AircraftFire || activePage == Page.Snake)) CloseModal();
-            aircraftFirePage?.SetForeground(foreground);
-            tetrisPage?.SetForeground(foreground);
-            flappyBirdPage?.SetForeground(foreground);
-            happyBallPage?.SetForeground(foreground);
-            minesweeperPage?.SetForeground(foreground);
-            snakePage?.SetForeground(foreground);
-            sokobanPage?.SetForeground(foreground);
-            slidingPuzzlePage?.SetForeground(foreground);
-            linkMatchPage?.SetForeground(foreground);
-            gomokuPage?.SetForeground(foreground);
-            if (activePage == Page.ClassicBoards && losingFocusOrPausing) CloseModal();
-            boardPage?.SetForeground(foreground);
-            sudokuPage?.SetForeground(foreground);
+            switch (activePage)
+            {
+                case Page.Zuma: zumaPage?.HostActivity(foreground); break;
+                case Page.ClassicBoards:
+                    if (losingFocusOrPausing) CloseModal();
+                    boardPage?.SetForeground(foreground);
+                    break;
+                case Page.AircraftFire: aircraftFirePage?.SetForeground(foreground); break;
+                case Page.Tetris: tetrisPage?.SetForeground(foreground); break;
+                case Page.FlappyBird: flappyBirdPage?.SetForeground(foreground); break;
+                case Page.HappyBall: happyBallPage?.SetForeground(foreground); break;
+                case Page.Minesweeper: minesweeperPage?.SetForeground(foreground); break;
+                case Page.Snake: snakePage?.SetForeground(foreground); break;
+                case Page.Sokoban: sokobanPage?.SetForeground(foreground); break;
+                case Page.SlidingPuzzle: slidingPuzzlePage?.SetForeground(foreground); break;
+                case Page.LinkMatch: linkMatchPage?.SetForeground(foreground); break;
+                case Page.Gomoku: gomokuPage?.SetForeground(foreground); break;
+                case Page.Sudoku: sudokuPage?.SetForeground(foreground); break;
+                default: return false;
+            }
+            return true;
         }
 
         private void OnDestroy()
@@ -71,12 +104,8 @@ namespace XanaduYonder.Runtime
 
         private void OnApplicationQuit()
         {
-            if (activePage == Page.Feihualing) feihualingPage?.PauseForBackground();
-            snakePage?.Suspend();
-            aircraftFirePage?.Suspend();
-            zumaPage?.Suspend();
-            linkMatchPage?.Suspend();
-            Save();
+            if (!paused) OnApplicationPause(true);
+            else RetryPendingCheckpoints(false);
         }
     }
 }

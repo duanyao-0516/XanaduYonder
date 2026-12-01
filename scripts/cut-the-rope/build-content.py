@@ -131,7 +131,12 @@ def build(args):
     image=Image.open(p).convert('RGBA');conversions.append({'source':rel.as_posix(),'output':target.relative_to(stage).as_posix(),'size':list(image.size),'codec':'AVIF','rgbaSha256':hashlib.sha256(image.tobytes()).hexdigest()})
    else:
     target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(p,target);continue
-   target.parent.mkdir(parents=True,exist_ok=True);image.save(target,compress_level=6)
+   target.parent.mkdir(parents=True,exist_ok=True)
+   # An opaque background needs three stored channels. Keep translucent sprites
+   # in RGBA so Canvas and WebGL receive the original edge pixels.
+   if image.getchannel('A').getextrema() == (255, 255):
+    image = image.convert('RGB')
+   image.save(target,compress_level=9)
   source=patch((src/'ctr.min.js').read_text(),stage,dds_names)
   (stage/'ctr.js').write_text(source)
   for name in ['index.html','offline-interface.js','start.js']:shutil.copyfile(ROOT/'ThirdParty/CutTheRopeContent'/name,stage/name)

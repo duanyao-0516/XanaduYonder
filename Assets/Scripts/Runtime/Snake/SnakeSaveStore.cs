@@ -8,12 +8,13 @@ namespace XanaduYonder.Runtime.Snake
     {
         private readonly string directory;
         private readonly SnakeCatalog catalog;
+        internal const string FileName = "snake-v1.json";
         public string SavePath { get; private set; }
         public SnakeSaveStore(string directory, SnakeCatalog catalog)
         {
             if (string.IsNullOrWhiteSpace(directory)) throw new ArgumentException("Missing save directory.", nameof(directory));
             if (catalog == null) throw new ArgumentNullException(nameof(catalog));
-            this.directory = directory; this.catalog = catalog; SavePath = Path.Combine(directory, "snake-v1.json");
+            this.directory = directory; this.catalog = catalog; SavePath = Path.Combine(directory, FileName);
         }
         public SnakeProfile Load(out string warning)
         {
@@ -45,35 +46,43 @@ namespace XanaduYonder.Runtime.Snake
         public bool TrySave(SnakeProfile profile, out string error)
         {
             error = null; string temporary = SavePath + ".tmp";
-            try
+            lock (AtomicSaveFile.CommitLock)
             {
-                byte[] bytes = new UTF8Encoding(false).GetBytes(SnakeSaveCodec.Encode(profile));
-                Directory.CreateDirectory(directory);
-                bool previousIsValid = false;
-                if (TryRead(SavePath, out var previous, out var readError))
+                try
                 {
-                    previousIsValid = SnakeSaveCodec.TryDecode(previous, catalog, out var ignored, out var ignoredReason);
-                    if (!previousIsValid && SnakeSaveCodec.IsIncompatible(previous, catalog))
+                    byte[] bytes = new UTF8Encoding(false).GetBytes(SnakeSaveCodec.Encode(profile));
+                    if (AtomicSaveFile.MatchesRecoverableSnapshot(SavePath, bytes, ValidCurrentVersion)) return true;
+                    Directory.CreateDirectory(directory);
+                    bool previousIsValid = false;
+                    if (TryRead(SavePath, out var previous, out var readError))
                     {
-                        // Keep original bytes before the user starts a game under a new content version.
-                        Archive(SavePath);
+                        previousIsValid = SnakeSaveCodec.TryDecode(previous, catalog, out var ignored, out var ignoredReason);
+                        if (!previousIsValid && SnakeSaveCodec.IsIncompatible(previous, catalog))
+                        {
+                            // Keep original bytes before the user starts a game under a new content version.
+                            Archive(SavePath);
+                        }
                     }
+                    if (previousIsValid && TryRead(SavePath + ".bak", out var backup, out var backupError) && SnakeSaveCodec.IsIncompatible(backup, catalog))
+                        Archive(SavePath + ".bak");
+                    using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+                    { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
+                    if (File.Exists(SavePath)) File.Replace(temporary, SavePath, previousIsValid ? SavePath + ".bak" : null);
+                    else File.Move(temporary, SavePath);
+                    return true;
                 }
-                if (previousIsValid && TryRead(SavePath + ".bak", out var backup, out var backupError) && SnakeSaveCodec.IsIncompatible(backup, catalog))
-                    Archive(SavePath + ".bak");
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                { stream.Write(bytes, 0, bytes.Length); stream.Flush(true); }
-                if (File.Exists(SavePath)) File.Replace(temporary, SavePath, previousIsValid ? SavePath + ".bak" : null);
-                else File.Move(temporary, SavePath);
-                return true;
+                catch (Exception exception) when (IsStorageFailure(exception) || SnakeJson.IsInvalid(exception) || exception is InvalidOperationException)
+                { error = "贪吃蛇保存失败：" + exception.Message; return false; }
+                finally
+                {
+                    try { if (File.Exists(temporary)) File.Delete(temporary); }
+                    catch (Exception exception) when (IsStorageFailure(exception)) { }
+                }
             }
-            catch (Exception exception) when (IsStorageFailure(exception) || SnakeJson.IsInvalid(exception) || exception is InvalidOperationException)
-            { error = "贪吃蛇保存失败：" + exception.Message; return false; }
-            finally
-            {
-                try { if (File.Exists(temporary)) File.Delete(temporary); }
-                catch (Exception exception) when (IsStorageFailure(exception)) { }
-            }
+        }
+        private bool ValidCurrentVersion(string path)
+        {
+            return TryRead(path, out var json, out _) && SnakeSaveCodec.TryDecode(json, catalog, out _, out _);
         }
         private static void Archive(string path)
         {

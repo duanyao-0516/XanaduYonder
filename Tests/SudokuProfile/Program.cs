@@ -285,7 +285,11 @@ internal static class Program
     {
         foreach (var old in new[] { Fresh(0, 2), Fresh(2, 123), Fresh(3, 1) }) WithDirectory(directory => {
             Assert(new SudokuSaveStore(directory).TrySave(old, out var error), error);
-            var profile = new SudokuProfileStore(directory).Load(out var warning);
+            var store = new SudokuProfileStore(directory);
+            var preview = store.ReadLobbyPreview();
+            EqualSave(old, preview.GetSlot(old.Game.Puzzle.Difficulty));
+            Assert(!File.Exists(store.SavePath), "Reading the lobby does not commit a legacy Sudoku migration.");
+            var profile = store.Load(out var warning);
             EqualSave(old, profile.GetSlot(old.Game.Puzzle.Difficulty));
         });
     }
@@ -322,6 +326,7 @@ internal static class Program
             var store = new SudokuProfileStore(directory); var first = FilledProfile();
             Assert(store.TrySave(first, out var error), error); var second = first.Copy(); second.Capture(Played(2, 77));
             Assert(store.TrySave(second, out error), error); EqualProfile(second, store.Load(out var warning));
+            Assert(new SudokuProfileStore(directory).TrySave(second, out error), error);
             Assert(File.Exists(store.SavePath + ".bak"), "Backup missing."); File.WriteAllText(store.SavePath, "broken");
             EqualProfile(first, store.Load(out warning)); Assert(warning != null, "Recovery omitted warning.");
         });

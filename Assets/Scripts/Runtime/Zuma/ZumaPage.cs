@@ -33,6 +33,7 @@ namespace XanaduYonder.Runtime.Zuma
         private string saveError,loadWarning,settingsError,navigationError;
         private Action dialogBack;
         public bool IsVisible { get { return visible; } }
+        internal bool NeedsCheckpointRetry => saveError != null;
         public string SaveError { get { return saveError??navigationError; } }
         // The host keeps its previous page visible until a complete Zuma page can replace it.
         public event Action PresentationReady;

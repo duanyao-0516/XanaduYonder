@@ -13,6 +13,8 @@ namespace XanaduYonder.Runtime.LinkMatch
         private readonly RawImage[] fruits;
         private readonly Texture2D[] textures;
         private readonly LinkMatchGraphic route;
+        private int pressed = -1;
+        private static readonly Color PressedTint = UiFactory.Hex("C5D5BD");
         internal RectTransform Content { get; private set; }
         internal LinkMatchBoardView(RectTransform parent,LinkMatchLevel level,string[] patternIds)
         {
@@ -44,6 +46,13 @@ namespace XanaduYonder.Runtime.LinkMatch
                 face.BorderWidth=chosen?Mathf.Max(1.5f*s,2*decoration):decoration;face.BorderColor=UiFactory.Hex(chosen?"78A15D":"E2E3D6");face.color=UiFactory.Hex(chosen?"F4F7E7":"FFFDF5");face.SetVerticesDirty();
                 float size=c*.79f*(chosen?1.03f:1);Put(fruits[i].rectTransform,(c-size)/2,(c-size)/2,size,size);fruits[i].texture=textures[game.TileAt(i)];
             }
+        }
+        internal void SetPressed(int next)
+        {
+            if (pressed == next) return;
+            if (pressed >= 0 && fruits[pressed] != null) fruits[pressed].color = Color.white;
+            pressed = next;
+            if (pressed >= 0 && fruits[pressed] != null) fruits[pressed].color = PressedTint;
         }
         internal void ShowPath(LinkMatchPath path,LinkMatchLayout l)
         {

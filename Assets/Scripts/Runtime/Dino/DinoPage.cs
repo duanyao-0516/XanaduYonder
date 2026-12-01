@@ -8,7 +8,7 @@ namespace XanaduYonder.Runtime.Dino
 {
     internal sealed class DinoPage : MonoBehaviour
     {
-        private enum Phase { Selecting, Turning, Ready, Running, Paused, Countdown, Finished, Unavailable }
+        private enum Phase { Selecting, Turning, Ready, Running, Paused, Countdown, Finished, Unavailable, TrackUnavailable }
         private enum Destination { Game, Selection, Lobby }
         private RectTransform root, canvas, content, overlay;
         private DinoViewport viewport;
@@ -25,6 +25,7 @@ namespace XanaduYonder.Runtime.Dino
         private Action toggleSound, toggleHaptics;
         private Func<bool> soundEnabled, hapticsEnabled, foreground;
         private Func<DateTime> localDate = () => DateTime.Now;
+        private Func<string, Texture2D> loadTrackAtlas = Resources.Load<Texture2D>;
         private DinoCelebration celebration;
         private Action overlayBack;
         private Phase phase;
@@ -37,6 +38,7 @@ namespace XanaduYonder.Runtime.Dino
         private Text scoreLabel, bestLabel, stateLabel, warningLabel;
         private Button pauseButton;
         public event Action Changed;
+        internal bool NeedsCheckpointRetry => dirty && SaveError != null;
         public string SaveError { get; private set; }
         public long PortraitBest => profile == null ? 0 : profile.BestPortraitScore;
         public long LandscapeBest => profile == null ? 0 : profile.BestLandscapeScore;
@@ -108,6 +110,11 @@ namespace XanaduYonder.Runtime.Dino
                 return;
             }
             pendingLayoutChange = false;
+            if (phase == Phase.TrackUnavailable)
+            {
+                if (changed && overlay == null) ShowTrackUnavailable();
+                return;
+            }
             if (phase == Phase.Turning)
             {
                 stableFrames = viewport.Landscape == turningLandscape && !changed ? stableFrames+1 : 0;
@@ -123,10 +130,7 @@ namespace XanaduYonder.Runtime.Dino
                 {
                     Suspend();
                     windowBlocked = !CanKeepCurrentWindow();
-                    BuildGame();
-                    if (game.IsGameOver) ShowResult();
-                    else if (windowBlocked) ShowWindowChanged();
-                    else ShowPauseMenu();
+                    PresentTrack();
                 }
             }
             if (game == null) return;
@@ -318,9 +322,48 @@ namespace XanaduYonder.Runtime.Dino
             uint seed=unchecked((uint)Environment.TickCount ^ (uint)DateTime.UtcNow.Ticks);
             game = new DinoGame(new DinoRules(worldWidth), seed);
             startingBest = profile.GetBest(landscape); windowBlocked = waitingForNewGame = false;
-            profile.PreferredOrientation = landscape ? "landscape" : "portrait";
-            dirty = true; Save();
-            phase=Phase.Ready; BuildGame(); unlockAt=Time.unscaledTime+.15f;
+            phase = Phase.Ready;
+            PresentTrack();
+        }
+
+        private void PresentTrack()
+        {
+            try { BuildGame(); }
+            catch (Exception error)
+            {
+                Debug.LogWarning("Could not load the Dino track: " + error.Message);
+                phase = Phase.TrackUnavailable;
+                ShowTrackUnavailable();
+                return;
+            }
+            if (phase == Phase.Ready)
+            {
+                profile.PreferredOrientation = landscape ? "landscape" : "portrait";
+                dirty = true; Save();
+                unlockAt = Time.unscaledTime + .15f;
+            }
+            else if (game.IsGameOver) ShowResult();
+            else if (windowBlocked) ShowWindowChanged();
+            else ShowPauseMenu();
+        }
+
+        private void ShowTrackUnavailable()
+        {
+            ClearContent();
+            float width = viewport.Width, height = viewport.Height;
+            Label("跑道暂时无法加载", 24, height * .24f, width - 48, 72, 32, TextAnchor.MiddleCenter);
+            Label("本局已暂停，重新加载后可以继续。", 24, height * .24f + 76, width - 48, 72, 24, TextAnchor.MiddleCenter);
+            Button("重新加载", width * .5f - 220, height * .63f, 210, 76, RetryTrack, true);
+            Button("返回方向选择", width * .5f + 10, height * .63f, 210, 76, RequestExit);
+        }
+
+        private void RetryTrack()
+        {
+            if (!active || phase != Phase.TrackUnavailable || !foreground()) return;
+            if (!game.IsStarted && !CanKeepCurrentWindow()) { StartNewGame(); return; }
+            windowBlocked = !CanKeepCurrentWindow();
+            phase = game.IsGameOver ? Phase.Finished : game.IsStarted ? Phase.Paused : Phase.Ready;
+            PresentTrack();
         }
 
         private void BuildGame()
@@ -342,7 +385,7 @@ namespace XanaduYonder.Runtime.Dino
             // Stencil masking clips the sky and every sprite to the same rounded panel.
             card.gameObject.AddComponent<Mask>().showMaskGraphic = true;
             track = card.gameObject.AddComponent<DinoTrackView>();
-            track.Initialize(card.rectTransform); track.SetCelebration(celebration);
+            track.Initialize(card.rectTransform, loadTrackAtlas); track.SetCelebration(celebration);
             track.SetLayout(area.width, area.height, game.Rules.ViewportWidth);
             track.Restore(game, presentation); track.Render(game, 0);
             var touch = UiFactory.Panel(card.transform, "Track jump input", 0, 0, area.width, area.height, Color.clear, false);
@@ -543,7 +586,15 @@ namespace XanaduYonder.Runtime.Dino
             var panel=OpenPanel(lobby ? "结束本局并返回大厅？" : "结束本局并返回选择？",420);
             PanelLabel(panel,"最高纪录会保留。\n下次进入将开始新的一局。",105,100,24);
             PanelButton(panel,lobby ? "返回大厅" : "返回方向选择",230,()=>{Save();BeginTurn(false,target);},true);
-            PanelButton(panel,"继续游戏",318,Continue);overlayBack=ShowPauseMenu;
+            if (phase == Phase.TrackUnavailable)
+            {
+                PanelButton(panel,"保留本局",318,CloseOverlay); overlayBack=CloseOverlay;
+            }
+            else
+            {
+                PanelButton(panel,"继续游戏",318,Continue);
+                overlayBack = windowBlocked ? (Action)ShowWindowChanged : ShowPauseMenu;
+            }
         }
         private bool CanKeepCurrentWindow()
         {

@@ -20,7 +20,7 @@ namespace XanaduYonder.Runtime.Feihualing
         private PoetrySession anchoredHintMatch;
         private int anchoredHintTurn, anchoredHintLine;
         private float anchoredHintOffset;
-        private Action modalBack;
+        private Action modalBack, topicDismiss;
         private RectTransform poemScreen;
 
         private RectTransform OpenDialog(string title, float height, Action back = null)
@@ -54,7 +54,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 anchoredHintOffset = hintContent.anchoredPosition.y;
             }
             modalOpen = false;
-            modalBack = null;
+            modalBack = topicDismiss = null;
             notebookList = null;
             hintCandidates = null;
             hintRefresh = null;
@@ -104,15 +104,17 @@ namespace XanaduYonder.Runtime.Feihualing
 
         private void Confirm(string title, string description, string caption, Action confirm, bool destructive = false)
         {
-            var panel = OpenDialog(title, 452);
-            IdiomUi.Label(panel, description, ModalMargin, 112, ModalWidth, 121, 24, UiFactory.Muted, TextAnchor.MiddleCenter);
-            DialogUi.ActionButton(panel, caption, ModalMargin, 259, ModalWidth, 70, () =>
+            var panel = OpenDialog(title, 398);
+            var message = IdiomUi.Label(panel, description, ModalMargin, 110, ModalWidth, 1,
+                DialogTypography.FitSize(panel, 24, DialogTypography.Note), UiFactory.Muted, TextAnchor.MiddleCenter);
+            var primary = DialogUi.ActionButton(panel, caption, ModalMargin, 0, ModalWidth, 70, () =>
             {
                 if (!modalOpen) return;
                 CloseDialog();
                 if (CanInteract) confirm();
             }, true, 25, destructive);
-            DialogUi.ActionButton(panel, "取消", ModalMargin, 347, ModalWidth, 63, CloseDialog, false, 23);
+            var cancel = DialogUi.ActionButton(panel, "取消", ModalMargin, 0, ModalWidth, 63, CloseDialog, false, 23);
+            DialogCompactTextLayout.Fit(panel, new[] { message }, true, primary, cancel);
         }
 
         private void StartupAction()
@@ -162,32 +164,36 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             if (!CanInteract || profile == null || match != null) return;
             var selected = SelectedCard();
-            var panel = OpenDialog("选择令题", DetailHeight());
-            DialogUi.AlignReadingTitle(panel, ModalMargin);
-            IdiomUi.Scroll(panel, "Scrollable poetry topics", out var viewport, out var content);
-            var bottom = panel.rect.height - 82;
-            IdiomUi.Place(viewport, ModalMargin, 106, ModalWidth, bottom - 122);
-            var index = 0;
+            HideKeyboard();
+            var panel = openSheet("选择令题", 500, CloseDialog);
+            modalOpen = true;
+            RefreshSend();
+            topicDismiss = DialogSheetLayout.AfterClose(panel, CloseDialog);
+            var rows = new DialogSheetSections(panel);
+            RectTransform selectedRow = null;
             foreach (var candidate in catalog.Cards)
             {
                 var card = candidate;
                 if (card.Rule != Rule) continue;
-                var x = index % 2 * 274;
-                var y = index / 2 * 72;
                 var caption = card.Rule == PoetryRule.Position ? card.Title + " · " + (card.Width == 5 ? "五言" : "七言") : card.Title;
-                DialogUi.ActionButton(content, caption, x, y, 258, 60, () =>
+                var row = rows.Entry(caption, DialogSheetLayout.AfterClose(panel, () =>
                 {
                     CloseDialog();
                     SelectTopic(card);
-                }, selected?.Id == card.Id, 23);
-                if (selected?.Id == card.Id)
-                    content.anchoredPosition = new Vector2(0, y);
-                index++;
+                }));
+                if (card.Id == selected?.Id)
+                {
+                    selectedRow = (RectTransform)row.transform;
+                    var label = row.GetComponentInChildren<Text>();
+                    label.text = caption + " · 当前";
+                    label.fontStyle = FontStyle.Bold;
+                    label.color = UiFactory.Accent;
+                    ((DialogMenuButton)row).Chosen = true;
+                }
             }
-            var height = Mathf.Max(viewport.rect.height, ((index + 1) / 2) * 72);
-            content.sizeDelta = new Vector2(ModalWidth, height);
-            content.anchoredPosition = new Vector2(0, Mathf.Min(content.anchoredPosition.y, height - viewport.rect.height));
-            DialogUi.ActionButton(panel, "关闭", ModalMargin, bottom, ModalWidth, 58, CloseDialog, false, 22);
+            rows.Action("关闭", topicDismiss);
+            rows.Finish();
+            if (selectedRow != null) panel.GetComponentInParent<DialogSheetLayout>().Reveal(selectedRow);
         }
 
         private const string HintInstruction = "从相邻或相关诗句回想要接的那一句。";

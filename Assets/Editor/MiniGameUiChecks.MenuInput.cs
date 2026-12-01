@@ -1,6 +1,9 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using System.Linq;
+using UnityEngine.Accessibility;
+using XanaduYonder.Runtime;
 
 namespace XanaduYonder.EditorTools
 {
@@ -37,12 +40,44 @@ namespace XanaduYonder.EditorTools
                     haptics.image.canvasRenderer.GetColor() == instant.normalColor,
                     "Lifting the finger restores the resting color and preserves the Submit target");
                 ExecuteEvents.Execute(haptics.gameObject, finger, ExecuteEvents.pointerExitHandler);
+                var scope = sound.GetComponentInParent<DialogFocusScope>();
+                events.SetSelectedGameObject(sound.gameObject);
+                scope.StepFocus(false);
+                Require(events.currentSelectedGameObject == haptics.gameObject, "Tab reads adjacent preferences in order");
+                scope.StepFocus(true);
+                Require(events.currentSelectedGameObject == sound.gameObject, "Shift-Tab returns to the previous preference");
+                CheckReader(scope, sound);
             }
             finally
             {
                 sound.colors = soundColors;
                 haptics.colors = hapticsColors;
             }
+        }
+
+        private static void CheckReader(DialogFocusScope scope, Button sound)
+        {
+            var saved = AssistiveSupport.screenReaderStatusOverride;
+            try
+            {
+                AssistiveSupport.screenReaderStatusOverride = AssistiveSupport.ScreenReaderStatusOverride.ForceEnabled;
+                var reader = scope.GetComponent<MenuAccessibility>();
+                reader.Refresh();
+                var tree = AssistiveSupport.activeHierarchy;
+                Require(tree != null && tree.rootNodes.Any(n => n.label == "设置" && n.role == AccessibilityRole.Header) &&
+                    tree.rootNodes.Any(n => n.label == "声音与触感说明" && n.role == AccessibilityRole.Header),
+                    "The screen reader receives the real settings title and section heading");
+                var toggle = tree.rootNodes.Single(n => n.label == "声音" && n.role == AccessibilityRole.Toggle);
+                Require(toggle.value == (sound.GetComponent<DialogSwitch>().Value ? "开" : "关") &&
+                    tree.rootNodes.Any(n => n.label == "完成" && n.role == AccessibilityRole.Button) &&
+                    tree.rootNodes.All(n => n.label != "大厅设置"), "The foreground hierarchy includes toggle state and Done, and hides underlying lobby cards");
+                string before = toggle.value;
+                Require(reader.Activate(sound), "The accessible control can activate the real preference");
+                reader.Refresh();
+                Require(toggle.value != before && reader.Activate(sound), "Screen-reader activation updates the switch state exactly once and can restore it");
+                reader.Refresh();
+            }
+            finally { AssistiveSupport.screenReaderStatusOverride = saved; }
         }
     }
 }

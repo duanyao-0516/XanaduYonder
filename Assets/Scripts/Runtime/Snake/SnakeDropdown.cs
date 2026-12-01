@@ -9,6 +9,7 @@ namespace XanaduYonder.Runtime.Snake
     internal sealed class SnakeDropdown : Dropdown
     {
         private GameObject expandedList;
+        private GameObject expandedBlocker;
         private int nextItemIndex;
         public Func<int,bool> IsLocked;
         public Func<bool> CanOpen;
@@ -27,6 +28,18 @@ namespace XanaduYonder.Runtime.Snake
         }
         protected override GameObject CreateDropdownList(GameObject template)
         { nextItemIndex=0;expandedList = base.CreateDropdownList(template); return expandedList; }
+        protected override GameObject CreateBlocker(Canvas canvas)
+        { expandedBlocker = base.CreateBlocker(canvas); return expandedBlocker; }
+
+        internal void HideForDialog()
+        {
+            if (expandedList == null) return;
+            // The temporary list has its own sorting canvas above the new dialog.
+            // Remove its pixels and raycasts now; let UGUI retire its own objects.
+            expandedList.SetActive(false);
+            if (expandedBlocker != null) expandedBlocker.SetActive(false);
+            Hide();
+        }
         protected override DropdownItem CreateItem(DropdownItem itemTemplate)
         {
             var item=base.CreateItem(itemTemplate);

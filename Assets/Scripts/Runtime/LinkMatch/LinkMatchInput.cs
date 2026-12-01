@@ -7,6 +7,7 @@ namespace XanaduYonder.Runtime.LinkMatch
         private int pressed=-1;
         private bool canceled;
         public bool HasOwner { get { return owner.HasValue; } }
+        public int PressedTile => owner.HasValue && !canceled ? pressed : -1;
         public void Begin(int pointer,int tile,bool allowed)
         {
             if(owner.HasValue) { canceled=true; return; }

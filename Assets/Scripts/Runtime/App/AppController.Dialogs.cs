@@ -75,7 +75,7 @@ namespace XanaduYonder.Runtime
                 footer = bodyTop + Mathf.Min(body.rectTransform.rect.height, maxHeight) + gap;
             }
             panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, footer + footerHeight);
-            Action confirm = () => { CloseModal(); primaryAction(); };
+            Action confirm = () => { CloseModal(); primaryAction?.Invoke(); };
             if (secondary == null)
                 DialogUi.ActionButton(panel, primary, 32, footer, width, 88, confirm, true, destructive: destructive);
             else

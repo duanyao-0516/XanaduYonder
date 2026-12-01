@@ -16,6 +16,7 @@ partial class Program
     static void Main(string[] args)
     {
         root=args[0];string reason;
+        CheckTerminalSnapshots();
         CheckImmediateDelivery();
         NativeLayoutChecks.Run(root);
         var contract=JObject.Parse(File.ReadAllText(Path.Combine(root,"docs/gold-miner/source-contract.json")));
@@ -145,6 +146,24 @@ partial class Program
             break;
         }
         Console.WriteLine("PASS source solo debt roundtrip; total assertions "+checks);
+    }
+    static void CheckTerminalSnapshots()
+    {
+        var solo = XanaduYonder.EditorTools.GoldMinerTerminalFixtures.Create(Catalog(), GoldMinerMode.Solo);
+        var decoded = RoundTrip(Root(solo)).Solo;
+        Assert(decoded.Current.Phase == GoldMinerPhase.Shop && decoded.Current.LevelIndex == GoldMinerSourceRules.MaximumSoloLevel,
+            "The saved source cap shop is a supported restoration path");
+        var state = decoded.Checkpoint.CreateState(GoldMinerMode.Solo);
+        Assert(state.Cash == XanaduYonder.EditorTools.GoldMinerTerminalFixtures.MaximumValidatedWallet && state.Cash < state.Target,
+            "Even the maximum accepted wallet falls short of the cap target");
+        state.Cash = state.Players[0].TotalCollected = state.Target;
+        Assert(!GoldMinerSourceValidation.State(state, GoldMinerMode.Solo, out var why) && why == "Invalid source balances or clocks.",
+            "A live cap win cannot be saved as an accepted campaign state");
+        var coop = XanaduYonder.EditorTools.GoldMinerTerminalFixtures.Create(Catalog(), GoldMinerMode.Coop);
+        var session = new GoldMinerSession(RoundTrip(Root(coop)));
+        session.Resume(GoldMinerSuspendReason.NeedsExplicitContinue);
+        Assert(session.Step().SettlementReady && session.Commit(session.PrepareSettlement()), "The real final source tick commits");
+        Assert(RoundTrip(session.GetSnapshot()).Coop.Current.Phase == GoldMinerPhase.Completed, "Duo source level 30 completes");
     }
     static long GoldMinerValidationGross(GoldMinerState s){long total=0;foreach(var p in s.Players)total+=p.TotalCollected;return total;}
 }

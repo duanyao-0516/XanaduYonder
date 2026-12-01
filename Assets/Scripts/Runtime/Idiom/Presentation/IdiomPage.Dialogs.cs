@@ -151,7 +151,9 @@ namespace XanaduYonder.Runtime.Idiom
                 "详情暂不可用。\n请重试，接龙进度不会受影响。";
             var longStories = found && IdiomDefinitionText.HasLongStories(definition);
             var expandHeight = longStories || !found ? 58 : 0;
-            ScrollDefinition(panel, text, footerTop - 184 - expandHeight);
+            float textHeight = ScrollDefinition(panel, text, footerTop - 184 - expandHeight);
+            footerTop = 184 + textHeight + expandHeight;
+            panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, footerTop + (canRemove ? 196 : 132));
             if (longStories)
                 DialogUi.ActionButton(panel, expanded ? "收起长典故" : "展开典故", 32, footerTop - 62, 532, 48,
                     () => ShowDefinition(id, back, saved, !expanded), false, 21);
@@ -212,7 +214,7 @@ namespace XanaduYonder.Runtime.Idiom
         private static string DefinitionText(IdiomDefinition definition, bool expanded)
         { return IdiomDefinitionText.Format(definition, expanded); }
 
-        private static void ScrollDefinition(Transform panel, string text, float height)
+        private static float ScrollDefinition(Transform panel, string text, float height)
         {
             RectTransform viewport, content;
             IdiomUi.Scroll(panel, "Scrollable explanation", out viewport, out content);
@@ -221,11 +223,16 @@ namespace XanaduYonder.Runtime.Idiom
             var paragraphs = content.gameObject.AddComponent<DialogParagraphLayout>();
             paragraphs.childControlHeight = true;
             paragraphs.childForceExpandHeight = false;
-            paragraphs.padding.bottom = 20;
+            paragraphs.padding.bottom = 4;
             content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             foreach (var segment in IdiomDefinitionText.DisplaySegments(text))
-                IdiomUi.Label(content, segment, 0, 0, 532, 1, 24, UiFactory.Ink, TextAnchor.UpperLeft);
+                IdiomUi.Label(content, segment, 0, 0, 532, 1, DialogTypography.FitSize(content, 24, DialogTypography.Body), UiFactory.Ink, TextAnchor.UpperLeft);
             LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            float needed = Mathf.Ceil(LayoutUtility.GetPreferredHeight(content));
+            float visible = Mathf.Clamp(needed, 1, height);
+            viewport.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, visible);
+            viewport.GetComponent<ScrollRect>().vertical = needed > visible;
+            return visible;
         }
 
         private void ShowMenu()
@@ -313,10 +320,12 @@ namespace XanaduYonder.Runtime.Idiom
 
         private void Confirm(string title, string message, string action, Action confirmed, Action cancelled, bool destructive = false)
         {
-            var panel = Dialog(title, 430, cancelled);
-            IdiomUi.Label(panel, message, 32, 116, 532, 148, 25, UiFactory.Muted, TextAnchor.MiddleCenter);
-            DialogUi.ActionButton(panel, "取消", 32, 316, 258, 70, ReturnFromDialog);
-            DialogUi.ActionButton(panel, action, 306, 316, 258, 70, () => { CloseDialog(); confirmed(); }, true, destructive: destructive);
+            var panel = Dialog(title, 340, cancelled);
+            var body = IdiomUi.Label(panel, message, 32, 110, 532, 1,
+                DialogTypography.FitSize(panel, 25, DialogTypography.Note), UiFactory.Muted, TextAnchor.MiddleCenter);
+            var cancel = DialogUi.ActionButton(panel, "取消", 32, 0, 258, 70, ReturnFromDialog);
+            var confirm = DialogUi.ActionButton(panel, action, 306, 0, 258, 70, () => { CloseDialog(); confirmed(); }, true, destructive: destructive);
+            DialogCompactTextLayout.Fit(panel, new[] { body }, false, cancel, confirm);
         }
 
         private void Restart() { RestartWithReturn(null); }

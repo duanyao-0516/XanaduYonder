@@ -5,6 +5,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/Runtime/AtomicSaveFile.cs"/>
     <Compile Include="Program.cs" />
     <Compile Include="NotebookChecks.cs" />
     <Compile Include="../../Assets/Scripts/Core/Feihualing/*.cs" Link="Core/%(Filename)%(Extension)" />

@@ -39,6 +39,8 @@ namespace XanaduYonder.EditorTools
         // untouched opening state and advance the production clock explicitly instead.
         internal static void CompletePresentation(Transform root)
         {
+            var enclosing = root.GetComponentInParent<DialogSheetLayout>();
+            if (enclosing != null && enclosing.IsPresenting) enclosing.AdvanceMotion(DialogSheetLayout.TransitionDuration);
             foreach (var sheet in root.GetComponentsInChildren<DialogSheetLayout>())
                 if (sheet.IsPresenting) sheet.AdvanceMotion(DialogSheetLayout.TransitionDuration);
         }

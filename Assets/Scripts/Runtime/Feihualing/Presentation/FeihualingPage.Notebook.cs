@@ -61,28 +61,44 @@ namespace XanaduYonder.Runtime.Feihualing
 
         private void ShowNotebook(float scrollOffset)
         {
-            var panel = OpenDialog("诗词收藏", DetailHeight());
-            DialogUi.AlignReadingTitle(panel, ModalMargin);
             var entries = notebookStore.Entries;
+            var panel = OpenDialog("诗词收藏", entries.Count == 0 ? 340 : DetailHeight());
+            DialogUi.AlignReadingTitle(panel, ModalMargin);
             var bottom = panel.rect.height - 82;
+            float top = 110;
+            Text warning = null;
             if (!string.IsNullOrEmpty(notebookWarning))
-                IdiomUi.Label(panel, notebookWarning, ModalMargin, 107, ModalWidth, 64, 19, UiFactory.Muted);
+            {
+                warning = AddNotebookNote(panel, notebookWarning, top, 19);
+                top += warning.rectTransform.rect.height + 14;
+            }
             if (entries.Count == 0)
             {
                 var message = string.IsNullOrEmpty(notebookWarning)
                     ? "还没有收藏。点开任意已答诗句的原诗，即可收藏整首。"
                     : "可以继续点开已答诗句查看原诗。";
-                IdiomUi.Label(panel, message, ModalMargin, 183, ModalWidth, 142, 24, UiFactory.Muted, TextAnchor.MiddleLeft);
+                var note = AddNotebookNote(panel, message, top, 24);
+                var close = DialogUi.ActionButton(panel, "关闭", ModalMargin, 0, ModalWidth, 58, CloseDialog, false, 22);
+                DialogCompactTextLayout.Fit(panel, new[] { warning, note }, true, close);
+                return;
             }
             else
             {
-                var top = string.IsNullOrEmpty(notebookWarning) ? 110 : 174;
                 notebookList = new IdiomVirtualList(panel, "Scrollable poetry notebook", 108, BindNotebookRow, OpenNotebookEntry);
                 IdiomUi.Place(notebookList.Viewport, ModalMargin, top, ModalWidth, bottom - top - 16);
                 notebookList.SetCount(entries.Count, false);
                 notebookList.SetOffset(scrollOffset);
             }
             DialogUi.ActionButton(panel, "关闭", ModalMargin, bottom, ModalWidth, 58, CloseDialog, false, 22);
+        }
+
+        private static Text AddNotebookNote(RectTransform panel, string text, float top, int size)
+        {
+            var note = IdiomUi.Label(panel, text, ModalMargin, top, ModalWidth, 1,
+                DialogTypography.FitSize(panel, size, DialogTypography.Note), UiFactory.Muted, TextAnchor.UpperLeft);
+            float height = Mathf.Ceil(note.preferredHeight) + 4;
+            note.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            return note;
         }
 
         private void BindNotebookRow(IdiomVirtualList.Row row, int index)

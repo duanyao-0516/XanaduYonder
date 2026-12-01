@@ -90,6 +90,7 @@ namespace XanaduYonder.Runtime
                 UiFactory.Accent, TextAnchor.MiddleCenter);
             initialized = true;
             RebuildCards();
+            MenuAccessibility.Attach(gameObject);
         }
 
         public void SetRecord(string id, string detailed, string compact)
@@ -119,7 +120,8 @@ namespace XanaduYonder.Runtime
             Label(header, "Lobby brand", "XANADU / YONDER", 0, 0, 300, 40, 14,
                 UiFactory.Accent, TextAnchor.MiddleLeft, FontStyle.Bold);
             var settings = RoundedPanel(header, "Lobby settings", PageContentWidth - 40, 0, 40, 40, ControlColor, 12);
-            DialogUi.MenuButton(settings, openSettings);
+            ((DialogMenuButton)DialogUi.MenuButton(settings, openSettings)).ReaderName = "大厅设置";
+            settings.raycastPadding = new Vector4(-4, -4, -4, -4);
             Icon(settings.transform, "Settings icon", "settings", 10, 10, 20);
             Label(header, "Lobby title", "小小一局，慢慢向前。", 0, 60, PageContentWidth, 32.2f, 23,
                 UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -131,6 +133,8 @@ namespace XanaduYonder.Runtime
                 12, SecondaryText);
             var selector = RoundedPanel(toolbar, "Display options button", PageContentWidth - 88, 0, 88, 36, ControlColor, 9);
             displayButton = DialogUi.MenuButton(selector, OpenDisplayOptions);
+            ((DialogMenuButton)displayButton).ReaderName = "展示方式";
+            selector.raycastPadding = new Vector4(0, -6, 0, -6);
             Icon(selector.transform, "Display mode icon", "sliders-horizontal", 9, 10, 16);
             modeLabel = Label(selector.transform, "Display mode label", ModeTitles[(int)Mode], 31, 0, 48, 36,
                 12, UiFactory.Accent);
@@ -203,7 +207,7 @@ namespace XanaduYonder.Runtime
             var card = RoundedPanel(parent, entry.ObjectName + " game card", x, y, width, height, color,
                 Mode == LobbyDisplayMode.Directory ? 12 : 14);
             // Native UGUI hands card drags to the ancestor ScrollRect and cancels the pending click.
-            DialogUi.MenuButton(card, entry.Enter);
+            ((DialogMenuButton)DialogUi.MenuButton(card, entry.Enter)).ReaderName = entry.Name;
             if (Mode == LobbyDisplayMode.Single)
             {
                 Label(card.transform, "Game caption", entry.Number + " / " + entry.Category + " / " + entry.Tagline,
@@ -214,7 +218,7 @@ namespace XanaduYonder.Runtime
                 Label(card.transform, "Game description", entry.Description, 17, 82.48f, width - 34, 20.15f,
                     13, UiFactory.Ink);
                 var record = Label(card.transform, "Game record", "", 17, 110.63f, width - 34, 16.5f,
-                    11, SecondaryText);
+                    11, DialogUi.RowNoteInk);
                 SetRecordLabel(record, entry);
                 recordLabels.Add(entry.Id, record);
                 if (entry.BuildLogo != null)
@@ -235,7 +239,7 @@ namespace XanaduYonder.Runtime
             if (!directory)
             {
                 var record = Label(card.transform, "Game record", "", 38, headTop + 26, width - 48, 16.5f,
-                    11, SecondaryText);
+                    11, DialogUi.RowNoteInk);
                 SetRecordLabel(record, entry);
                 recordLabels.Add(entry.Id, record);
             }
@@ -283,7 +287,7 @@ namespace XanaduYonder.Runtime
                 DialogUi.MenuButton(option, () => ChooseMode(mode));
                 Label(option.transform, "Display mode name", ModeTitles[i], 14, 10, rowWidth - 56, 23, 16, UiFactory.Ink);
                 Label(option.transform, "Display mode description", ModeNotes[i], 14, 37, rowWidth - 56, 16,
-                    11, SecondaryText);
+                    11, DialogUi.RowNoteInk);
                 if (selected) Icon(option.transform, "Selected mode check", "check", rowWidth - 34, 22.5f, 20);
             }
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(closeButton.gameObject);

@@ -590,6 +590,10 @@ namespace XanaduYonder.EditorTools
                 throw new InvalidOperationException("Install this Editor's Android Build Support, SDK/NDK and OpenJDK modules.");
             var output = Path.GetFullPath("artifacts/builds/XanaduYonder-" + (version ?? Version) + suffix);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
+            // DetailedBuildReport omits packedAssets when Unity reuses Android player data.
+            // Invalidate only its generated freshness marker so each APK has its own asset inventory.
+            var playerDataMarker = Path.Combine("Library", "PlayerDataCache", "Android", "DataBuildDirtyInfo.json");
+            if (File.Exists(playerDataMarker)) File.Delete(playerDataMarker);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },

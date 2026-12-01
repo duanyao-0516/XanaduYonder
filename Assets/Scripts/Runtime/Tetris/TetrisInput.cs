@@ -23,7 +23,7 @@ namespace XanaduYonder.Runtime.Tetris
         {
             public TetrisAction Action; public long Order, PieceSerial;
             public bool SoftBlocked, TapEligible = true, HoldEligible = true;
-            public double StartedAt, HoldSeconds;
+            public double StartedAt;
         }
         private const double MaximumTapSeconds = .18, MaximumTapGapSeconds = .30, MaximumTripleSeconds = .65;
         private const double HardDropHoldSeconds = .5;
@@ -34,8 +34,9 @@ namespace XanaduYonder.Runtime.Tetris
         private long order;
         private bool suppressed;
         private int? directionOwner;
-        private double heldSeconds, nextRepeat = .18;
+        private double nextRepeat;
         private double clockSeconds, firstTapStartedAt, lastTapEndedAt;
+        private double? sampledTime;
         private int downTaps;
         private long tapPieceSerial;
         public bool SoftDropHeld
@@ -43,8 +44,10 @@ namespace XanaduYonder.Runtime.Tetris
             get { foreach (var pair in owners) if (pair.Value.Action == TetrisAction.SoftDrop && !pair.Value.SoftBlocked) return true; return false; }
         }
         public void ProcessFrame(IList<TetrisPointer> contacts, bool accepts, long serial)
-        { ProcessFrame(contacts, accepts, serial, clockSeconds); }
+        { sampledTime = null; ProcessContacts(contacts, accepts, serial, clockSeconds); }
         public void ProcessFrame(IList<TetrisPointer> contacts, bool accepts, long serial, double time)
+        { sampledTime = time; ProcessContacts(contacts, accepts, serial, time); }
+        private void ProcessContacts(IList<TetrisPointer> contacts, bool accepts, long serial, double time)
         {
             if (contacts == null) throw new ArgumentNullException(nameof(contacts));
             if (double.IsNaN(time) || double.IsInfinity(time) || time < 0) throw new ArgumentOutOfRangeException(nameof(time));
@@ -84,7 +87,7 @@ namespace XanaduYonder.Runtime.Tetris
                 {
                     bool cleanDown = existing != null && existing.Action == TetrisAction.SoftDrop && p.Action == existing.Action && p.Inside;
                     Remove(p.Id, !cleanDown);
-                    if (cleanDown) CompleteDownTap(p.Id, existing, serial, time);
+                    if (cleanDown && !TryHeldDrop(p.Id, existing, serial, time)) CompleteDownTap(p.Id, existing, serial, time);
                     continue;
                 }
                 if (!p.Inside || (existing != null && existing.Action != p.Action)) { Remove(p.Id); continue; }
@@ -95,11 +98,12 @@ namespace XanaduYonder.Runtime.Tetris
                 if (p.Action != TetrisAction.SoftDrop && !(newLeft && newRight && (p.Action == TetrisAction.Left || p.Action == TetrisAction.Right)))
                     Queue(p.Id, p.Action, serial);
             }
-            RefreshDirection();
+            RefreshDirection(time);
+            if (sampledTime.HasValue) AdvanceHolds(serial, time);
         }
         public void Cancel()
         {
-            owners.Clear(); pending.Clear(); directionOwner = null; heldSeconds = 0; nextRepeat = .18; suppressed = true;
+            owners.Clear(); pending.Clear(); directionOwner = null; suppressed = true;
             ClearDownTaps();
         }
         public void PieceChanged()
@@ -107,25 +111,30 @@ namespace XanaduYonder.Runtime.Tetris
             pending.Clear();
             ClearDownTaps();
             foreach (var c in owners.Values) if (c.Action == TetrisAction.SoftDrop) c.SoftBlocked = true;
-            heldSeconds = 0; nextRepeat = .18;
+            nextRepeat = (sampledTime ?? clockSeconds) + .18;
         }
         public void Tick(long serial)
         {
             clockSeconds += 1d / 60;
+            // Raw input is sampled before LateUpdate advances the preceding frame's simulation.
+            // Only simulation-driven callers without contact timestamps advance the gesture clock here.
+            if (!sampledTime.HasValue) AdvanceHolds(serial, clockSeconds);
+        }
+        private void AdvanceHolds(long serial, double time)
+        {
             foreach (var pair in owners)
-            {
-                var contact = pair.Value;
-                if (contact.Action != TetrisAction.SoftDrop || contact.SoftBlocked || !contact.HoldEligible || contact.PieceSerial != serial) continue;
-                contact.HoldSeconds += 1d / 60;
-                if (contact.HoldSeconds + 1e-9 < HardDropHoldSeconds) continue;
-                contact.HoldEligible = false; contact.TapEligible = false; contact.SoftBlocked = true;
-                ClearDownTaps(); Queue(pair.Key, TetrisAction.HardDrop, serial);
-            }
-            if (!directionOwner.HasValue) return;
-            heldSeconds += 1d / 60;
-            if (heldSeconds + 1e-9 < nextRepeat) return;
+                TryHeldDrop(pair.Key, pair.Value, serial, time);
+            if (!directionOwner.HasValue || time + 1e-9 < nextRepeat) return;
             nextRepeat += .06;
             Queue(directionOwner.Value, owners[directionOwner.Value].Action, serial);
+        }
+        private bool TryHeldDrop(int id, Contact contact, long serial, double time)
+        {
+            if (contact.Action != TetrisAction.SoftDrop || contact.SoftBlocked || !contact.HoldEligible ||
+                contact.PieceSerial != serial || time - contact.StartedAt + 1e-9 < HardDropHoldSeconds) return false;
+            contact.HoldEligible = false; contact.TapEligible = false; contact.SoftBlocked = true;
+            ClearDownTaps(); Queue(id, TetrisAction.HardDrop, serial);
+            return true;
         }
         public bool TryTake(out TetrisPendingAction action)
         {
@@ -154,7 +163,7 @@ namespace XanaduYonder.Runtime.Tetris
             Queue(id, TetrisAction.HardDrop, serial);
         }
         private void ClearDownTaps() { downTaps = 0; tapPieceSerial = 0; firstTapStartedAt = lastTapEndedAt = 0; }
-        private void RefreshDirection()
+        private void RefreshDirection(double time)
         {
             int? next = null; long newest = -1;
             TetrisAction newestAction = TetrisAction.None;
@@ -168,7 +177,7 @@ namespace XanaduYonder.Runtime.Tetris
             }
             if (tied) next = null;
             if (next == directionOwner) return;
-            directionOwner = next; heldSeconds = 0; nextRepeat = .18;
+            directionOwner = next; nextRepeat = time + .18;
         }
     }
 }

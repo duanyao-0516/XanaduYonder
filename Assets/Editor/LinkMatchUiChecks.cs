@@ -126,8 +126,13 @@ namespace XanaduYonder.EditorTools
                 foreach (string name in new[] { "Home", "Book", "Settings", "Hint", "Shuffle", "Pause" }) f.CheckHit(f.Find(name));
                 var match = page.Session.Game.FindMatch(); Require(match != null, "Generated production board has a real move");
                 int remaining = page.Session.Game.Remaining;
+                var fruit = page.Surface.Find("LinkMatch tiles/Tile " + match.First + "/Fruit").GetComponent<RawImage>();
+                Color resting = fruit.color;
                 var pressed = f.PressTile(page, match.First);
+                Require(fruit.color != resting && page.Session.Game.Remaining == remaining,
+                    "The owned tile paints a transient press in the input frame without committing it");
                 f.DragTile(page, pressed, match.Second); f.DragTile(page, pressed, match.First); f.Release(pressed);
+                Require(fruit.color == resting, "Leaving and re-entering removes the press highlight");
                 f.ClickTile(page, match.Second);
                 Require(page.Session.Game.Remaining == remaining, "Dragging outside and back permanently cancels a rendered tile press"); f.ClickTile(page, match.Second);
                 var firstPointer = f.PressTile(page, match.First, 1); var secondPointer = f.PressTile(page, match.Second, 2);

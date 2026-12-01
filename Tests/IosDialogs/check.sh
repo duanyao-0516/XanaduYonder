@@ -23,13 +23,18 @@ cat > "$app/Info.plist" <<PLIST
 <key>UILaunchScreen</key><dict/>
 </dict></plist>
 PLIST
+if test "${3:-}" = "--cut-web"; then
+    python3 "$root/scripts/verify-cut-the-rope-input.py" --root "$root"
+    cp -R "$root/artifacts/cut-the-rope/offline" "$app/OfflineCut"
+fi
 codesign -s - "$app"
 xcrun simctl install "$device" "$app"
 data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
-rm -f "$data/result.txt"
+rm -f "$data/result.txt" "$data/"{bomb-it,level-devil,zhaoyun-adou,cut-the-rope}-{load,save}.png "$data/"cut-wk-{background,exit}-save.png
 xcrun simctl launch --terminate-running-process "$device" "$bundle"
-for i in {1..60}; do
+for i in {1..120}; do
     if test -s "$data/result.txt"; then
+        cp "$data/result.txt" "$output/result.txt"
         cat "$data/result.txt"
         grep -qx PASS "$data/result.txt" || exit 1
         cp "$data/"*.png "$output/"

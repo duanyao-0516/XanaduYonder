@@ -6,15 +6,15 @@ namespace XanaduYonder.Runtime
     internal static class AtomicSaveFile
     {
         // FileShare.None covers the write. Keep it and the following rename in one commit across store instances.
-        private static readonly object CommitLock = new object();
+        internal static readonly object CommitLock = new object();
 
-        public static void Write(string path, byte[] encoded, Func<string, bool> canBackUp)
+        public static void Write(string path, byte[] encoded, Func<string, bool> canBackUp, bool archiveInvalidPrimary = true)
         {
             lock (CommitLock)
             {
                 string backup = path + ".bak";
                 // Repeated lifecycle checkpoints must keep the last distinct recoverable snapshot.
-                if (File.Exists(backup) && HasContents(path, encoded) && canBackUp(backup)) return;
+                if (MatchesRecoverableSnapshot(path, encoded, canBackUp)) return;
                 var directory = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
                 var temporary = path + ".tmp";
@@ -24,10 +24,22 @@ namespace XanaduYonder.Runtime
                     stream.Flush(true);
                 }
                 if (File.Exists(path))
-                    File.Replace(temporary, path, canBackUp(path) ? backup : null);
+                {
+                    // Preserve the bad primary for recovery without replacing a known-good backup.
+                    string previous = canBackUp(path) ? backup : null;
+                    if (previous == null && archiveInvalidPrimary) previous = path + ".corrupt-" + Guid.NewGuid().ToString("N");
+                    File.Replace(temporary, path, previous);
+                }
                 else
                     File.Move(temporary, path);
             }
+        }
+
+        // Call under CommitLock so checking both files and their following replacement is one decision.
+        internal static bool MatchesRecoverableSnapshot(string path, byte[] encoded, Func<string, bool> valid)
+        {
+            string backup = path + ".bak";
+            return File.Exists(backup) && HasContents(path, encoded) && valid(backup);
         }
 
         private static bool HasContents(string path, byte[] expected)

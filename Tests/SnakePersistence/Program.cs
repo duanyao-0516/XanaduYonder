@@ -218,7 +218,9 @@ internal static class Program
             Check(store.Load(out warning) == null && warning == null, "Missing save is first use.");
             var profile = Filled(); Check(store.TrySave(profile, out error), "Initial save: " + error);
             profile.SelectedMode = 1; Check(store.TrySave(profile, out error), "Replace: " + error);
-            string backup = File.ReadAllText(store.SavePath + ".bak"); File.WriteAllText(store.SavePath, "broken");
+            string backup = File.ReadAllText(store.SavePath + ".bak");
+            Check(new SnakeSaveStore(directory, catalog).TrySave(profile, out error) && File.ReadAllText(store.SavePath + ".bak") == backup, "A repeated checkpoint replaced the last distinct snake session.");
+            File.WriteAllText(store.SavePath, "broken");
             var recovered = store.Load(out warning); Check(recovered != null && warning != null, "Backup recovery must warn.");
             Check(store.TrySave(recovered, out error) && File.ReadAllText(store.SavePath + ".bak") == backup, "Corrupt primary replaced good backup.");
             var future = JObject.Parse(File.ReadAllText(store.SavePath)); future["levelPackVersion"] = "future-pack"; string futureText = future.ToString(); File.WriteAllText(store.SavePath, futureText);

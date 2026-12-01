@@ -47,7 +47,7 @@ def presentation_inventory():
             raise ValueError(f"Invalid dialog inventory row: {line}")
         kind = cells[1].strip()
         titles = re.findall(r"`([^`]+)`", cells[2])
-        if kind not in {"中央卡", "底部面板", "全屏阅读页", "隐私中央卡", "场内遮罩"} or not titles:
+        if kind not in {"中央卡", "底部面板", "全屏阅读页", "全屏隐私页", "隐私中央卡", "场内遮罩"} or not titles:
             raise ValueError(f"Invalid dialog inventory row: {line}")
         for title in titles:
             key = owner[1], title
@@ -63,6 +63,8 @@ def observed_presentation(entry):
     scope = entry["overlay"]
     if scope in ARENA_SCOPES:
         return "场内遮罩"
+    if scope == "Army handoff opaque screen":
+        return "全屏隐私页"
     if scope == "Feihualing full poem":
         return "全屏阅读页"
     if scope == "Sudoku dialog overlay" and entry["scrimAlpha"] > .99:
@@ -95,6 +97,8 @@ def semantic_key(entry):
     game, overlay, title = (entry[k] for k in ("game", "overlay", "window"))
     if game in ("Fixture canvas", "XanaduYonder UI"):
         game = "Host"
+    elif game == "Bakery UI fixture" and overlay == "Dialog overlay" and title == "暂时无法打开":
+        game = "Host"
     elif game == "2048 host":
         game = "2048"
     if game == "Sheep" and overlay in ("新局道具次数", "旸了个旸 · 设置", "第二关难度", "选择第二关难度"):
@@ -104,6 +108,10 @@ def semantic_key(entry):
             title = "提示线索"
         elif entry.get("role") == "成语释义" or title in idiom_titles():
             title = "成语释义"
+    elif game == "Army" and overlay == "Army handoff opaque screen" and entry.get("role") == "同机交接":
+        title = entry["role"]
+    elif game in BOARDS and overlay == "Board modal backdrop" and title.endswith("获胜"):
+        title = "棋局胜负"
     elif game == "Sudoku" and entry.get("role"):
         title = entry["role"]
     elif game == "Snake" and re.match(r"^\d+\s", title):
@@ -123,31 +131,43 @@ def semantic_key(entry):
 
 
 RUNTIME = Path(__file__).resolve().parents[1] / "Assets/Scripts/Runtime"
+DIALOG_METHODS = (r"(?:CreateModal|CreateReadingModal|CreateSheet|Dialog|ShowDialog|OpenPanel|OpenDialog|"
+                  r"BeginDialog|ShowMessageDialog|OpenSheet|OpenModal|OpenSheetPage|Confirm)")
 SOURCE_CALLS = re.compile(
-    r'\b(?:CreateModal|CreateReadingModal|CreateSheet|Dialog|ShowDialog|OpenPanel|OpenDialog|BeginDialog|ShowMessageDialog|OpenSheet|'
-    r'OpenModal|OpenSheetPage|Confirm)\s*\(\s*"([^"\n]+)"\s*[,)]|'
+    rf'\b{DIALOG_METHODS}\s*\(\s*"([^"\n]+)"\s*[,)]|'
     r'\bDialogTitle\s*\(\s*sheet\s*,\s*width\s*,\s*"([^"\n]+)"\s*[,)]', re.IGNORECASE)
+CONDITIONAL_CALLS = re.compile(
+    rf'\b(?:{DIALOG_METHODS}|SetOverlay|Overlay)\s*\(\s*[^,;"\n]+?\?\s*"([^"\n]+)"\s*:\s*"([^"\n]+)"\s*[,)]',
+    re.IGNORECASE)
 
 
 def source_windows(rendered):
-    """Find literal product dialog headings, including delegates. Dynamic titles are in the role baseline."""
+    """Find literal headings and both outcomes of a conditional heading. Composed text uses the role inventory."""
     locations = defaultdict(list)
     for file in sorted(RUNTIME.rglob("*.cs")):
         source = file.read_text(encoding="utf-8")
         relative = file.relative_to(RUNTIME)
-        for match in SOURCE_CALLS.finditer(source):
-            title = match.group(1) or match.group(2)
-            if not re.search(r"[\u3400-\u9fff]", title):
-                continue  # Internal route identifiers such as LinkMatch's "restart" are not headings.
-            game = relative.parts[0]
-            if file.name == "AppController.cs":
-                game = "Host" if title == "退出应用？" else "2048"
-            elif game == "App":
-                game = "Bakery" if file.name == "AppController.BakeryBasket.cs" else "Host"
-            locations[game, title].append(str(relative) + ":" + str(source.count("\n", 0, match.start()) + 1))
-    return [{"game": game, "window": window, "locations": where,
-             "verified": any((owner, window) in rendered for owner in (BOARDS if game == "BoardGames" else {game}))}
-            for (game, window), where in sorted(locations.items())]
+        for pattern in (SOURCE_CALLS, CONDITIONAL_CALLS):
+            for match in pattern.finditer(source):
+                line = source.count("\n", 0, match.start()) + 1
+                for title in filter(None, match.groups()):
+                    if not re.search(r"[\u3400-\u9fff]", title):
+                        continue  # Internal route identifiers such as LinkMatch's "restart" are not headings.
+                    game = relative.parts[0]
+                    if file.name == "AppController.cs":
+                        game = "Host" if title == "退出应用？" else "2048"
+                    elif game == "App":
+                        game = "Bakery" if file.name == "AppController.BakeryBasket.cs" else "Host"
+                    locations[game, title].append(f"{relative}:{line}")
+    declarations = []
+    for (game, window), where in sorted(locations.items()):
+        owners = {game}
+        if game == "BoardGames":
+            owners = {"Chess"} if window == "选择升变棋子" else BOARDS
+        missing = sorted(owner for owner in owners if (owner, window) not in rendered)
+        declarations.append({"game": game, "window": window, "locations": where, "missing_games": missing,
+                             "verified": not missing})
+    return declarations
 
 
 def alignment_issues(entry):
@@ -369,6 +389,7 @@ def review(root):
     required_sheep = {(section, w, h) for section in SHEEP_SECTIONS for w, h in SHEEP_SIZES}
     missing_sheep = sorted(f"{section} / {w}x{h}" for section, w, h in required_sheep - sheep_sections)
     missing_inventory = [" / ".join(key) for key in sorted(inventory.keys() - roles)]
+    unlisted = [" / ".join(key) for key in sorted(roles - inventory.keys())]
     # The same production screen is often opened by both a state-only and a visual suite.
     unrendered = [" / ".join(key) for key in sorted(observed_roles - roles)]
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
@@ -381,7 +402,7 @@ def review(root):
     summary = {"source_windows_required": len(declared), "source_windows_verified": len(declared) - len(missing_declared),
                "inventory_windows_required": len(inventory), "inventory_windows_verified": len(inventory.keys() & roles),
                "presentation_role_counts": {kind: len(keys) for kind, keys in sorted(observed_layouts.items())},
-               "missing_inventory_windows": missing_inventory, "presentation_errors": layout_errors,
+               "missing_inventory_windows": missing_inventory, "unlisted_windows": unlisted, "presentation_errors": layout_errors,
                "sheep_menu_sections_required": len(required_sheep), "sheep_menu_sections_verified": len(required_sheep & sheep_sections),
                "missing_sheep_menu_sections": missing_sheep,
                "missing_source_windows": missing_declared, "unpresented_templates": [" / ".join(key) for key in sorted(unpresented)], "interaction_fixture_windows": len(diagnostics), "observed_windows": len(observed_roles), "rendered_windows": len(roles),
@@ -401,7 +422,7 @@ def review(root):
              f"文字对齐通过 {alignment_frames}/{summary['screenshots']} 帧，四棋设置分组已核验 {summary['board_settings_verified']}/{required_sections}；源码标题已核验 {len(declared) - len(missing_declared)}/{len(declared)}。</p>"]
     layout_totals = " · ".join(f"{escape(kind)} {len(keys)}" for kind, keys in sorted(observed_layouts.items()))
     cards.append(f"<p>{layout_totals}。羊模式面板内的分组及尺寸已核验 {len(required_sheep & sheep_sections)}/{len(required_sheep)}。</p>")
-    for title, rows in (("源码声明缺少的窗口", missing_declared), ("基线缺少的窗口", missing_known), ("未采到实帧", unrendered), ("四棋缺少的实帧", missing_board), ("羊模式面板缺少的分组", missing_sheep), ("清册缺少实帧", missing_inventory), ("窗口形态不符", layout_errors), ("样式或文件异常", problems), ("文字对齐异常", alignment_failures)):
+    for title, rows in (("源码声明缺少的窗口", missing_declared), ("基线缺少的窗口", missing_known), ("未采到实帧", unrendered), ("四棋缺少的实帧", missing_board), ("羊模式面板缺少的分组", missing_sheep), ("清册缺少实帧", missing_inventory), ("已出现但未登记的窗口", unlisted), ("窗口形态不符", layout_errors), ("样式或文件异常", problems), ("文字对齐异常", alignment_failures)):
         if rows:
             cards.append(f"<details><summary>{title} · {len(rows)}</summary><ul>")
             cards.extend("<li>" + escape(row) + "</li>" for row in rows)
@@ -426,7 +447,7 @@ def main():
     parser.add_argument("--require-complete", action="store_true", help="also require a real frame for every observed window and board setting")
     args = parser.parse_args()
     result = review(args.directory.resolve())
-    return bool(result["alignment_errors"] or result["presentation_errors"] or result["style_or_image_errors"] or
+    return bool(result["unlisted_windows"] or result["alignment_errors"] or result["presentation_errors"] or result["style_or_image_errors"] or
                 result["missing_known_windows"] or (args.require_complete and
                 (result["missing_board_settings"] or result["missing_sheep_menu_sections"] or result["missing_inventory_windows"] or
                  result["observed_without_frame"] or result["missing_source_windows"])))

@@ -20,7 +20,11 @@ internal static partial class Program
         });
         Check("real legacy primary migrates all identities and fields into v2 atomically", () => WithDirectory(dir => {
             string legacy = Path.Combine(dir, "link-match-v1.json"), original = Legacy("primary"); File.WriteAllText(legacy, original);
-            var store = new LinkMatchSaveStore(dir); var migrated = store.Load(out var warning);
+            var store = new LinkMatchSaveStore(dir);
+            var preview = store.ReadLobbyPreview();
+            EqualMigrated(JObject.Parse(original), preview);
+            Assert(!File.Exists(store.SavePath) && !store.MigrationPending, "A lobby preview cannot commit or enqueue a legacy migration.");
+            var migrated = store.Load(out var warning);
             Assert(migrated != null, "Valid production v1 progress was not migrated"); Assert(warning == null, warning);
             Assert(File.Exists(store.SavePath) && !File.Exists(store.SavePath + ".tmp")); Assert(File.ReadAllText(legacy) == original);
             EqualMigrated(JObject.Parse(original), migrated); Assert(store.Load(out warning) != null && warning == null);

@@ -36,6 +36,7 @@ namespace XanaduYonder.Runtime.Idiom
         public event Action Changed;
         public bool KeyboardVisible => keyboard != null && keyboard.IsVisible;
         public bool KeyboardForeground => keyboard == null || keyboard.IsForeground;
+        internal bool NeedsCheckpointRetry => saveFailed && store != null && store.CanWrite;
         public string SaveError => saveError ?? notebookError;
         public string BestLabel => data == null ? "你的接龙纪录   等你开启" :
             (IsLocal ? "双人 · " : "人机 · ") + (data.ActiveMode == IdiomMode.SameCharacter ? "同字最佳   " : "同音最佳   ") + ActiveSave.Best + " 个";
@@ -211,8 +212,7 @@ namespace XanaduYonder.Runtime.Idiom
 
         public void Save()
         {
-            // Other games also invoke the shell's Save after every move. Once
-            // Leave saved this page, do not re-encode a long unchanged transcript.
+            // The host may retry this owner's failed checkpoint after departure.
             if (!visible && !saveFailed) return;
             if (!loaded || store == null || data == null || characterGame == null || soundGame == null) return;
             CaptureSave();

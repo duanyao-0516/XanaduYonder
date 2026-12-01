@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Accessibility;
 
 namespace XanaduYonder.Runtime
 {
@@ -18,6 +19,15 @@ namespace XanaduYonder.Runtime
         private readonly HashSet<Text> current = new HashSet<Text>();
         private readonly List<Text> retired = new List<Text>();
         private readonly Vector3[] corners = new Vector3[4];
+        internal Text Heading { get; private set; }
+        private float fontScale = 1;
+        private System.Action contentLayout;
+
+        internal void FitContent(System.Action layout)
+        {
+            contentLayout = layout;
+            layout();
+        }
 
         private sealed class Original
         {
@@ -29,6 +39,7 @@ namespace XanaduYonder.Runtime
         internal static void Attach(Graphic shade)
         {
             if (!shade.TryGetComponent<DialogTypography>(out _)) shade.gameObject.AddComponent<DialogTypography>();
+            MenuAccessibility.Attach(shade.gameObject);
         }
 
         internal static void TextCreated(Text label)
@@ -51,10 +62,26 @@ namespace XanaduYonder.Runtime
             return edge <= 0 ? 0 : boundary.InverseTransformVector(local.TransformVector(axis)).magnitude * 360f / edge;
         }
 
-        private void OnEnable() { activeScopes++; Queue(); }
+        private void OnEnable()
+        {
+            activeScopes++;
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
+            SetTextScale(AccessibilitySettings.fontScale);
+            AccessibilitySettings.fontScaleChanged += SetTextScale;
+#endif
+            Queue();
+        }
+        internal void SetTextScale(float scale)
+        {
+            fontScale = scale > 0 && !float.IsInfinity(scale) ? scale : 1;
+            Queue();
+        }
         private void OnDisable()
         {
             activeScopes--;
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
+            AccessibilitySettings.fontScaleChanged -= SetTextScale;
+#endif
             Canvas.preWillRenderCanvases -= Apply;
             queued = false;
             foreach (var item in originals)
@@ -109,17 +136,22 @@ namespace XanaduYonder.Runtime
                     else if (label.fontStyle == FontStyle.Bold || label.fontStyle == FontStyle.BoldAndItalic) score += 12;
                     if (score > largest) { largest = score; heading = label; }
                 }
+                Heading = heading;
                 var sheet = GetComponentInChildren<DialogSheetLayout>(true);
                 foreach (var label in labels)
                 {
                     var style = originals[label];
                     bool action = label.GetComponentInParent<Selectable>() != null;
-                    float cap = label == heading ? Title : label.color == UiFactory.Muted ? Note : action ? Action : Body;
+                    bool note = label.color == UiFactory.Muted || label.color == DialogUi.NoteInk || label.color == DialogUi.RowNoteInk;
+                    if (label.color == UiFactory.Muted && OnStandardSurface(label.transform.parent))
+                        label.color = action ? DialogUi.RowNoteInk : DialogUi.NoteInk;
+                    float cap = label == heading ? Title : note ? Note : action ? Action : Body;
                     var local = label.rectTransform;
-                    int size = FitSize(local, style.size, cap);
+                    int size = Mathf.Max(1, Mathf.RoundToInt(FitSize(local, style.size, cap) * fontScale));
                     if (label.fontSize != size) label.fontSize = size;
                     style.appliedSize = size;
-                    int max = Mathf.Min(style.max, size), min = Mathf.Min(style.min, max);
+                    int max = Mathf.Min(Mathf.RoundToInt(style.max * fontScale), size);
+                    int min = Mathf.Min(Mathf.RoundToInt(style.min * fontScale), max);
                     if (label.resizeTextForBestFit)
                     {
                         if (label.resizeTextMinSize != min) label.resizeTextMinSize = min;
@@ -128,9 +160,23 @@ namespace XanaduYonder.Runtime
                     style.appliedMin = label.resizeTextMinSize;
                     style.appliedMax = label.resizeTextMaxSize;
                     if (!action) Pad(local, sheet, boundary, label == heading, style);
+                    else if (local.parent.TryGetComponent<DialogSwitch>(out var toggle)) toggle.FitCaption();
                 }
+                if (sheet != null) sheet.FitReadingRows(fontScale);
+                contentLayout?.Invoke();
             }
             finally { applying = false; }
+        }
+
+        private bool OnStandardSurface(Transform parent)
+        {
+            for (var node = parent; node != null && node != transform; node = node.parent)
+            {
+                if (!node.TryGetComponent<Graphic>(out var paint) || paint.color.a <= .01f) continue;
+                var fill = paint.color;
+                return fill == DialogUi.Surface || fill == DialogUi.Row || fill == DialogUi.Secondary || fill == UiFactory.Paper;
+            }
+            return false;
         }
 
         private void Pad(RectTransform text, DialogSheetLayout sheet, RectTransform boundary, bool heading, Original style)

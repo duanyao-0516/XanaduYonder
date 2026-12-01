@@ -116,6 +116,7 @@ namespace XanaduYonder.EditorTools
                 string prefix = coop ? "coop" : "solo";
                 fixture.Size(coop ? 1320 : 720, coop ? 720 : 1320);
                 fixture.InstallHistoricalRun(mode);
+                yield return fixture.CheckRestoredRunDrawingFailure(mode);
                 Invoke(page, "ChooseMode", mode, false);
                 for (int i = 0; i < 10; i++) yield return null;
                 Require(!Get<GoldMinerOrientationScope>(page, "orientation").IsPending, prefix + " orientation stable gate completes");
@@ -247,6 +248,8 @@ namespace XanaduYonder.EditorTools
                 Report.AppendLine("PASS " + prefix + ": real fixed ticks, ready/pause/help/lifecycle, down routing, disk restore, retry, witness win, shop, next-level, failure and portrait return.");
             }
             yield return fixture.CheckSourceCampaigns();
+            yield return fixture.CheckSourceEnd(GoldMinerMode.Coop);
+            yield return fixture.CheckSourceEnd(GoldMinerMode.Solo);
             var root = Get<GoldMinerSession>(page, "session").GetSnapshot();
             Require(root.Solo != null && root.Coop != null && root.Solo.RunId != root.Coop.RunId, "Both modes preserve independent challenges");
             yield return fixture.Click(fixture.Button("‹ 大厅"));
@@ -258,6 +261,7 @@ namespace XanaduYonder.EditorTools
             Require(File.GetLastWriteTimeUtc(fixture.Store.SavePath) == savedAt, "Unchanged inactive Gold Miner is not rewritten by shared shell saves");
             fixture.CheckStoreIsolation();
             yield return fixture.CheckSelectionOrientationFailure();
+            yield return fixture.CheckMissingSelectionArtwork();
             yield return Resources.UnloadUnusedAssets();
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             long beforeBytes = Profiler.GetTotalAllocatedMemoryLong();
@@ -443,6 +447,132 @@ namespace XanaduYonder.EditorTools
                 }
             }
 
+            public IEnumerator CheckSourceEnd(GoldMinerMode mode)
+            {
+                bool solo = mode == GoldMinerMode.Solo;
+                Size(solo ? 720 : 1320, solo ? 1320 : 720);
+                Page.enabled = true;
+                var catalog = new GoldMinerLevelCatalog(key => Resources.Load<TextAsset>(key).text);
+                var run = GoldMinerTerminalFixtures.Create(catalog, mode);
+                var root = Get<GoldMinerSession>(Page, "session").GetSnapshot();
+                root.LastMode = mode;
+                if (solo)
+                {
+                    root.Solo = run;
+                    var record = root.GetRecord(mode, GoldMinerBalanceProfile.Source);
+                    record.BestClearedLevel = run.Current.LevelIndex;
+                    record.BestRunGrossIncome = run.Current.Players[0].TotalCollected;
+                }
+                else root.Coop = run;
+                Require(Store.TrySave(root, out var saveError), "Terminal fixture passes the real store: " + saveError);
+                var restored = Store.Load(out var warning);
+                Require(restored != null && warning == null, "Terminal fixture reloads without recovery");
+                var session = new GoldMinerSession(restored);
+                Set(Page, "session", session);
+                Invoke(Page, "ChooseMode", mode, false);
+                for (int frame = 0; frame < 12; frame++) yield return null;
+                if (!solo)
+                {
+                    // Orientation advances in Page.Update; pause its game clock only after the real handoff.
+                    Page.enabled = false;
+                    yield return Click(Button("继续游戏"));
+                    Invoke(Page, "AdvanceOne");
+                    Require(session.GetStateSnapshot().Phase == GoldMinerPhase.Completed && session.GetSnapshot().SourceCoopRecord.CompletionCount > 0,
+                        "The final cooperative source tick settles and persists the completed campaign");
+                }
+
+                string title = solo ? "已达本轮关卡上限" : "满载而归！";
+                var modal = Get<RectTransform>(Page, "modal");
+                Require(modal.Find("Dialog panel/Result heading").GetComponent<Text>().text == title,
+                    "The source end state renders its own title: " + title);
+                yield return null;
+                CheckSettledResultFrame(mode, solo ? 720 : 1320, solo ? 1320 : 720);
+                DialogScreenshotAudit.CaptureCurrent(modal);
+                Capture(solo ? "solo-source-cap-shop" : "coop-source-final-completion");
+                CheckResultDigits(modal, session.GetStateSnapshot());
+                if (solo)
+                {
+                    Size(642, 1156);
+                    for (int frame = 0; frame < 8; frame++) yield return null;
+                    Require(Screen.width == 642 && Screen.height == 1156, "The cap save is also checked on the narrow portrait GameView");
+                    Invoke(Page, "RebuildRun");
+                    for (int frame = 0; frame < 2; frame++) yield return null;
+                    modal = Get<RectTransform>(Page, "modal");
+                    CheckSettledResultFrame(mode, 642, 1156);
+                    DialogScreenshotAudit.CaptureCurrent(modal);
+                    Capture("solo-source-cap-shop");
+                    CheckResultDigits(modal, session.GetStateSnapshot());
+                }
+                string committed = GoldMinerSaveCodec.Encode(session.GetSnapshot());
+                using (var driver = new LobbyInputTestDriver(events)) driver.Tap(new Vector2(8, 8));
+                Require(Get<RectTransform>(Page, "modal") == null && Get<RectTransform>(Page, "view").Find("Mine world").gameObject.activeInHierarchy &&
+                    GoldMinerSaveCodec.Encode(session.GetSnapshot()) == committed && File.ReadAllText(Store.SavePath) == committed,
+                    "Tapping outside returns to the same final mine and retains the exact saved game");
+                var pause = Get<RectTransform>(Page, "view").Find("Mine HUD/Pause button").GetComponent<Button>();
+                yield return Click(pause);
+                Page.enabled = true;
+                yield return Click(Button(solo ? "返回模式" : "再开一轮"));
+                for (int frame = 0; frame < 12; frame++) yield return null;
+                if (solo)
+                    Require(Get<bool>(Page, "selecting") && Button("‹ 大厅").isActiveAndEnabled &&
+                        GoldMinerSaveCodec.Encode(session.GetSnapshot()) == committed && File.ReadAllText(Store.SavePath) == committed,
+                        "The cap shop returns to mode selection without replacing the source run");
+                else
+                {
+                    var fresh = session.GetRunSnapshot();
+                    Require(fresh.Mode == mode && fresh.RunId != run.RunId && fresh.Current.Phase == GoldMinerPhase.Ready && fresh.Current.LevelIndex == 1,
+                        "Play another round starts a new cooperative campaign");
+                    yield return Click(Button("返回模式"));
+                    Size(720, 1320);
+                    for (int frame = 0; frame < 12; frame++) yield return null;
+                }
+                Page.enabled = true;
+            }
+
+            private void CheckSettledResultFrame(GoldMinerMode mode, int width, int height)
+            {
+                var layout = Get<XanaduYonder.Runtime.GoldMiner.GoldMinerLayout>(Page, "layout");
+                var rect = ((RectTransform)canvas.transform).rect;
+                Require(!Get<GoldMinerOrientationScope>(Page, "orientation").IsPending &&
+                    Screen.width == width && Screen.height == height && layout.Cooperative == (mode == GoldMinerMode.Coop),
+                    "The result renders in the requested GameView after its orientation handoff: " + mode);
+                Require(Mathf.Abs(layout.Width - rect.width) <= 1 && Mathf.Abs(layout.Height - rect.height) <= 1 &&
+                    Mathf.Abs(layout.Width * height / width - layout.Height) <= 1,
+                    "The result page layout and its drawing canvas cover the same physical frame: " + mode);
+            }
+
+            private static void CheckResultDigits(RectTransform modal, GoldMinerState state)
+            {
+                foreach (long amount in new[] { state.Cash, state.Target })
+                {
+                    string digits = amount.ToString();
+                    var value = modal.Find("Dialog panel/Result amounts/" + digits).GetComponent<Text>();
+                    var glyphs = value.cachedTextGenerator;
+                    Require(glyphs.lineCount == 1 && glyphs.characterCountVisible == digits.Length,
+                        "Every digit of the terminal amount renders on one line: " + digits);
+                    var mesh = value.canvasRenderer.GetMesh();
+                    Require(mesh != null && mesh.vertexCount >= digits.Length * 4,
+                        "Every numeric glyph has rendered geometry: " + digits + " vertices=" + (mesh == null ? 0 : mesh.vertexCount));
+                    var row = (RectTransform)value.transform.parent;
+                    var bounds = row.rect;
+                    float leftmost = float.PositiveInfinity, rightmost = float.NegativeInfinity;
+                    foreach (var vertex in mesh.vertices)
+                    {
+                        float x = row.InverseTransformPoint(value.transform.TransformPoint(vertex)).x;
+                        leftmost = Mathf.Min(leftmost, x);
+                        rightmost = Mathf.Max(rightmost, x);
+                    }
+                    Require(leftmost >= bounds.xMin + 2 && rightmost <= bounds.xMax - 2 && leftmost < rightmost,
+                        "All rendered digits lie inside the visible amounts card: " + digits + " ink=[" + leftmost + "," + rightmost +
+                        "] card=[" + bounds.xMin + "," + bounds.xMax + "] vertices=" + mesh.vertexCount);
+                    Report.AppendLine("RESULT_DIGITS " + Screen.width + "x" + Screen.height + " text=" + digits + " lines=" +
+                        glyphs.lineCount + " characters=" + glyphs.characterCountVisible + " vertices=" + mesh.vertexCount +
+                        " inkInCard=" + leftmost + ".." + rightmost + " cardWidth=" + bounds.width + " meshBoundsX=" +
+                        mesh.bounds.min.x + ".." + mesh.bounds.max.x + " textRectX=" + value.rectTransform.rect.xMin + ".." + value.rectTransform.rect.xMax);
+
+                }
+            }
+
             private void CheckNativeCollection(GoldMinerSceneView scene, GoldMinerRunSnapshot initial, GoldMinerMode mode)
             {
                 var game = new GoldMinerGame(initial);
@@ -575,6 +705,84 @@ namespace XanaduYonder.EditorTools
                     "Tapping the orientation error shade returns to the lobby without requesting rotation again");
             }
 
+            public IEnumerator CheckRestoredRunDrawingFailure(GoldMinerMode mode)
+            {
+                var current = Get<GoldMinerSession>(Page, "session");
+                current.EnterMode(mode);
+                Page.Save();
+                string committed = File.ReadAllText(Store.SavePath);
+                var session = new GoldMinerSession(Store.Load(out _));
+                Set(Page, "session", session);
+                var originalArt = Get<GoldMinerArtwork>(Page, "art");
+                bool missing = true;
+                // HUD is requested after the mine background, scene and touch router have been built.
+                var injectedArt = new GoldMinerArtwork(key => missing && key == "GoldMiner/objects/ui_gold_coin"
+                    ? Array.Empty<Sprite>() : Resources.LoadAll<Sprite>(key));
+                Set(Page, "art", injectedArt);
+                try
+                {
+                    Invoke(Page, "ChooseMode", mode, false);
+                    var orientation = Get<GoldMinerOrientationScope>(Page, "orientation");
+                    Require(orientation.IsPending, "Continuing a stored mine waits for its actual orientation handoff");
+                    Invoke(orientation, "Complete", true);
+                    yield return null;
+                    Require(Button("重试").isActiveAndEnabled && Button("返回模式").isActiveAndEnabled &&
+                        Get<RectTransform>(Page, "view").Find("Gold Miner recovery background") != null &&
+                        Get<GoldMinerInputRouter>(Page, "input") == null && Get<GoldMinerSceneView>(Page, "scene") == null,
+                        "A partially built restored mine is replaced with independent recovery controls");
+                    Capture(mode.ToString().ToLowerInvariant() + "-restored-run-art-error");
+                    missing = false;
+                    if (mode == GoldMinerMode.Solo)
+                    {
+                        yield return Click(Button("返回模式"));
+                        for (int i = 0; i < 6; i++) yield return null;
+                        Require(Get<bool>(Page, "selecting") && Button("‹ 大厅").isActiveAndEnabled,
+                            "Returning from a missing saved mine reopens mode selection");
+                    }
+                    else
+                    {
+                        yield return Click(Button("重试"));
+                        Require(Get<GoldMinerSceneView>(Page, "scene") != null &&
+                            session.GetStateSnapshot().Phase == GoldMinerPhase.Ready,
+                            "Retry reconstructs the same stored mine after the artwork is available");
+                        Invoke(Page, "ShowSelection");
+                    }
+                    Require(File.ReadAllText(Store.SavePath) == committed && GoldMinerSaveCodec.Encode(session.GetSnapshot()) == committed,
+                        "Neither missing artwork, returning nor retrying changes the saved run, other mode or transaction sequence");
+                }
+                finally { Set(Page, "art", originalArt); injectedArt.Dispose(); }
+            }
+
+            public IEnumerator CheckMissingSelectionArtwork()
+            {
+                string missing = "GoldMiner/ui/gold-miner-wordmark-v2";
+                var art = new GoldMinerArtwork(key => key == missing ? Array.Empty<Sprite>() : Resources.LoadAll<Sprite>(key));
+                Set(Page, "art", art);
+                Invoke(shell, "EnterGoldMiner");
+                var orientation = Get<GoldMinerOrientationScope>(Page, "orientation");
+                Require(orientation.IsPending, "The waiting screen reaches the real portrait handoff before the mode artwork is requested.");
+                Invoke(orientation, "Complete", true);
+                yield return null;
+                Require(Button("重试").isActiveAndEnabled && Get<RectTransform>(Page, "view").Find("Gold Miner recovery background") != null,
+                    "Missing selection artwork after rotation presents a usable error without depending on the broken asset.");
+                var session = Get<GoldMinerSession>(Page, "session");
+                string solo = session.GetSnapshot().Solo.RunId, coop = session.GetSnapshot().Coop.RunId;
+                Capture("selection-resource-error");
+                missing = null;
+                yield return Click(Button("重试"));
+                for (int i = 0; i < 6; i++) yield return null;
+                Require(Button("‹ 大厅").isActiveAndEnabled && Get<RectTransform>(Page, "modal") == null,
+                    "Retry renders the repaired production mode selector.");
+                missing = "GoldMiner/backgrounds/bg-mode-select";
+                Invoke(Page, "ShowSelection");
+                yield return null;
+                Require(Button("返回大厅").isActiveAndEnabled, "Even the waiting background may be absent.");
+                yield return Click(Button("返回大厅"));
+                Require(!Get<bool>(Page, "visible") && Lobby.activeSelf && Screen.orientation == PriorOrientation &&
+                    session.GetSnapshot().Solo.RunId == solo && session.GetSnapshot().Coop.RunId == coop,
+                    "Leaving the recovery view restores orientation and both saved runs.");
+            }
+
             public IEnumerator CheckUnreadableProgress()
             {
                 string damagedDirectory = Path.Combine(directory, "recovery-fixture");
@@ -617,7 +825,12 @@ namespace XanaduYonder.EditorTools
                     retained.Current.LevelIndex == run.Current.LevelIndex, "Cancelling a new challenge retains its original run and level");
             }
 
-            public void Size(int width, int height) { sizes.Set(width, height); }
+            public void Size(int width, int height)
+            {
+                // The Editor update observer can see the editor window's previous size between player frames.
+                DialogScreenshotAudit.SetGameViewSize(canvas, new Vector2Int(width, height));
+                sizes.Set(width, height);
+            }
 
             public Button Button(string title, Transform scope = null)
             {
@@ -640,6 +853,8 @@ namespace XanaduYonder.EditorTools
                 yield return null;
                 yield return null;
                 DialogSheetGeometryChecks.CompletePresentation(Owner.transform);
+                var window = button.GetComponentInParent<DialogFocusScope>();
+                if (window != null) DialogFocusScope.ObserveVisible(window.transform);
                 Require(button.interactable, "Button is enabled: " + button.name);
                 button.GetComponentInParent<DialogSheetLayout>()?.Reveal(button.GetComponent<RectTransform>());
                 Canvas.ForceUpdateCanvases();
@@ -1409,6 +1624,7 @@ namespace XanaduYonder.EditorTools
 
             public void Dispose()
             {
+                DialogScreenshotAudit.SetGameViewSize(canvas, null);
                 if (Page != null) Page.Leave();
                 if (Owner != null) Object.DestroyImmediate(Owner);
                 sizes.Dispose();

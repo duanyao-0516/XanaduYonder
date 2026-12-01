@@ -1,30 +1,13 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using XanaduYonder.Core;
-using XanaduYonder.Core.Sokoban;
-using XanaduYonder.Core.GoldMiner;
-using XanaduYonder.Core.LinkMatch;
-using XanaduYonder.Runtime.Jump;
-using XanaduYonder.Runtime.Sheep;
-using XanaduYonder.Runtime.Idiom;
 using XanaduYonder.Runtime.Feihualing;
-using XanaduYonder.Runtime.Watermelon;
-using XanaduYonder.Runtime.Sudoku;
 using XanaduYonder.Runtime.Dino;
-using XanaduYonder.Runtime.Minesweeper;
 using XanaduYonder.Runtime.HappyBall;
-using XanaduYonder.Runtime.Zuma;
-using XanaduYonder.Runtime.Gomoku;
-using XanaduYonder.Runtime.Sokoban;
-using XanaduYonder.Runtime.LinkMatch;
-using XanaduYonder.Runtime.GoldMiner;
 using XanaduYonder.Runtime.Tetris;
-using XanaduYonder.Core.Tetris;
-using XanaduYonder.Runtime.SlidingPuzzle;
 using XanaduYonder.Runtime.FlappyBird;
 
 namespace XanaduYonder.Runtime
@@ -42,7 +25,6 @@ namespace XanaduYonder.Runtime
         private SaveData data;
         private LocalSaveStore store;
         private RectTransform canvasRoot;
-        private readonly List<KeyValuePair<Selectable, Selectable.Transition>> landscapeHostTransitions = new List<KeyValuePair<Selectable, Selectable.Transition>>();
         private RectTransform frame;
         private GameObject lobbyPage;
         private ScrollRect lobbyScroll;
@@ -55,30 +37,7 @@ namespace XanaduYonder.Runtime
         private GameFeedback feedback;
         private Text scoreText;
         private Text bestText;
-        private JumpPage jumpPage;
-        private SheepPage sheepPage;
-        private IdiomPage idiomPage;
         private FeihualingPage feihualingPage;
-        private WatermelonPage watermelonPage;
-        private SudokuPage sudokuPage;
-        private DinoPage dinoPage;
-        private DinoSaveData dinoPreview;
-        private MinesweeperPage minesweeperPage;
-        private ZumaPage zumaPage;
-        private HappyBallPage happyBallPage;
-        private long happyBallBest;
-        private GomokuPage gomokuPage;
-        private SlidingPuzzlePage slidingPuzzlePage;
-        private SokobanPage sokobanPage;
-        private LinkMatchPage linkMatchPage;
-        private GoldMinerPage goldMinerPage;
-        private GoldMinerRootSnapshot goldMinerPreview;
-        private TetrisPage tetrisPage;
-        private TetrisLoadResult tetrisPreview;
-        private FlappyBirdPage flappyBirdPage;
-        private Sprite flappyLobbySprite;
-        private long flappyBest;
-        private string flappyLoadWarning;
         private Text status;
         private Text lobbyStatus;
         private enum Page { Lobby, Game2048, Jump, Sheep, Idiom, Sudoku, Watermelon, Minesweeper, Zuma, Dino, Gomoku, HappyBall, Sokoban, GoldMiner, SlidingPuzzle, Tetris, FlappyBird, LinkMatch, AircraftFire, Snake, BakeryBasket, ClassicBoards, Feihualing }
@@ -127,6 +86,7 @@ namespace XanaduYonder.Runtime
             data = store.Load(out saveWarning);
             tetrisPreview = new TetrisSaveStore(Application.persistentDataPath).Load();
             happyBallBest = new HappyBallSaveStore(Application.persistentDataPath).Load(out var happyBallWarning)?.BestScore ?? 0;
+            bool initializeHostSave = data == null || saveWarning != null;
             if (data == null) data = new SaveData { Game = new Game2048(random).GetSnapshot() };
             LoadAircraftFireRecord();
             flappyBest = new FlappySaveStore(Application.persistentDataPath).Load(out flappyLoadWarning).BestScore;
@@ -136,20 +96,11 @@ namespace XanaduYonder.Runtime
             feedback = gameObject.AddComponent<GameFeedback>();
             BuildCanvas();
             BuildLobby();
-            BuildGame();
-            BuildJump();
-            BuildSheep();
-            BuildSudoku();
-            BuildMinesweeper();
-            BuildZuma();
-            BuildGomoku();
-            BuildSokoban();
-            BuildSlidingPuzzle();
-            BuildLinkMatch();
-            BuildSnake();
+            LoadLobbyRecords();
             var statusBand = UiFactory.Band(frame, "Status", 1278, 34, 1);
             status = UiFactory.Label(statusBand, "", 56, 0, 608, 34, 18, UiFactory.Muted, TextAnchor.MiddleCenter);
             ShowLobby();
+            if (initializeHostSave) SaveHostData();
             SetStatus(saveWarning ?? "所有玩法离线可用 · 对局或最高纪录自动保存");
             startupComplete = true;
             RestoreWebGamePendingPreferences();
@@ -180,125 +131,6 @@ namespace XanaduYonder.Runtime
             if (FindFirstObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
         }
 
-        private void EnterGoldMiner()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            flappyBirdPage?.Leave();
-            tetrisPage?.Leave();
-            slidingPuzzlePage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            minesweeperPage?.Leave();
-            StopAnimation();
-            CloseModal();
-            jumpPage.Leave();
-            sheepPage.Leave();
-            sudokuPage.Leave();
-            idiomPage?.Leave();
-            watermelonPage?.Leave();
-            if (goldMinerPage == null)
-            {
-                // This independent canvas owns full-screen landscape and its own safe area.
-                var root = new GameObject("Gold Miner page", typeof(RectTransform));
-                root.transform.SetParent(transform, false);
-                goldMinerPage = root.AddComponent<GoldMinerPage>();
-                goldMinerPage.Initialize(ShowLobby, () => data.SoundEnabled, () => data.HapticsEnabled,
-                    value => SetFeedbackSetting(true, value),
-                    value => SetFeedbackSetting(false, value),
-                    () => feedback.Land(false, false, data.HapticsEnabled));
-                goldMinerPage.Changed += RefreshGoldMinerRecord;
-            }
-            activePage = Page.GoldMiner;
-            frame.gameObject.SetActive(false);
-            goldMinerPage.SetForeground(focused, paused);
-            goldMinerPage.Enter();
-        }
-
-        private void RefreshGoldMinerRecord()
-        {
-            if (lobbyView == null) return;
-            var progress = goldMinerPage != null ? goldMinerPage.GetProgressSnapshot() : null;
-            if (progress == null)
-            {
-                if (goldMinerPreview == null)
-                {
-                    string ignored;
-                    goldMinerPreview = new GoldMinerSaveStore(Application.persistentDataPath).Load(out ignored) ?? new GoldMinerRootSnapshot();
-                }
-                progress = goldMinerPreview;
-            }
-            var solo = progress.GetRecord(GoldMinerMode.Solo, GoldMinerBalanceProfile.Source);
-            var coop = progress.GetRecord(GoldMinerMode.Coop, GoldMinerBalanceProfile.Source);
-            if (solo.BestClearedLevel == 0 && coop.BestClearedLevel == 0) return;
-            lobbyView.SetRecord("gold-miner", "原版纪录 · 单人 " + solo.BestClearedLevel + " 关 · 双人 " + coop.BestClearedLevel + "/30 关",
-                "单人 " + solo.BestClearedLevel + " · 双人 " + coop.BestClearedLevel + "/30");
-        }
-
-        private void EnterDino()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            StopAnimation(); CloseModal();
-            minesweeperPage?.Leave();
-            sudokuPage.Leave(); jumpPage.Leave(); sheepPage.Leave();
-            idiomPage?.Leave(); watermelonPage?.Leave();
-            SetActivePage(Page.Dino);
-            if (status != null) status.gameObject.SetActive(false);
-            if (dinoPage == null)
-            {
-                var pageRoot = UiFactory.Rect(canvasRoot, "Dino page", 0, 0, 720, 1320);
-                dinoPage = pageRoot.gameObject.AddComponent<DinoPage>();
-                dinoPage.Initialize(pageRoot, canvasRoot, ShowLobby, RequestDinoOrientation,
-                    () => activePage == Page.Dino && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled,
-                    () => SetFeedbackSetting(true, !data.SoundEnabled),
-                    () => SetFeedbackSetting(false, !data.HapticsEnabled));
-                dinoPage.Changed += RefreshDinoRecord;
-            }
-            dinoPage.transform.SetAsLastSibling();
-            dinoPage.Enter();
-        }
-
-        private void RequestDinoOrientation(bool landscape)
-        {
-            Screen.orientation = landscape
-                ? (Input.deviceOrientation == DeviceOrientation.LandscapeRight ? ScreenOrientation.LandscapeRight : ScreenOrientation.LandscapeLeft)
-                : ScreenOrientation.Portrait;
-        }
-
-        private void RefreshDinoRecord()
-        {
-            if (lobbyView == null) return;
-            long portrait = dinoPage != null ? dinoPage.PortraitBest : dinoPreview == null ? 0 : dinoPreview.BestPortraitScore;
-            long landscape = dinoPage != null ? dinoPage.LandscapeBest : dinoPreview == null ? 0 : dinoPreview.BestLandscapeScore;
-            lobbyView.SetRecord("dino", "竖屏最高 " + portrait + " · 横屏最高 " + landscape, "最高 " + Math.Max(portrait, landscape) + " 分");
-        }
-
-        private void BuildIdiom()
-        {
-            if (idiomPage != null) return;
-            var root = UiFactory.Rect(frame, "Idiom page", 0, 0, 720, 1320);
-            UiFactory.Stretch(root);
-            idiomPage = root.gameObject.AddComponent<IdiomPage>();
-            idiomPage.Initialize(root, ShowLobby,
-                () => activePage == Page.Idiom && modal == null && !paused &&
-                    (focused || (idiomPage.KeyboardVisible && idiomPage.KeyboardForeground)),
-                SetStatus, OpenTextGameModal, CloseModal, CreateSheet);
-            idiomPage.Changed += RefreshIdiomRecord;
-        }
-
         private RectTransform OpenTextGameModal(string title, float height, Action back)
         {
             var panel = CreateModal(title, height, back);
@@ -306,156 +138,11 @@ namespace XanaduYonder.Runtime
             return panel;
         }
 
-        private void RefreshIdiomRecord()
-        {
-            if (idiomPage != null) lobbyView?.SetRecord("idiom", idiomPage.BestLabel, "同字 / 同音");
-        }
-
-        private void EnterIdiom()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            minesweeperPage?.Leave();
-            sudokuPage.Leave();
-            StopAnimation();
-            CloseModal();
-            jumpPage.Leave();
-            sheepPage.Leave();
-            watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = true;
-            SetActivePage(Page.Idiom);
-            BuildIdiom();
-            if (status != null) status.gameObject.SetActive(false);
-            idiomPage.Enter();
-        }
-
-        private void EnterWatermelon()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            minesweeperPage?.Leave();
-            sudokuPage.Leave();
-            StopAnimation();
-            CloseModal();
-            jumpPage.Leave();
-            sheepPage.Leave();
-            idiomPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
-            SetActivePage(Page.Watermelon);
-            if (watermelonPage == null)
-            {
-                var root = UiFactory.Rect(frame, "Watermelon page", 0, 0, 720, 1320);
-                UiFactory.Stretch(root);
-                watermelonPage = root.gameObject.AddComponent<WatermelonPage>();
-                watermelonPage.Initialize(root, ShowLobby, OpenSettings,
-                    () => activePage == Page.Watermelon && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog, OpenGameModal, CloseModal);
-                watermelonPage.Changed += RefreshWatermelonRecord;
-            }
-            if (status != null) status.gameObject.SetActive(true);
-            watermelonPage.Enter();
-        }
-
         private RectTransform OpenGameModal(string title, float height, Action back)
         {
             var panel = CreateModal(title, height);
             SetModalBack(back);
             return panel;
-        }
-
-        private void RefreshWatermelonRecord()
-        {
-            if (watermelonPage != null) lobbyView?.SetRecord("watermelon", "你的最高纪录 " + watermelonPage.BestScore + " · 三种主题", "最高 " + watermelonPage.BestScore + " 分");
-        }
-
-        private void BuildZuma()
-        {
-            // Keep the session host active when either canvas is hidden, so lifecycle saves still run.
-            var host = new GameObject("Zuma session host");
-            host.transform.SetParent(transform, false);
-            zumaPage = host.AddComponent<ZumaPage>();
-            zumaPage.Initialize(FinishZumaExit, () => data.SoundEnabled, () => data.HapticsEnabled,
-                SetFeedbackSetting, feedback);
-            zumaPage.PresentationReady += () => { if (activePage == Page.Zuma) canvasRoot.gameObject.SetActive(false); };
-        }
-
-        private void EnterZuma()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            if (activePage == Page.Zuma) return;
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            StopAnimation();
-            CloseModal();
-            jumpPage.Leave();
-            sheepPage.Leave();
-            sudokuPage.Leave();
-            minesweeperPage.Leave();
-            idiomPage?.Leave();
-            watermelonPage?.Leave();
-            Save();
-            activePage = Page.Zuma;
-            // Keep the lobby visible while Android rotates; the complete Zuma page hides it.
-            SetLandscapeHostInput(false);
-            zumaPage.Enter();
-        }
-
-        private void FinishZumaExit()
-        {
-            activePage = Page.Lobby;
-            SetLandscapeHostInput(true);
-            canvasRoot.gameObject.SetActive(true);
-            ShowLobby();
-        }
-
-        private void SetLandscapeHostInput(bool enabled)
-        {
-            var interaction = canvasRoot.GetComponent<CanvasGroup>();
-            if (interaction == null) interaction = canvasRoot.gameObject.AddComponent<CanvasGroup>();
-            if (!enabled)
-            {
-                landscapeHostTransitions.Clear();
-                foreach (var control in canvasRoot.GetComponentsInChildren<Selectable>())
-                {
-                    landscapeHostTransitions.Add(new KeyValuePair<Selectable, Selectable.Transition>(control, control.transition));
-                    control.transition = Selectable.Transition.None;
-                }
-                interaction.interactable = false;
-                if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
-            }
-            else
-            {
-                interaction.interactable = true;
-                foreach (var entry in landscapeHostTransitions) if (entry.Key != null) entry.Key.transition = entry.Value;
-                landscapeHostTransitions.Clear();
-            }
-            canvasRoot.GetComponent<GraphicRaycaster>().enabled = enabled;
         }
 
         private bool SetFeedbackSetting(bool soundSetting, bool enabled)
@@ -467,538 +154,52 @@ namespace XanaduYonder.Runtime
             return !saveFailed;
         }
 
-        private void BuildJump()
-        {
-            var root = UiFactory.Rect(frame, "Jump page", 0, 0, 720, 1320);
-            UiFactory.Stretch(root);
-            jumpPage = root.gameObject.AddComponent<JumpPage>();
-            jumpPage.Initialize(root, ShowLobby, OpenSettings,
-                () => activePage == Page.Jump && modal == null && !paused && focused,
-                () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus,
-                (title, message, primary, confirm, secondary, cancel, outside) =>
-                    ShowMessageDialog(title, message, primary, confirm, secondary, cancel, false, outside));
-            jumpPage.Changed += RefreshJumpBest;
-            jumpPage.Leave();
-        }
-
-        private void RefreshJumpBest() { lobbyView?.SetRecord("jump", "你的最高纪录 " + jumpPage.BestScore, "最高 " + jumpPage.BestScore + " 分"); }
-
-        private void BuildSheep()
-        {
-            var root = UiFactory.Rect(frame, "Sheep page", 0, 0, 720, 1320);
-            UiFactory.Stretch(root);
-            sheepPage = root.gameObject.AddComponent<SheepPage>();
-            sheepPage.Initialize(root, ShowLobby, AddFeedbackControls,
-                () => activePage == Page.Sheep && modal == null && !paused && focused,
-                () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog, OpenSheepModal, CloseModal, CreateSheet);
-            sheepPage.Changed += RefreshSheepRecord;
-            sheepPage.Leave();
-        }
-
-        private RectTransform OpenSheepModal(string title, float height, Action back)
-        {
-            var panel = CreateReadingModal(title, height);
-            SetModalBack(back);
-            return panel;
-        }
-
-        private void RefreshSheepRecord() { lobbyView?.SetRecord("sheep", "通关 " + sheepPage.CompletedRuns + " 次 · 无尽最高 " + sheepPage.EndlessBest, "已通关 " + sheepPage.CompletedRuns + " 次"); }
-
-        private void BuildSudoku()
-        {
-            var root = UiFactory.Rect(frame, "Sudoku page", 0, 0, 720, 1320);
-            UiFactory.Stretch(root);
-            sudokuPage = root.gameObject.AddComponent<SudokuPage>();
-            sudokuPage.Initialize(root, ShowLobby, OpenSettings,
-                () => activePage == Page.Sudoku && modal == null && !paused && focused,
-                () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus);
-            sudokuPage.Changed += RefreshSudokuRecord;
-            sudokuPage.Leave();
-        }
-
-        private void RefreshSudokuRecord()
-        {
-            lobbyView?.SetRecord("sudoku", SudokuSummary(sudokuPage.CompletedCount,
-                sudokuPage.CompletedCountForDifficulty(0), sudokuPage.CompletedCountForDifficulty(1),
-                sudokuPage.CompletedCountForDifficulty(2), sudokuPage.CompletedCountForDifficulty(3)), "已完成 " + sudokuPage.CompletedCount + " 关");
-        }
-
-        private static string SudokuSummary(int completed, int beginner, int easy, int medium, int hard)
-        {
-            return "已完成 " + completed + "/2000 · 入门 " + beginner + " · 简单 " + easy +
-                " · 中等 " + medium + " · 困难 " + hard;
-        }
-
-        private void BuildSokoban(SokobanCatalog initialCatalog = null, SokobanProfile initialProfile = null, SokobanSaveStore initialStore = null)
-        {
-            var safeFrame = frame.GetComponent<SafeDesignFrame>();
-            bool previousWidthOnly = safeFrame.WidthOnly;
-            try
-            {
-                // Construct at the same 720-wide coordinate system used on entry, including short screens.
-                safeFrame.WidthOnly = true;
-                var root = UiFactory.Rect(frame, "Sokoban page", 0, 0, 720, 1320);
-                UiFactory.Stretch(root);
-                sokobanPage = root.gameObject.AddComponent<SokobanPage>();
-                sokobanPage.Initialize(root, ShowLobby, after => OpenSettings(after),
-                    () => activePage == Page.Sokoban && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus,
-                    initialCatalog, initialProfile, initialStore);
-                sokobanPage.Changed += RefreshSokobanRecord;
-                sokobanPage.Leave();
-            }
-            finally { safeFrame.WidthOnly = previousWidthOnly; }
-        }
-
-        private void RefreshSokobanRecord()
-        {
-            if (sokobanPage != null && lobbyView != null)
-                lobbyView.SetRecord("sokoban", "已完成 " + sokobanPage.CompletedCount + "/108 关 · 随时撤回", "已完成 " + sokobanPage.CompletedCount + " 关");
-        }
-
-        private void EnterSokoban()
-        {
-            snakePage?.Leave();
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            happyBallPage?.Leave(); gomokuPage?.Leave(); dinoPage?.Leave();
-            StopAnimation(); CloseModal(); minesweeperPage.Leave(); sudokuPage.Leave();
-            jumpPage.Leave(); sheepPage.Leave(); idiomPage?.Leave(); watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = true;
-            SetActivePage(Page.Sokoban);
-            if (status != null) status.gameObject.SetActive(false);
-            sokobanPage.Enter();
-            SetStatus("");
-        }
-
-        private void BuildSlidingPuzzle(SlidingPuzzleProfile initialProfile = null, SlidingPuzzleSaveStore initialStore = null)
-        {
-            var safeFrame = frame.GetComponent<SafeDesignFrame>();
-            bool previous = safeFrame.WidthOnly;
-            try
-            {
-                safeFrame.WidthOnly = true;
-                var root = UiFactory.Rect(frame, "SlidingPuzzle page", 0, 0, 720, 1320);
-                UiFactory.Stretch(root);
-                slidingPuzzlePage = root.gameObject.AddComponent<SlidingPuzzlePage>();
-                slidingPuzzlePage.Initialize(root, ShowLobby, after => OpenSettings(after),
-                    () => activePage == Page.SlidingPuzzle && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, initialProfile, initialStore);
-                slidingPuzzlePage.Changed += RefreshSlidingPuzzleRecord;
-                slidingPuzzlePage.Leave();
-            }
-            finally { safeFrame.WidthOnly = previous; }
-        }
-
-        private void RefreshSlidingPuzzleRecord()
-        {
-            if (slidingPuzzlePage != null && lobbyView != null)
-                lobbyView.SetRecord("sliding-puzzle", "自由拼图 / 解锁闯关 · 已完成 " + slidingPuzzlePage.CompletedCount + "/18 关", "已完成 " + slidingPuzzlePage.CompletedCount + " 关");
-        }
-
-        private void EnterSlidingPuzzle()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            flappyBirdPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            snakePage?.Leave();
-            sokobanPage?.Leave(); happyBallPage?.Leave(); gomokuPage?.Leave(); dinoPage?.Leave();
-            StopAnimation(); CloseModal(); minesweeperPage?.Leave(); sudokuPage?.Leave();
-            jumpPage?.Leave(); sheepPage?.Leave(); idiomPage?.Leave(); watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = true;
-            SetActivePage(Page.SlidingPuzzle);
-            if (status != null) status.gameObject.SetActive(false);
-            slidingPuzzlePage.Enter(); SetStatus("");
-        }
-
-        private void BuildLinkMatch(LinkMatchProfile initialProfile = null, LinkMatchSaveStore initialStore = null)
-        {
-            var safeFrame = frame.GetComponent<SafeDesignFrame>();
-            bool previousWidthOnly = safeFrame.WidthOnly;
-            try
-            {
-                safeFrame.WidthOnly = true;
-                var root = UiFactory.Rect(frame, "Link Match page", 0, 0, 720, 1320);
-                UiFactory.Stretch(root);
-                linkMatchPage = root.gameObject.AddComponent<LinkMatchPage>();
-                linkMatchPage.Initialize(root, ShowLobby, after => OpenSettings(after),
-                    () => activePage == Page.LinkMatch && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus,
-                    initialProfile, initialStore);
-                linkMatchPage.RetryHostSave = SaveHostData;
-                linkMatchPage.Changed += RefreshLinkMatchRecord;
-                linkMatchPage.Leave();
-            }
-            finally { safeFrame.WidthOnly = previousWidthOnly; }
-        }
-
-        private void RefreshLinkMatchRecord()
-        {
-            if (linkMatchPage != null && lobbyView != null)
-                lobbyView.SetRecord("link-match", linkMatchPage.CompletedCount == 0
-                    ? "轻松 / 挑战 · 五档棋盘"
-                    : "已完成 " + linkMatchPage.CompletedCount + "/" + (LinkMatchLevel.Count * 2) + " 关 · 轻松 / 挑战", linkMatchPage.CompletedCount == 0 ? "轻松 / 挑战" : "已完成 " + linkMatchPage.CompletedCount + " 关");
-        }
-
-        private void EnterLinkMatch()
-        {
-            LeaveAircraftFire();
-            flappyBirdPage?.Leave(); tetrisPage?.Leave(); slidingPuzzlePage?.Leave(); LeaveGoldMiner();
-            snakePage?.Leave();
-            sokobanPage?.Leave(); happyBallPage?.Leave(); gomokuPage?.Leave(); dinoPage?.Leave();
-            StopAnimation(); CloseModal(); minesweeperPage.Leave(); sudokuPage.Leave();
-            jumpPage.Leave(); sheepPage.Leave(); idiomPage?.Leave(); watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = true;
-            SetActivePage(Page.LinkMatch);
-            if (status != null) status.gameObject.SetActive(false);
-            linkMatchPage.SetForeground(!paused && focused);
-            linkMatchPage.SetHostSaveWarning(saveFailed ? saveWarning : null);
-            linkMatchPage.Enter();
-            SetStatus("");
-        }
-
-        private void BuildMinesweeper()
-        {
-            var root = UiFactory.Rect(frame, "Minesweeper page", 0, 0, 720, 1320);
-            UiFactory.Stretch(root);
-            minesweeperPage = root.gameObject.AddComponent<MinesweeperPage>();
-            minesweeperPage.Initialize(root, ShowLobby, after => OpenSettings(after),
-                () => activePage == Page.Minesweeper && modal == null && !paused && focused,
-                () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus,
-                full => { if (status != null && activePage == Page.Minesweeper) status.gameObject.SetActive(!full); });
-            minesweeperPage.Changed += RefreshMinesweeperRecord;
-            minesweeperPage.Leave();
-        }
-
-        private void EnterHappyBall()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            gomokuPage?.Leave(); dinoPage?.Leave();
-            StopAnimation(); CloseModal();
-            minesweeperPage.Leave(); sudokuPage.Leave(); jumpPage.Leave(); sheepPage.Leave();
-            idiomPage?.Leave(); watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
-            SetActivePage(Page.HappyBall);
-            if (status != null) status.gameObject.SetActive(false);
-            if (happyBallPage == null)
-            {
-                var root = UiFactory.Rect(frame, "HappyBall page", 0, 0, 720, 1320);
-                UiFactory.Stretch(root);
-                happyBallPage = root.gameObject.AddComponent<HappyBallPage>();
-                happyBallPage.Initialize(root, ShowLobby, after => OpenSettings(after),
-                    () => activePage == Page.HappyBall && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog);
-                happyBallPage.Changed += RefreshHappyBallRecord;
-            }
-            happyBallPage.SetForeground(!paused && focused);
-            happyBallPage.SetHostSaveWarning(saveFailed ? saveWarning : null);
-            happyBallPage.Enter();
-        }
-
-        private void EnterTetris()
-        {
-            snakePage?.Leave();
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            flappyBirdPage?.Leave();
-            slidingPuzzlePage?.Leave();
-            LeaveGoldMiner(); sokobanPage?.Leave(); happyBallPage?.Leave(); gomokuPage?.Leave(); dinoPage?.Leave();
-            StopAnimation(); CloseModal(); minesweeperPage.Leave(); sudokuPage.Leave(); jumpPage.Leave(); sheepPage.Leave();
-            idiomPage?.Leave(); watermelonPage?.Leave();
-            var safeFrame = frame.GetComponent<SafeDesignFrame>();
-            safeFrame.WidthOnly = true;
-            SetActivePage(Page.Tetris);
-            if (status != null) status.gameObject.SetActive(false);
-            if (tetrisPage == null)
-            {
-                RectTransform root = null;
-                try
-                {
-                    root = UiFactory.Rect(frame, "Tetris page", 0, 0, 720, 1320); UiFactory.Stretch(root);
-                    Canvas.ForceUpdateCanvases();
-                    tetrisPage = root.gameObject.AddComponent<TetrisPage>();
-                    tetrisPage.Initialize(root, ShowLobby, after => OpenSettings(after),
-                        () => activePage == Page.Tetris && modal == null && !paused && focused,
-                        () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog);
-                    tetrisPage.Changed += RefreshTetrisRecord;
-                }
-                catch (Exception error)
-                {
-                    if (root != null) { root.gameObject.SetActive(false); Destroy(root.gameObject); }
-                    tetrisPage = null; ShowLobby();
-                    SetStatus("俄罗斯方块暂时无法打开，请重试。"); Debug.LogException(error); return;
-                }
-            }
-            tetrisPage.SetForeground(!paused && focused); tetrisPage.SetHostSaveWarning(saveFailed ? saveWarning : null);
-            tetrisPage.Enter(); RefreshTetrisRecord();
-        }
-
-        private void RefreshTetrisRecord()
-        {
-            if (lobbyView == null) return;
-            long best = tetrisPage != null ? tetrisPage.BestScore : tetrisPreview?.Data?.BestScore ?? 0;
-            bool readable = tetrisPage != null ? tetrisPage.CanReadRecord : tetrisPreview != null && tetrisPreview.CanWrite;
-            lobbyView.SetRecord("tetris", readable ? "你的最高纪录 " + best : "存档暂不可用 · 进入查看详情", readable ? "最高 " + best + " 分" : "存档暂不可用");
-        }
-
-        private void EnterFlappyBird()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave(); happyBallPage?.Leave(); gomokuPage?.Leave(); dinoPage?.Leave();
-            StopAnimation(); CloseModal(); minesweeperPage.Leave(); sudokuPage.Leave();
-            jumpPage.Leave(); sheepPage.Leave(); idiomPage?.Leave(); watermelonPage?.Leave();
-            Screen.orientation = ScreenOrientation.Portrait;
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = true;
-            SetActivePage(Page.FlappyBird);
-            if (status != null) status.gameObject.SetActive(false);
-            if (flappyBirdPage == null)
-            {
-                var root = UiFactory.Rect(frame, "FlappyBird page", 0, 0, 720, 1320);
-                UiFactory.Stretch(root);
-                flappyBirdPage = root.gameObject.AddComponent<FlappyBirdPage>();
-                flappyBirdPage.Initialize(root, ShowLobby, after => OpenSettings(after),
-                    () => activePage == Page.FlappyBird && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus);
-                flappyBirdPage.Changed += RefreshFlappyRecord;
-            }
-            flappyBirdPage.SetForeground(!paused && focused);
-            flappyBirdPage.SetHostSaveWarning(saveFailed ? saveWarning : null);
-            flappyBirdPage.Enter();
-            SetStatus("");
-        }
-
-        private void RefreshFlappyRecord()
-        {
-            if (lobbyView == null) return;
-            if (flappyBirdPage != null)
-            {
-                flappyBest = Math.Max(flappyBest, flappyBirdPage.BestScore);
-                flappyLoadWarning = flappyBirdPage.SaveError;
-            }
-            var warning = flappyLoadWarning == null ? "" : " · 未保存";
-            // Keep a save failure visible even when an unusually long score is ellipsized in the compact view.
-            lobbyView.SetRecord("flappy-bird", "最高纪录 " + flappyBest + warning,
-                (flappyLoadWarning == null ? "" : "未保存 · ") + "最高 " + flappyBest + " 分");
-        }
-
-        private void RefreshHappyBallRecord()
-        {
-            if (lobbyView == null) return;
-            if (happyBallPage != null) happyBallBest = Math.Max(happyBallBest, happyBallPage.BestScore);
-            lobbyView.SetRecord("happy-ball", "你的最高纪录 " + happyBallBest, "最高 " + happyBallBest + " 分");
-        }
-
-        private void RefreshMinesweeperRecord()
-        {
-            if (minesweeperPage != null && lobbyView != null)
-                lobbyView.SetRecord("minesweeper", minesweeperPage.CompletedCount == 0 ? "首击安全 · 三档挑战" : "累计胜局 " + minesweeperPage.CompletedCount + " · 三档独立纪录", minesweeperPage.CompletedCount == 0 ? "首击安全 · 三档挑战" : "累计胜局 " + minesweeperPage.CompletedCount);
-        }
-
-        private void BuildGomoku()
-        {
-            var root = UiFactory.Rect(frame, "Gomoku page", 0, 0, 720, 1320);
-            UiFactory.Stretch(root);
-            gomokuPage = root.gameObject.AddComponent<GomokuPage>();
-            gomokuPage.Initialize(root, ShowLobby, after => OpenSettings(after),
-                () => activePage == Page.Gomoku && modal == null && !paused && focused,
-                () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus);
-            gomokuPage.Changed += RefreshGomokuRecord;
-            gomokuPage.Leave();
-        }
-
-        private void RefreshGomokuRecord()
-        {
-            lobbyView?.SetRecord("gomoku", "人机 / 本地双人 · 三档难度", "人机 / 双人");
-        }
-
-        private void EnterGomoku()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            dinoPage?.Leave();
-            StopAnimation(); CloseModal(); minesweeperPage?.Leave(); sudokuPage.Leave(); jumpPage.Leave(); sheepPage.Leave();
-            idiomPage?.Leave(); watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
-            SetActivePage(Page.Gomoku);
-            if (status != null) status.gameObject.SetActive(true);
-            gomokuPage.Enter();
-        }
-
-        private void EnterMinesweeper()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            StopAnimation(); CloseModal(); sudokuPage.Leave(); jumpPage.Leave(); sheepPage.Leave();
-            idiomPage?.Leave(); watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
-            SetActivePage(Page.Minesweeper);
-            if (status != null) status.gameObject.SetActive(true);
-            minesweeperPage.Enter();
-        }
-
-        private void EnterSudoku()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            minesweeperPage?.Leave();
-            StopAnimation(); CloseModal(); jumpPage.Leave(); sheepPage.Leave();
-            idiomPage?.Leave(); watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
-            if (status != null) status.gameObject.SetActive(true);
-            SetActivePage(Page.Sudoku); sudokuPage.Enter();
-        }
-
-        private void EnterSheep()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            minesweeperPage?.Leave();
-            sudokuPage.Leave();
-            StopAnimation();
-            CloseModal();
-            jumpPage.Leave();
-            idiomPage?.Leave();
-            watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
-            if (status != null) status.gameObject.SetActive(true);
-            SetActivePage(Page.Sheep);
-            sheepPage.Enter();
-        }
-
-        private void EnterJump()
-        {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            minesweeperPage?.Leave();
-            sudokuPage.Leave();
-            StopAnimation();
-            CloseModal();
-            sheepPage.Leave();
-            idiomPage?.Leave();
-            watermelonPage?.Leave();
-            frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
-            if (status != null) status.gameObject.SetActive(true);
-            SetActivePage(Page.Jump);
-            jumpPage.Enter();
-        }
-
-        private void BuildGame()
+        private bool BuildGame()
         {
             var root = UiFactory.Rect(frame, "2048 page", 0, 0, 720, 1320);
             UiFactory.Stretch(root);
-            gamePage = root.gameObject;
-            var navigation = UiFactory.Band(root, "Game navigation", 0, 92, 0);
-            UiFactory.NavigationButton(navigation, UiIconKind.Home, ShowLobby);
-            var brand = UiFactory.Label(navigation, "XANADU / YONDER", 226, 34, 278, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
-            ResultPresentation.For(this, root).SetReopenSlot(
-                UiFactory.Rect(navigation, "Result review slot", 244, 34, 232, 58), brand);
-            UiFactory.NavigationButton(navigation, UiIconKind.Book, ShowHelp);
-            UiFactory.NavigationButton(navigation, UiIconKind.Settings, OpenSettings);
-            var introduction = UiFactory.Band(root, "Game introduction", 116, 156, .16f);
-            UiFactory.Label(introduction, "2048", 56, 0, 608, 111, 86, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Label(introduction, "每一次相遇，都让数字更进一步。", 60, 114, 604, 42, 24, UiFactory.Muted);
-            var scores = UiFactory.Band(root, "Game scores", 294, 102, .32f);
-            var score = UiFactory.Panel(scores, "Current score", 56, 0, 296, 102, UiFactory.Hex("E7EDE4"));
-            UiFactory.Label(score.transform, "本局分数", 20, 10, 256, 30, 19, UiFactory.Muted);
-            scoreText = UiFactory.Label(score.transform, "0", 20, 39, 256, 56, 37, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-            var best = UiFactory.Panel(scores, "Best score", 368, 0, 296, 102, UiFactory.Hex("E7EDE4"));
-            UiFactory.Label(best.transform, "最高纪录", 20, 10, 256, 30, 19, UiFactory.Muted);
-            bestText = UiFactory.Label(best.transform, "0", 20, 39, 256, 56, 37, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-            scoreText.resizeTextForBestFit = bestText.resizeTextForBestFit = true;
-            scoreText.resizeTextMinSize = bestText.resizeTextMinSize = 14;
-            scoreText.resizeTextMaxSize = bestText.resizeTextMaxSize = 37;
-            var boardBand = UiFactory.Band(root, "Game board", 422, 608, .48f);
-            var boardImage = UiFactory.Panel(boardBand, "Swipe board", 56, 0, 608, 608, UiFactory.Hex("BBCBB6"));
-            boardImage.raycastTarget = true;
-            board = boardImage.gameObject.AddComponent<BoardView>();
-            board.Initialize(Move, () => CanAcceptMove);
-            var actions = UiFactory.Band(root, "Game actions", 1062, 76, .72f);
-            DialogUi.ActionButton(actions, "重新开始", 212, 0, 296, 76, ConfirmRestart);
-            var instructions = UiFactory.Band(root, "Game instructions", 1170, 44, .86f);
-            UiFactory.Label(instructions, "上下左右滑动，相同数字合并。", 56, 0, 608, 44, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
+            return TryInitializeGameRoot(root.gameObject, () =>
+            {
+                var navigation = UiFactory.Band(root, "Game navigation", 0, 92, 0);
+                UiFactory.NavigationButton(navigation, UiIconKind.Home, ShowLobby);
+                var brand = UiFactory.Label(navigation, "XANADU / YONDER", 226, 34, 278, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
+                ResultPresentation.For(this, root).SetReopenSlot(
+                    UiFactory.Rect(navigation, "Result review slot", 244, 34, 232, 58), brand);
+                UiFactory.NavigationButton(navigation, UiIconKind.Book, ShowHelp);
+                UiFactory.NavigationButton(navigation, UiIconKind.Settings, OpenSettings);
+                var introduction = UiFactory.Band(root, "Game introduction", 116, 156, .16f);
+                UiFactory.Label(introduction, "2048", 56, 0, 608, 111, 86, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+                UiFactory.Label(introduction, "每一次相遇，都让数字更进一步。", 60, 114, 604, 42, 24, UiFactory.Muted);
+                var scores = UiFactory.Band(root, "Game scores", 294, 102, .32f);
+                var score = UiFactory.Panel(scores, "Current score", 56, 0, 296, 102, UiFactory.Hex("E7EDE4"));
+                UiFactory.Label(score.transform, "本局分数", 20, 10, 256, 30, 19, UiFactory.Muted);
+                var currentScore = UiFactory.Label(score.transform, "0", 20, 39, 256, 56, 37, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+                var best = UiFactory.Panel(scores, "Best score", 368, 0, 296, 102, UiFactory.Hex("E7EDE4"));
+                UiFactory.Label(best.transform, "最高纪录", 20, 10, 256, 30, 19, UiFactory.Muted);
+                var record = UiFactory.Label(best.transform, "0", 20, 39, 256, 56, 37, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+                currentScore.resizeTextForBestFit = record.resizeTextForBestFit = true;
+                currentScore.resizeTextMinSize = record.resizeTextMinSize = 14;
+                currentScore.resizeTextMaxSize = record.resizeTextMaxSize = 37;
+                var boardBand = UiFactory.Band(root, "Game board", 422, 608, .48f);
+                var boardImage = UiFactory.Panel(boardBand, "Swipe board", 56, 0, 608, 608, UiFactory.Hex("BBCBB6"));
+                boardImage.raycastTarget = true;
+                var boardView = boardImage.gameObject.AddComponent<BoardView>();
+                boardView.Initialize(Move, () => CanAcceptMove);
+                var actions = UiFactory.Band(root, "Game actions", 1062, 76, .72f);
+                DialogUi.ActionButton(actions, "重新开始", 212, 0, 296, 76, ConfirmRestart);
+                var instructions = UiFactory.Band(root, "Game instructions", 1170, 44, .86f);
+                UiFactory.Label(instructions, "上下左右滑动，相同数字合并。", 56, 0, 608, 44, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
+                scoreText = currentScore;
+                bestText = record;
+                board = boardView;
+                gamePage = root.gameObject;
+            });
         }
 
         private void EnterGame()
         {
-            LeaveAircraftFire();
-            linkMatchPage?.Leave();
-            tetrisPage?.Leave();
-            LeaveGoldMiner();
-            slidingPuzzlePage?.Leave();
-            flappyBirdPage?.Leave();
-            snakePage?.Leave();
-            sokobanPage?.Leave();
-            happyBallPage?.Leave();
-            gomokuPage?.Leave();
-            dinoPage?.Leave();
-            minesweeperPage?.Leave();
-            sudokuPage.Leave();
-            CloseModal();
-            jumpPage.Leave();
-            sheepPage.Leave();
-            idiomPage?.Leave();
-            watermelonPage?.Leave();
+            if (!CanEnterFromLobby()) return;
+            if (gamePage == null && !BuildGame()) return;
             frame.GetComponent<SafeDesignFrame>().WidthOnly = false;
             if (status != null) status.gameObject.SetActive(true);
             SetActivePage(Page.Game2048);
@@ -1011,12 +212,6 @@ namespace XanaduYonder.Runtime
             Refresh2048Scores();
             SetStatus(saveWarning ?? "合成 2048，然后向更高的数字出发。");
             CheckEndState();
-        }
-
-        private void LeaveGoldMiner()
-        {
-            goldMinerPage?.Leave();
-            frame.gameObject.SetActive(true);
         }
 
         private void Move(Direction direction)
@@ -1100,19 +295,19 @@ namespace XanaduYonder.Runtime
         private void Refresh2048Scores()
         {
             Update2048Records();
-            scoreText.text = game.Score.ToString();
-            bestText.text = data.BestScore.ToString();
+            if (scoreText != null) scoreText.text = game.Score.ToString();
+            if (bestText != null) bestText.text = data.BestScore.ToString();
             lobbyView?.SetRecord("2048", "最高纪录 " + data.BestScore + " · 最高数字 " + data.BestTile, "最高 " + data.BestScore + " 分");
         }
 
         private void RefreshScores()
         {
             Refresh2048Scores();
-            RefreshJumpBest();
-            RefreshSheepRecord();
+            if (jumpPage != null) RefreshJumpBest();
+            if (sheepPage != null) RefreshSheepRecord();
             RefreshIdiomRecord();
             RefreshWatermelonRecord();
-            RefreshSudokuRecord();
+            if (sudokuPage != null) RefreshSudokuRecord();
             RefreshDinoRecord();
             RefreshGoldMinerRecord();
             RefreshMinesweeperRecord();
@@ -1129,9 +324,7 @@ namespace XanaduYonder.Runtime
 
         private void SetStatus(string message)
         {
-            var pageError = activePage == Page.Feihualing ? feihualingPage?.SaveError : activePage == Page.Snake ? snakePage?.SaveError : activePage == Page.AircraftFire ? aircraftFirePage?.SaveError : activePage == Page.LinkMatch ? linkMatchPage?.SaveError : activePage == Page.FlappyBird ? flappyBirdPage?.SaveError : activePage == Page.SlidingPuzzle ? slidingPuzzlePage?.SaveError : activePage == Page.Tetris ? tetrisPage?.SaveError : activePage == Page.GoldMiner ? goldMinerPage?.SaveError : activePage == Page.Sokoban ? sokobanPage?.SaveError : activePage == Page.HappyBall ? happyBallPage?.SaveError : activePage == Page.Dino ? dinoPage?.SaveError : activePage == Page.Zuma ? zumaPage?.SaveError : activePage == Page.Gomoku ? gomokuPage?.SaveError : activePage == Page.Minesweeper ? minesweeperPage?.SaveError : activePage == Page.Sudoku ? sudokuPage?.SaveError : activePage == Page.Watermelon ? watermelonPage?.SaveError : activePage == Page.Idiom ? idiomPage?.SaveError :
-                activePage == Page.Sheep ? sheepPage?.SaveError : activePage == Page.Jump ? jumpPage?.SaveError :
-                activePage == Page.Lobby ? snakePage?.SaveError ?? aircraftFirePage?.SaveError ?? aircraftFireLoadWarning ?? linkMatchPage?.SaveError ?? flappyBirdPage?.SaveError ?? flappyLoadWarning ?? slidingPuzzlePage?.SaveError ?? tetrisPage?.SaveError ?? goldMinerPage?.SaveError ?? sokobanPage?.SaveError ?? happyBallPage?.SaveError ?? dinoPage?.SaveError ?? zumaPage?.SaveError ?? gomokuPage?.SaveError ?? minesweeperPage?.SaveError ?? sudokuPage?.SaveError ?? watermelonPage?.SaveError ?? idiomPage?.SaveError ?? feihualingPage?.SaveError ?? sheepPage?.SaveError ?? jumpPage?.SaveError : null;
+            string pageError = activePage == Page.Lobby ? LobbySaveNotice() : PageSaveError(activePage);
             var target = activePage == Page.Lobby ? lobbyStatus : status;
             // The normal footer is hidden in Minesweeper focus mode; preserve shared save errors there.
             if (activePage == Page.Snake) snakePage?.SetHostSaveWarning(saveFailed ? saveWarning : null);
@@ -1148,24 +341,27 @@ namespace XanaduYonder.Runtime
 
         private void StopAnimation()
         {
-            bakeryPage?.Suspend();
-            aircraftFirePage?.Suspend();
-            tetrisPage?.Suspend();
-            flappyBirdPage?.Suspend();
-            happyBallPage?.Suspend();
-            dinoPage?.Suspend();
-            jumpPage?.Suspend();
-            sheepPage?.Suspend();
-            idiomPage?.Suspend();
-            watermelonPage?.Suspend();
-            minesweeperPage?.Suspend();
-            zumaPage?.Suspend();
-            gomokuPage?.Suspend();
-            snakePage?.Suspend();
-            sokobanPage?.Suspend();
-            linkMatchPage?.Suspend();
-            slidingPuzzlePage?.Suspend();
-            Settle2048Animation();
+            switch (activePage)
+            {
+                case Page.AircraftFire: aircraftFirePage?.Suspend(); break;
+                case Page.Tetris: tetrisPage?.Suspend(); break;
+                case Page.FlappyBird: flappyBirdPage?.Suspend(); break;
+                case Page.HappyBall: happyBallPage?.Suspend(); break;
+                case Page.Dino: dinoPage?.Suspend(); break;
+                case Page.Jump: jumpPage?.Suspend(); break;
+                case Page.Sheep: sheepPage?.Suspend(); break;
+                case Page.Idiom: idiomPage?.Suspend(); break;
+                case Page.Watermelon: watermelonPage?.Suspend(); break;
+                case Page.Minesweeper: minesweeperPage?.Suspend(); break;
+                case Page.Zuma: zumaPage?.Suspend(); break;
+                case Page.Gomoku: gomokuPage?.Suspend(); break;
+                case Page.Snake: snakePage?.Suspend(); break;
+                case Page.Sokoban: sokobanPage?.Suspend(); break;
+                case Page.LinkMatch: linkMatchPage?.Suspend(); break;
+                case Page.SlidingPuzzle: slidingPuzzlePage?.Suspend(); break;
+                case Page.BakeryBasket: bakeryPage?.Suspend(); break;
+                case Page.Game2048: Settle2048Animation(); break;
+            }
         }
 
         private void Cancel2048Animation()
