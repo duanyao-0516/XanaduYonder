@@ -181,12 +181,14 @@ namespace XanaduYonder.Runtime.Feihualing
             gateMode = IdiomUi.Label(gate, "", 28, 33, 600, 66, 21, UiFactory.Accent, TextAnchor.MiddleCenter);
             gateTitle = IdiomUi.Label(gate, "", 28, 104, 600, 74, 40, UiFactory.Ink, TextAnchor.MiddleCenter, true);
             gateBody = IdiomUi.Label(gate, "", 40, 185, 576, 86, 24, UiFactory.Muted, TextAnchor.MiddleCenter);
-            gatePrimary = IdiomUi.PageButton(gate, "", 48, 293, 560, 70, () => gateMainAction?.Invoke(), true, 27);
-            gateSave = IdiomUi.PageButton(gate, "保存进度返回", 48, 389, 272, 60, () =>
+            var resumeActions = new DialogActionGroup(gate, 48, 293, 560);
+            gatePrimary = resumeActions.Add("", () => gateMainAction?.Invoke(), true);
+            var actions = new DialogActionGroup(gate, 48, 389, 560, gap: 16, columns: 2);
+            gateSave = actions.Add("保存进度返回", () =>
             {
                 if (CanInteract) ReturnToSetup();
-            }, false, 22);
-            gateAbandon = IdiomUi.PageButton(gate, "结束竞技", 336, 389, 272, 60, ConfirmAbandon, false, 22);
+            });
+            gateAbandon = actions.Add("结束竞技", ConfirmAbandon);
         }
 
         private static void Section(Transform parent, string text, float y) =>

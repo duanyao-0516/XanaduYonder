@@ -15,17 +15,19 @@ namespace XanaduYonder.Runtime.Minesweeper
             DialogOutsideTap.Bind(overlay, () => dismissDialog?.Invoke());
             dialog = overlay.gameObject;
             var panel=DialogCorners.Panel(overlay.transform,"Minesweeper dialog",0,0,596,height, DialogUi.Surface, DialogCorners.Surface); UiFactory.Center(panel.rectTransform); panel.raycastTarget=true;
-            UiFactory.Label(panel.transform,title,32,28,532,70,33,UiFactory.Ink,
-                reading || illustrated ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter,FontStyle.Bold);
+            UiFactory.Label(panel.transform,title,32,28,532,70,33,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
             float actions=tertiary!=null?260:secondary!=null?172:90;
             var body = reading ? DialogUi.ScrollText(panel.transform, message, 32, 116, 532, height - actions - 140, 24) :
-                UiFactory.Label(panel.transform, message, 32, 116, 532, height - actions - 140, 24, UiFactory.Muted, TextAnchor.MiddleCenter);
+                UiFactory.Label(panel.transform, message, 32, 116, 532, height - actions - 140, 24, UiFactory.Muted, TextAnchor.MiddleLeft);
             body.name="Dialog message";
             body.supportRichText=false;
             float top=height-actions-12;
-            DialogUi.ActionButton(panel.transform,primary,32,top,532,74,()=>{CloseDialog();primaryAction();Refresh();},true);
-            if(secondary!=null) DialogUi.ActionButton(panel.transform,secondary,32,top+88,532,66,()=>{CloseDialog();secondaryAction?.Invoke();Refresh();});
-            if(tertiary!=null) DialogUi.ActionButton(panel.transform,tertiary,32,top+168,532,66,()=>{CloseDialog();tertiaryAction?.Invoke();Refresh();});
+            var buttons = new DialogActionGroup(panel.transform, 32, top, 532, 74, 12);
+            buttons.Add(primary,()=>{CloseDialog();primaryAction();Refresh();},true);
+            if(secondary!=null) buttons.Add(secondary,()=>{CloseDialog();secondaryAction?.Invoke();Refresh();});
+            if(tertiary!=null) buttons.Add(tertiary,()=>{CloseDialog();tertiaryAction?.Invoke();Refresh();});
+            if (reading) body.GetComponentInParent<DialogReadingArea>().FitCard(buttons, 24, 28);
+            else if (!illustrated) DialogCompactTextLayout.Fit(panel.rectTransform, new[] { body }, buttons);
             dismissDialog=()=>{ CloseDialog(); secondaryAction?.Invoke(); Refresh(); };
             return panel.rectTransform;
         }

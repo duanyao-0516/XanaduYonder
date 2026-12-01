@@ -21,12 +21,11 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             Label(panel.transform,"Dialog title",title,21,25,300,40,26,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
             dismissDialog=CloseDialog;SynchronizeGate();Save();return panel.rectTransform;
         }
-        private void ModalAction(Transform parent, string name, string title, float x, float y, float w, float h,
-            Action action, bool primary, int size)
+        private DialogActionGroup ModalActions(RectTransform parent, float top)
         {
-            float scale = Scale;
-            DialogUi.ActionButton(parent, title, x * scale, y * scale, w * scale, h * scale,
-                action, primary, Mathf.RoundToInt(size * scale), unitScale: .5f * scale).name = name;
+            float s = Scale;
+            return new DialogActionGroup(parent, 21*s, top*s, 300*s, 42*s, 10*s,
+                fontSize: Mathf.RoundToInt(14*s), unitScale: .5f*s);
         }
         private void CloseDialog()
         {
@@ -50,7 +49,7 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             }
             Label(panel,"Rule goal","从左到右、从上到下排列，空格留在右下角。\n已经归位的数字仍可移动，无需合并数字。",21,344,300,46,13,Secondary);
             Label(panel,"Rule assistance","首次移动开始计时，离开或打开弹窗暂停。\n撤回增加 1 步并标记练习，闯关仍可解锁。",21,398,300,46,13,Secondary);
-            ModalAction(panel,"Rules done","明白了",21,457,300,42,()=>{CloseDialog();CheckEndState();},true,14);
+            ModalActions(panel, 457).Add("明白了", ()=>{CloseDialog();CheckEndState();}, true).name = "Rules done";
             dismissDialog=()=>{CloseDialog();CheckEndState();};
         }
         private void ConfirmRestart()
@@ -60,9 +59,10 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             var panel=OpenDialog(free?"重新开始":"重玩本关？",free?304:250);
             dialogKind=DialogKind.Restart;
             Label(panel,"Restart description",free?"想再试一次，还是换个局面？\n当前尺寸的对局将被替换。":"回到本关初始局面，重新计时、计步。\n已解锁进度和个人纪录会保留。",21,79,300,48,13,Secondary);
-            ModalAction(panel,"Replay same",free?"重玩这题":"重玩本关",21,147,300,42,Restart,true,14);
-            if(free)ModalAction(panel,"New puzzle","换一题",21,199,300,42,NewFree,false,14);
-            ModalAction(panel,"Cancel restart","继续当前对局",21,free?251:199,300,32,CloseDialog,false,13);
+            var actions = ModalActions(panel, 147);
+            actions.Add(free ? "重玩这题" : "重玩本关", Restart, true).name = "Replay same";
+            if (free) actions.Add("换一题", NewFree).name = "New puzzle";
+            actions.Add("继续当前对局", CloseDialog).name = "Cancel restart";
         }
         public void CheckEndState()
         {
@@ -84,9 +84,10 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             SetNumber(Label(time.transform,"Result time value","",10,30,125,35,26,UiFactory.Ink,TextAnchor.MiddleCenter,FontStyle.Bold),FormatTime(Session.ElapsedSeconds));
             Label(moves.transform,"Result moves label","步数",10,9,125,20,12,Secondary,TextAnchor.MiddleCenter);
             SetNumber(Label(moves.transform,"Result moves value","",10,30,125,35,26,UiFactory.Ink,TextAnchor.MiddleCenter,FontStyle.Bold),Session.Game.Moves.ToString());
-            ModalAction(panel,"Result continue",campaign?(next?"下一关":"返回选关"):"再来一局",21,282,300,42,()=>
-            {CloseDialog();if(campaign){if(next)StartLevel(index+1);else ShowLevels();}else NewFree();},true,14);
-            ModalAction(panel,"View solved board","查看棋盘",21,334,300,36,()=>{CloseDialog();Refresh();},false,13);
+            var actions = ModalActions(panel, 282);
+            actions.Add(campaign?(next?"下一关":"返回选关"):"再来一局",()=>
+            {CloseDialog();if(campaign){if(next)StartLevel(index+1);else ShowLevels();}else NewFree();}, true).name = "Result continue";
+            actions.Add("查看棋盘", ()=>{CloseDialog();Refresh();}).name = "View solved board";
             dismissDialog=()=>{CloseDialog();Refresh();};
         }
     }

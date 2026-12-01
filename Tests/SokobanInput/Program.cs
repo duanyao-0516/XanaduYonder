@@ -154,6 +154,16 @@ internal static class Program
             Check(l.BoardHeight>0&&l.BoardTop+l.BoardHeight<l.ControlsTop,"board fills remaining height");
             var warning=new SokobanLayout(720,height,true); Check(warning.BoardHeight<l.BoardHeight,"warning reserves board height");
         }
+        foreach(bool warning in new[]{false,true})
+        {
+            var layout=new SokobanLayout(740,328,warning);
+            Check(layout.BoardLeft >= 388*layout.Scale && layout.BoardLeft+layout.BoardWidth<=740,
+                "short landscape assigns separate space to board and controls");
+            Check(layout.ControlsTop >= 155.421875*layout.Scale && layout.ControlsTop+layout.ControlsHeight<=328,
+                "landscape controls fit below navigation and counters");
+            var view=new SokobanViewport(13,13,layout.BoardWidth,layout.BoardHeight,12*layout.Scale);
+            AssertFit(view,layout.BoardWidth,layout.BoardHeight,12*layout.Scale,"short landscape map");
+        }
         foreach(double dpWidth in new[]{320.0,360.0,388.0,432.0})
         {
             double scale=720.0/388,minimum=SokobanLayout.MinimumTarget(720,dpWidth);

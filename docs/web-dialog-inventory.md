@@ -95,3 +95,5 @@ python3 scripts/verify-removed-games.py --source-root .
 ```
 
 [符号边界回归](../scripts/test-retired-symbol-scan.py) 覆盖 14 个混合大小写符号的 ASCII、UTF-16LE 和 UTF-16BE 写法、跨 1 MiB 分块、同块普通文本与含 NUL 文本同时命中时的报错优先级，以及正常黄金矿工名称的放行。源码检查本次扫描 3,434 个文件。这些检查仅验证产物结构和资源残留。游戏运行与错误恢复由上述平台用例分别验证。
+
+本轮公共操作组复验增加了 Android 恢复按钮的边界、圆角、标签居中和点击状态检查。网页按钮使用随内容包分发的公共样式。新版 APK 的签名、包内资源核对及 Android、iOS 实测记录见[本轮弹窗复验](verification-dialog-actions.md)。

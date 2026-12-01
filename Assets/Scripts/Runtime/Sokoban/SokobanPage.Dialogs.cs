@@ -8,45 +8,74 @@ namespace XanaduYonder.Runtime.Sokoban
     {
         private RectTransform pickerBody;
 
-        private RectTransform BeginDialog(string heading,float cssHeight)
-        {
-            CancelInput(); CloseDialog(); feedback.Stop(); session.SetBlocked(true); Save();
-            float s=Scale,width=Mathf.Min(360*s,root.rect.width-32*s);
-            var overlay = DialogUi.ModalOverlay(root, "Sokoban dialog overlay");
-            DialogOutsideTap.Bind(overlay, () => dismissDialog?.Invoke());
-            dialog = overlay.gameObject;
-            float height=Mathf.Min(cssHeight*s,root.rect.height-64*s);
-            var panel=Shape(overlay.transform,"Sokoban dialog",0,0,width,height,DialogCorners.Surface * .5f * s,DialogUi.Surface); UiFactory.Center(panel.rectTransform); panel.raycastTarget=true;
-            panel.BorderWidth=s; panel.BorderColor=UiFactory.Hex("D4D8C9");
-            float padding=29*s;
-            var headingText=Label(panel.transform,heading,padding,37*s,width-2*padding,31*s,22,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold); headingText.name="Sokoban dialog title";
-            var close=ActionButton(panel.transform,"Close dialog",width-54*s,9*s,44*s,44*s,()=>dismissDialog?.Invoke(),0,true);
-            Label(close.transform,"×",0,0,44*s,44*s,25,UiFactory.Ink,TextAnchor.MiddleCenter);
-            dismissDialog=()=>{ CloseDialog(); Refresh(); };
-            return panel.rectTransform;
-        }
+        private Action resizeReadingCard;
+
         private void CloseDialog()
         {
+            resizeReadingCard=null;
             if(dialog!=null) { dialog.SetActive(false); dialog.transform.SetParent(null,false); Destroy(dialog); dialog=null; }
             choosing=false; pickerBody=null; dismissDialog=null; if(!settingsBlocked) session?.SetBlocked(false);
         }
+        private float ReadingCardScale()
+        {
+            return root.rect.width > root.rect.height ? Mathf.Min(Scale, root.rect.height / 220f) : Scale;
+        }
         private void ShowDialog(string title,string message,string primary,Action primaryAction,string secondary=null,Action secondaryAction=null,float height=325,string tertiary=null,Action tertiaryAction=null)
         {
-            var panel=BeginDialog(title,height); float s=Scale,h=panel.rect.height,w=panel.rect.width-58*s;
-            float primaryY=h-(secondary==null?73:125)*s-(tertiary==null?0:52*s);
-            DialogUi.ScrollText(panel, message, 29 * s, 88 * s, w, Mathf.Max(1, primaryY - 100 * s), Mathf.RoundToInt(13 * s));
-            void ActionRow(string name, string caption, float y, Action action, bool main = false)
+            CancelInput(); CloseDialog(); feedback.Stop(); session.SetBlocked(true); Save();
+            var overlay = DialogUi.ModalOverlay(root, "Sokoban dialog overlay");
+            DialogOutsideTap.Bind(overlay, () => dismissDialog?.Invoke());
+            dialog = overlay.gameObject;
+            float s = ReadingCardScale();
+            int count = 1 + (secondary == null ? 0 : 1) + (tertiary == null ? 0 : 1);
+            var surface = Shape(overlay.transform,"Sokoban dialog",0,0,360*s,height*s,DialogCorners.Surface * .5f * s,DialogUi.Surface);
+            surface.BorderWidth=s; surface.BorderColor=UiFactory.Hex("D4D8C9"); surface.raycastTarget=true;
+            var panel = surface.rectTransform;
+            UiFactory.Center(panel);
+            var heading = UiFactory.Label(panel, title, 29*s, 0, 302*s, 31*s, Mathf.RoundToInt(22*s),
+                UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            heading.name="Sokoban dialog title";
+            var close=ActionButton(panel,"Close dialog",0,9*s,44*s,44*s,()=>dismissDialog?.Invoke(),0,true);
+            UiFactory.Label(close.transform,"×",0,0,44*s,44*s,Mathf.RoundToInt(25*s),UiFactory.Ink,TextAnchor.MiddleCenter);
+            int fontSize = Mathf.RoundToInt(13*s);
+            var body = DialogUi.ScrollText(panel, message, 29*s, 0, 302*s, height*s, fontSize);
+            body.fontSize = fontSize;
+            var reader = body.GetComponentInParent<DialogReadingArea>();
+            var viewportRect = (RectTransform)reader.transform;
+            var actions = new DialogActionGroup(panel, 29*s, 0, 302*s, 44*s, 8*s, fontSize: fontSize, unitScale: .5f*s);
+            void AddAction(string name, string caption, Action action, bool main = false)
             {
-                DialogUi.ActionButton(panel, caption, 29 * s, y, w, 44 * s, () =>
-                {
-                    CloseDialog();
-                    action?.Invoke();
-                    Refresh();
-                }, main, Mathf.RoundToInt(13 * s), unitScale: .5f * s).name = name;
+                var button = actions.Add(caption, () => { CloseDialog(); action?.Invoke(); Refresh(); }, main);
+                button.name = name;
+                var label = button.GetComponentInChildren<Text>();
+                label.fontSize = label.resizeTextMaxSize = fontSize;
+                label.resizeTextMinSize = Mathf.Max(1, Mathf.RoundToInt(fontSize*.8f));
             }
-            ActionRow("Dialog primary", primary, primaryY, primaryAction, true);
-            if (secondary != null) ActionRow("Dialog secondary", secondary, primaryY + 52 * s, secondaryAction);
-            if (tertiary != null) ActionRow("Dialog inspection", tertiary, primaryY + 104 * s, tertiaryAction);
+            AddAction("Dialog primary", primary, primaryAction, true);
+            if (secondary != null) AddAction("Dialog secondary", secondary, secondaryAction);
+            if (tertiary != null) AddAction("Dialog inspection", tertiary, tertiaryAction);
+
+            void Resize()
+            {
+                float bookmark = reader.ReadingPosition;
+                bool landscape = root.rect.width > root.rect.height;
+                float factor = ReadingCardScale()/s;
+                float width = Mathf.Min((landscape ? 480 : 360)*s, root.rect.width/factor-32*s);
+                float limit = Mathf.Min(height*s, root.rect.height/factor-(landscape ? 24 : 64)*s);
+                float inner = width-58*s;
+                panel.localScale = Vector3.one*factor;
+                panel.sizeDelta = new Vector2(width, limit);
+                heading.rectTransform.anchoredPosition = new Vector2(29*s,-(landscape ? 14 : 37)*s);
+                heading.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, inner);
+                ((RectTransform)close.transform).anchoredPosition = new Vector2(width-54*s,-9*s);
+                viewportRect.anchoredPosition = new Vector2(29*s,-(landscape ? 58 : 88)*s);
+                viewportRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, inner);
+                body.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, inner);
+                actions.Reflow(29*s, 0, inner, 44*s, 8*s, columnCount: landscape ? count : 1);
+                reader.FitCard(actions, 12*s, 14*s, limit, bookmark);
+            }
+            resizeReadingCard = Resize;
+            Resize();
             dismissDialog=()=>{ CloseDialog(); secondaryAction?.Invoke(); Refresh(); };
         }
         internal void ShowRules()

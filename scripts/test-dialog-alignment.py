@@ -18,7 +18,192 @@ def label(role, text, left=20, alignment="MiddleLeft", top=0, width=320, **overr
                      reading=False), **overrides)
 
 
+def command(caption, x, y, w, role="control", **overrides):
+    return label(role, caption, x, "MiddleCenter", y, w, **dict(dict(
+        controlId=caption, group=1, controlLeft=x, controlTop=y, controlWidth=w, controlHeight=40),
+        **overrides))
+
+
+def actions(*items, kind="dialog"):
+    return report["action_issues"](dict(presentation=kind, alignmentLabels=items))[0]
+
+
 class AlignmentChecks(unittest.TestCase):
+    def test_component_credit_requires_rendered_owners_and_fails_manual_peers(self):
+        a = command("继续游戏", 20, 20, 320, sharedAction=True)
+        b = command("返回", 20, 70, 320, sharedAction=True)
+        entry = dict(presentation="dialog", alignmentLabels=[a, b])
+        role = ("AircraftFire", "游戏暂停")
+        adoption = report["component_adoption"]
+        def check(a, b):
+            return adoption(role, entry, [[[a], [b]]])
+        self.assertEqual((True, False, []), check(a, b))
+        manual = dict(b, sharedAction=False)
+        self.assertTrue(check(a, manual)[2])
+        self.assertTrue(check(dict(a, sharedAction=False), manual)[2])
+        # Valid geometry alone does not prove adoption. A separate selector and footer can coexist.
+        selector = [dict(a, text=t) for t in ("后", "车", "象", "马")]
+        self.assertEqual((True, False, []), adoption(("Chess", "选择升变棋子"), entry, [[selector, [manual]]]))
+        name = dict(metricPart="name", sharedMetric=True)
+        value = dict(metricPart="value", sharedMetric=True)
+        self.assertEqual((True, True, []), adoption(("AircraftFire", "历史成绩"),
+                         dict(entry, alignmentLabels=[name, value]), [[[a]]]))
+        self.assertTrue(adoption(("AircraftFire", "历史成绩"), dict(entry, alignmentLabels=[name, dict(value, sharedMetric=False)]), [[[a]]])[2])
+        split = [dict(name, parentId=1), dict(value, parentId=2)]
+        for partial in ([name], [value], [name, value, value], split):
+            self.assertTrue(adoption(("AircraftFire", "历史成绩"), dict(entry, alignmentLabels=partial), [[[a]]])[2])
+        code = '// new DialogActionGroup(x)\nconst string s = "new DialogActionGroup(x)";\nvar t = new DialogMetricTable(panel);'
+        self.assertEqual(["DialogMetricTable"], [match[1] for match in report["COMPONENT_SOURCE"].finditer(code) if match[1]])
+
+    def test_buttons_have_independent_hit_areas(self):
+        a = command("取消", 20, 100, 160)
+        self.assertTrue(any("覆盖" in text for text in actions(a, command("确定", 170, 100, 160))))
+        self.assertTrue(any("覆盖" in text for text in actions(a, command("确定", 20, 132, 160))))
+        self.assertFalse(actions(a, command("确定", 185, 100, 160)))
+        self.assertFalse(actions(a, command("确定", 20, 145, 160)))
+
+    def test_archive_and_incomplete_measurements_cannot_pass_the_current_gate(self):
+        valid = dict(parentId=1, familyId=2, font="Regular", fontStyle="Normal", ink="334455FF", renderedFontSize=16,
+                     height=40, controlTop=90, controlHeight=40, horizontalScroll=False, actionGroupId=0,
+                     glyphTop=4, glyphBottom=16, glyphMeasured=True, viewportTop=0, viewportHeight=40,
+                     plainReadingViewport=False, readingOverflows=False, readingArt=False)
+        check_capture = report["current_layout"]
+        self.assertTrue(check_capture(dict(layoutAuditVersion=4, alignmentLabels=[valid])))
+        self.assertFalse(check_capture(dict(layoutAuditVersion=3, alignmentLabels=[valid])))
+        self.assertFalse(check_capture(dict(alignmentLabels=[valid])))
+        self.assertFalse(check_capture(dict(layoutAuditVersion=4, alignmentLabels=[])))
+        self.assertFalse(check_capture(dict(layoutAuditVersion=4, alignmentLabels=[valid, {"height": 40}])))
+        self.assertFalse(check_capture(dict(layoutAuditVersion=4, alignmentLabels=[dict(valid, sharedAction=True)])))
+
+    def test_short_reader_measures_drawn_lines_and_skips_other_layouts(self):
+        title = label("heading", "切换关卡？", parentId=7, glyphTop=10, glyphBottom=24, glyphMeasured=True)
+        body = label("label", "确认后将切换关卡。", direct=False, familyId=7, plainReadingViewport=True, reading=True,
+                     glyphMeasured=True, glyphTop=48, glyphBottom=75, viewportTop=42, viewportHeight=44, renderedFontSize=14)
+        action = command("取消", 20, 93, 320, group=7)
+        def check(content, button=action, extra=(), kind="dialog"):
+            return report["reading_spacing"](dict(presentation=kind, alignmentLabels=[title, content, button, *extra]))
+        self.assertEqual((True, []), check(body))
+        # The authored rectangle can be unchanged while short text is centered in a tall viewport.
+        padded = dict(body, glyphTop=90, glyphBottom=117, viewportHeight=120)
+        selected, issues = check(padded, dict(action, controlTop=166))
+        self.assertTrue(selected)
+        self.assertEqual(2, len(issues))
+        self.assertTrue(check(body, dict(action, controlTop=125))[1])
+        self.assertTrue(check(body, dict(action, controlTop=66))[1])
+        self.assertTrue(check(dict(body, glyphBottom=92))[1])
+        self.assertTrue(check(dict(body, glyphMeasured=False))[1])
+        for changes in ({"readingOverflows": True}, {"readingArt": True}, {"familyId": 9}, {"plainReadingViewport": False}):
+            self.assertEqual((False, []), check(dict(padded, **changes)))
+        self.assertEqual((False, []), check(padded, extra=[label("section", "另一段")]))
+        self.assertEqual((False, []), check(padded, kind="sheet"))
+
+    def test_shared_stack_actual_gaps_and_font_sizes(self):
+        def member(text, y, owner=1, size=16):
+            return command(text, 20, y, 320, sharedAction=True, actionGroupId=owner, renderedFontSize=size)
+        a, b, c = member("继续", 100), member("重开", 150), member("退出", 200)
+        self.assertEqual([], actions(a, b, c))
+        self.assertTrue(any("字重" in err for err in actions(a, dict(b, fontStyle="Bold"), c)))
+        self.assertTrue(any("纵向间距" in error for error in actions(a, member("重开", 154), c)))
+        self.assertTrue(any("实际字号" in error for error in actions(a, member("重开", 150, size=13), c)))
+        self.assertEqual([], actions(a, b, member("完成", 230, owner=2, size=13)))
+        self.assertEqual([], actions(a, b, dict(member("返回", 150), controlId="重开"), c))
+
+    def test_aircraft_result_and_pause_regressions(self):
+        old = [command("继续挑战", 53.25, 100, 253.5), command("再来一局", 84.95, 150, 190.1),
+               command("返回菜单", 84.95, 200, 190.1)]
+        self.assertTrue(any("边线" in issue for issue in actions(*old)))
+        resume = command("继续飞行", 20, 80, 320)
+        restart = command("重开选项", 20, 130, 320, role="disclosure")
+        restart["alignment"] = "MiddleLeft"
+        end = command("返回菜单", 20, 180, 320)
+        for kind in ("dialog", "sheet"):
+            self.assertTrue(any("重开选项" in issue for issue in actions(resume, restart, end, kind=kind)))
+            self.assertEqual([], actions(resume, command("重开选项", 20, 130, 320), end, kind=kind))
+        restart = command("重开选项", 20, 130, 320)
+        restart["left"] += 9
+        self.assertTrue(actions(resume, restart, end))
+        self.assertTrue(actions(resume, dict(restart, left=20, height=20, top=130), end))
+        self.assertTrue(actions(resume, dict(restart, left=20, controlHeight=33), end))
+
+    def test_error_retry_pair_and_full_row_over_split_row(self):
+        back = command("返回大厅", 20, 100, 96)
+        retry = command("重试", 124, 100, 216)
+        self.assertTrue(any("同排" in issue for issue in actions(back, retry)))
+        # A different text inset must not move two actual controls into different rows.
+        retry["top"] += 6
+        self.assertTrue(any("同排" in issue for issue in actions(back, retry)))
+        top = command("继续", 20, 50, 320)
+        self.assertEqual([], actions(top, command("重试", 20, 105, 156), command("返回", 184, 105, 156)))
+        self.assertTrue(actions(top, command("重试", 22, 105, 150), command("返回", 182, 105, 150)))
+        self.assertTrue(actions(command("上一个", 20, 105, 80), command("重试", 108, 105, 80),
+                                command("下一个", 215, 105, 80)))
+        self.assertTrue(actions(back, dict(retry, controlHeight=30)))
+
+    def test_directory_form_and_inline_accessory_do_not_resize_the_footer(self):
+        chapter = command("第一章", 10, 50, 340, role="disclosure")
+        chapter["alignment"] = "MiddleLeft"
+        next_chapter = dict(chapter, controlId="第二章", text="第二章", top=100, controlTop=100)
+        field = command("声音", 10, 150, 165, role="switch")
+        field["alignment"] = "MiddleLeft"
+        footer = command("关闭", 35, 220, 290)
+        self.assertEqual([], actions(chapter, next_chapter, field, footer, kind="sheet"))
+        term = command("意气风发", 10, 70, 245)
+        term["alignment"] = "MiddleLeft"
+        pinyin = dict(term, text="yì qì fēng fā", top=92)
+        self.assertEqual([], actions(term, pinyin, command("释义", 255, 70, 75), footer))
+
+    def test_record_table_spaces_style_and_column_alignment(self):
+        check_table = report["statistic_issues"]
+        self.assertTrue(check_table([label("label", "经典模式    999\n闯关模式    800")]))
+        self.assertEqual([], check_table([label("label", "本局得到 999 分，历史最高分为 1000 分。")]))
+
+        def metric(row_id, part, text):
+            value = part == "value"
+            return label("label", text, left=180 if value else 20, width=160,
+                         alignment="MiddleRight" if value else "MiddleLeft", metricPart=part,
+                         familyId=1, parentId=row_id, font="Regular", fontStyle="Normal",
+                         ink="334455FF", renderedFontSize=16, top=row_id * 32)
+        table = [metric(1, "name", "经典模式"), metric(1, "value", "999"),
+                 metric(2, "name", "闯关模式"), metric(2, "value", "888")]
+        self.assertEqual([], check_table(table))
+        for change in ({"fontStyle": "Bold"}, {"renderedFontSize": 20}, {"ink": "FF00AAFF"}, {"font": "Other"}):
+            self.assertTrue(check_table([table[0], dict(table[1], **change), *table[2:]]), change)
+            self.assertTrue(check_table([table[0], table[1], dict(table[2], **change), dict(table[3], **change)]), change)
+        self.assertTrue(check_table([*table[:2], dict(table[2], left=80), table[3]]))
+        self.assertTrue(check_table([*table[:3], dict(table[3], width=135)]))
+
+    def test_direct_metric_table_uses_both_heading_edges(self):
+        title = label("heading", "已暂停", 24.2, width=311.6, parentId=3)
+        def row(row_id, x1, x2, y, parent=3):
+            common = dict(sharedMetric=True, parentId=row_id, familyId=parent, direct=False, height=20)
+            return [label("label", "本局得分", x1, top=y, width=50, metricPart="name", **common),
+                    label("label", "100", x1 + 60, "MiddleRight", top=y, width=x2 - x1 - 60, metricPart="value", **common)]
+        def check(heading, *rows):
+            return report["metric_panel_edges"](heading, [item for pair in rows for item in pair])
+        self.assertEqual([], check(title, row(5, 24.2, 335.8, 50)))
+        self.assertEqual(2, len(check(title, row(5, 19.3, 340.7, 50))))
+        self.assertIn("左边线", check(title, row(5, 19.3, 335.8, 50))[0])
+        self.assertIn("右边线", check(title, row(5, 24.2, 340.7, 50))[0])
+        stacked = row(5, 24.2, 335.8, 50)
+        stacked[1]["top"] = 76
+        self.assertEqual([], check(title, stacked))
+        self.assertEqual([], check(dict(title, alignment="MiddleCenter"), row(5, 30, 300, 50)))
+        self.assertEqual([], check(title, row(5, 30, 300, 50, parent=4)))
+        pair = [row(5, 30, 165, 50), row(6, 181, 320, 50), row(7, 181, 320, 78)]
+        self.assertEqual([], check(title, *pair))
+        self.assertEqual(2, len(check(title, *pair, row(8, 19.3, 340.7, 125))))
+
+    def test_peer_reading_paragraphs_preserve_type_and_hierarchy(self):
+        body = label("label", "按下棋子，然后点选落点。", reading=True, parentId=2, top=50,
+                     font="Regular", fontStyle="Normal", renderedFontSize=16, ink="334455FF")
+        second = dict(body, text="再次点选落点即可确认着法。", top=100)
+        heading = dict(body, role="section", text="操作步骤", top=0, fontStyle="Bold", renderedFontSize=23)
+        check_body = report["statistic_issues"]
+        self.assertEqual([], check_body([heading, body, second]))
+        smaller = dict(second, renderedFontSize=12)
+        self.assertTrue(check_body([heading, body, smaller]))
+        self.assertEqual([], check_body([body, dict(heading, top=88), smaller]))
+
     def test_conditional_dialog_heading_requires_both_real_states(self):
         matcher = report["CONDITIONAL_CALLS"]
         heading = 'OpenDialog(free ? "重新开始" : "重玩本关？", free ? 304 : 250)'

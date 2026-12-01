@@ -72,15 +72,22 @@ namespace XanaduYonder.Runtime.Idiom
                 IdiomEntry entry;
                 if (!lexicon.TryGetById(id, out entry)) continue;
                 var y = 162 + i * 98;
-                var choose = DialogUi.ActionButton(panel, "", 32, y, 414, 84, () =>
+                var row = DialogCorners.Panel(panel, "Hint candidate row", 32, y, 532, 84, DialogUi.Row, DialogCorners.Row);
+                var word = DialogCorners.Panel(row.transform, entry.Word, 0, 0, 410, 84, DialogUi.Row, DialogCorners.Row);
+                var choose = DialogUi.MenuButton(word, () =>
                 {
                     CloseDialog(); SetDraft(entry.Word); draftDirty = true;
                     Save(); Refresh(); input.ActivateInputField();
                 });
                 IdiomUi.Label(choose.transform, entry.Word, 18, 1, 378, 48, 30, UiFactory.Ink, bold: true);
                 IdiomUi.Label(choose.transform, IdiomDefinitionText.CompactPinyin(entry.Pinyin), 18, 48, 378, 30, 19, UiFactory.Accent);
-                DialogUi.ActionButton(panel, "释义", 460, y, 104, 84,
-                    () => ShowDefinition(id, () => ShowHint(candidate), null), false, 23);
+                MenuAccessibilityDetails.Set(choose, entry.Word, "填入输入框", false);
+                var meaning = DialogCorners.Panel(row.transform, "释义", 414, 0, 118, 84, DialogUi.Row, DialogCorners.Row);
+                var explain = DialogUi.MenuButton(meaning, () => ShowDefinition(id, () => ShowHint(candidate), null));
+                IdiomUi.Label(explain.transform, "释义", 0, 0, 118, 84, DialogTypography.FitSize(row.transform, 23, DialogTypography.Action),
+                    UiFactory.Accent, TextAnchor.MiddleCenter);
+                MenuAccessibilityDetails.Set(explain, "查看" + entry.Word + "的释义", "", false);
+                UiFactory.Panel(row.transform, "Hint action divider", 411, 20, 2, 44, DialogUi.Secondary, false).raycastTarget = false;
             }
             DialogUi.ActionButton(panel, "先想一想", 32, panel.rect.height - 86, 532, 62, ReturnFromDialog);
         }
@@ -90,7 +97,7 @@ namespace XanaduYonder.Runtime.Idiom
             if (Game == null || !Game.IsEnded || !visible) return;
             announcedResults.Add(Game);
             var candidate = Game.EndReason == IdiomEndReason.HintLimit ? Game.CurrentHint : null;
-            var panel = Dialog("本轮回顾", candidate == null ? 620 : 840, null);
+            var panel = Dialog("本轮回顾", candidate == null ? 490 : 478 + candidate.EntryIds.Count * 82, null);
             IdiomUi.Label(panel, CompletedCount.ToString(), 32, 104, 532, 98, 70, UiFactory.Accent, TextAnchor.MiddleCenter, true);
             IdiomUi.Label(panel, IsLocal ? "左方 " + Game.LeftCount + " 个 · 右方 " + Game.RightCount + " 个" : "个成语，由你接成", 32, 200, 532, 42, 26, UiFactory.Ink, TextAnchor.MiddleCenter);
             var encouragement = CompletedCount == 0 ? "这次先认识几个新成语，下轮再试试。" :
@@ -108,22 +115,25 @@ namespace XanaduYonder.Runtime.Idiom
             IdiomUi.Label(panel, encouragement, 36, 250, 524, candidate == null ? 120 : 100, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
             if (candidate != null)
             {
+                var words = UiFactory.Rect(panel, "Review words", 32, 364, 532, candidate.EntryIds.Count * 82);
                 for (var i = 0; i < candidate.EntryIds.Count; i++)
                 {
                     var id = candidate.EntryIds[i];
                     IdiomEntry entry;
                     if (!lexicon.TryGetById(id, out entry)) continue;
-                    var row = DialogUi.ActionButton(panel, "", 32, 364 + i * 82, 532, 72,
-                        () => ShowDefinition(id, ShowSummary, null));
+                    var surface = DialogCorners.Panel(words, entry.Word, 0, i * 82, 532, 72, DialogUi.Row, DialogCorners.Row);
+                    var row = DialogUi.MenuButton(surface, () => ShowDefinition(id, ShowSummary, null));
+                    MenuAccessibilityDetails.Set(row, entry.Word, "查看释义", false);
                     IdiomUi.Label(row.transform, entry.Word, 18, 0, 300, 42, 28, UiFactory.Ink, bold: true);
                     IdiomUi.Label(row.transform, IdiomDefinitionText.CompactPinyin(entry.Pinyin), 18, 39, 420, 28, 18, UiFactory.Accent);
                     IdiomUi.Label(row.transform, "释义 ›", 414, 14, 100, 42, 20, UiFactory.Accent, TextAnchor.MiddleRight);
                 }
             }
-            var bottom = panel.rect.height - 170;
-            DialogUi.ActionButton(panel, "再来一局", 32, bottom, 258, 68, () => { CloseDialog(); Restart(); }, true);
-            DialogUi.ActionButton(panel, "生词本", 306, bottom, 258, 68, () => OpenNotebook(true));
-            DialogUi.ActionButton(panel, "回看本轮", 32, bottom + 84, 532, 62, ReturnFromDialog);
+            var bottom = panel.rect.height - 104;
+            var actions = new DialogActionGroup(panel, 32, bottom, 532, 76, columns: 3);
+            actions.Add("再来一局", () => { CloseDialog(); Restart(); }, true);
+            actions.Add("生词本", () => OpenNotebook(true));
+            actions.Add("回看本轮", ReturnFromDialog);
         }
 
         private void ShowDefinition(string id, Action back, IdiomNotebookItem saved, bool expanded = false)
@@ -145,22 +155,24 @@ namespace XanaduYonder.Runtime.Idiom
             IdiomUi.Label(panel, pinyinCaption, 32, 104, 532, 42, 25, UiFactory.Accent, TextAnchor.MiddleLeft);
             var added = FindNotebookItem(id) != null;
             var canRemove = added;
-            var footerTop = panel.rect.height - (canRemove ? 196 : 132);
             var text = found ? DefinitionText(definition, expanded) : saved != null ?
                 "已保存的释义\n" + saved.Meaning + "\n\n当前资料暂不可用，仍为你保留加入时的内容。" :
                 "详情暂不可用。\n请重试，接龙进度不会受影响。";
             var longStories = found && IdiomDefinitionText.HasLongStories(definition);
-            var expandHeight = longStories || !found ? 58 : 0;
-            float textHeight = ScrollDefinition(panel, text, footerTop - 184 - expandHeight);
-            footerTop = 184 + textHeight + expandHeight;
-            panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, footerTop + (canRemove ? 196 : 132));
+            const float actionHeight = 64, gap = 12;
+            int count = 2 + (longStories || !found ? 1 : 0) + (canRemove ? 1 : 0);
+            float footerHeight = count * actionHeight + (count - 1) * gap + 62;
+            float textHeight = ScrollDefinition(panel, text, Mathf.Max(1, panel.rect.height - 184 - footerHeight));
+            float footerTop = 184 + textHeight;
+            panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, footerTop + footerHeight);
+            var actions = new DialogActionGroup(panel, 32, footerTop, 532, actionHeight, gap, fontSize: 23);
             if (longStories)
-                DialogUi.ActionButton(panel, expanded ? "收起长典故" : "展开典故", 32, footerTop - 62, 532, 48,
-                    () => ShowDefinition(id, back, saved, !expanded), false, 21);
+                actions.Add(expanded ? "收起长典故" : "展开典故",
+                    () => ShowDefinition(id, back, saved, !expanded));
             else if (!found)
-                DialogUi.ActionButton(panel, "重新读取资料", 32, footerTop - 62, 532, 48,
-                    () => ShowDefinition(id, back, saved, expanded), false, 21);
-            var add = DialogUi.ActionButton(panel, added ? "我记住了" : "加入生词本", 32, footerTop, 340, 64, () =>
+                actions.Add("重新读取资料",
+                    () => ShowDefinition(id, back, saved, expanded));
+            var add = actions.Add(added ? "我记住了" : "加入生词本", () =>
             {
                 if (store == null || !store.CanWrite || notebook == null)
                 {
@@ -190,12 +202,12 @@ namespace XanaduYonder.Runtime.Idiom
                 if (SaveNotebook(updated, () => learning.AddNotebook(id, addedAt))) ShowDefinition(id, back, saved, expanded);
             }, true);
             add.interactable = added ? entry != null : found;
-            DialogUi.ActionButton(panel, "复制成语", 388, footerTop, 176, 64, () =>
+            actions.Add("复制成语", () =>
             {
                 GUIUtility.systemCopyBuffer = word; setStatus("已复制“" + word + "”。");
-            }, false, 21);
+            });
             if (canRemove)
-                DialogUi.ActionButton(panel, "移出生词本", 32, footerTop + 76, 532, 48, () =>
+                actions.Add("移出生词本", () =>
                 {
                     if (notebook == null || store == null || !store.CanWrite)
                     {
@@ -204,7 +216,7 @@ namespace XanaduYonder.Runtime.Idiom
                     var updated = CopyNotebook();
                     updated.Entries.RemoveAll(item => item.Id == id);
                     if (SaveNotebook(updated, () => learning.RemoveNotebook(id))) { ReturnFromDialog(); RefreshNotebook(); }
-                }, false, 21);
+                });
             var source = found ? (definition.Sources != null ? "各词库原文分别列示" : definition.SourceLabel) : saved != null ? "显示加入生词本时保存的资料" : "本地离线资料";
             var sourceLabel = IdiomUi.Label(panel, source, 32, panel.rect.height - 48, 532, 32, 16, UiFactory.Muted, TextAnchor.MiddleLeft);
             sourceLabel.verticalOverflow = VerticalWrapMode.Truncate;
@@ -259,7 +271,7 @@ namespace XanaduYonder.Runtime.Idiom
             void ConfirmInline(string title, string confirm, bool enabled, Action next)
             {
                 float top = sections.Reserve(88);
-                float half = (sections.Width - 12) / 2;
+                var confirmActions = new DialogActionGroup(panel, sections.Inset, top, sections.Width, 88, columns: 2);
                 Button open = null, cancel = null, apply = null;
                 void Pending(bool pending)
                 {
@@ -276,11 +288,11 @@ namespace XanaduYonder.Runtime.Idiom
                         cancel.Select();
                 });
                 open.interactable = enabled;
-                cancel = DialogUi.ActionButton(panel, "取消", sections.Inset, top, half, 88, () =>
+                cancel = confirmActions.Add("取消", () =>
                 {
                     Pending(false); cancelPending = null;
                 });
-                apply = DialogUi.ActionButton(panel, confirm, sections.Inset + half + 12, top, half, 88,
+                apply = confirmActions.Add(confirm,
                     DialogSheetLayout.AfterClose(panel, () => { CloseDialog(); next(); }), true);
                 Pending(false);
             }
@@ -323,9 +335,10 @@ namespace XanaduYonder.Runtime.Idiom
             var panel = Dialog(title, 340, cancelled);
             var body = IdiomUi.Label(panel, message, 32, 110, 532, 1,
                 DialogTypography.FitSize(panel, 25, DialogTypography.Note), UiFactory.Muted, TextAnchor.MiddleCenter);
-            var cancel = DialogUi.ActionButton(panel, "取消", 32, 0, 258, 70, ReturnFromDialog);
-            var confirm = DialogUi.ActionButton(panel, action, 306, 0, 258, 70, () => { CloseDialog(); confirmed(); }, true, destructive: destructive);
-            DialogCompactTextLayout.Fit(panel, new[] { body }, false, cancel, confirm);
+            var actions = new DialogActionGroup(panel, 32, 0, 532, 70, 16, columns: 2);
+            actions.Add("取消", ReturnFromDialog);
+            actions.Add(action, () => { CloseDialog(); confirmed(); }, true, destructive: destructive);
+            DialogCompactTextLayout.Fit(panel, new[] { body }, actions);
         }
 
         private void Restart() { RestartWithReturn(null); }

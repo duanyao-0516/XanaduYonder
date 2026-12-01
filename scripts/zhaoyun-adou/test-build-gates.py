@@ -55,6 +55,9 @@ class BuildGateTest(unittest.TestCase):
     def test_native_source_change_rejected(self):
         self.changed('ThirdParty/ZhaoyunAdouRuntime/src/com/xanaduyonder/zhaoyunadou/ZhaoyunAdouActivity.java', b'\n// changed\n')
 
+    def test_shared_recovery_dialog_change_rejected(self):
+        self.changed('Assets/Plugins/Android/WebGameAlertDialog.java', b'\n// changed\n')
+
     def test_adapter_source_change_rejected(self):
         self.changed('ThirdParty/ZhaoyunAdouContent/host-bridge.js', b'\n// changed\n')
 

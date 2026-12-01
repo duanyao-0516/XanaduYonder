@@ -27,17 +27,19 @@ namespace XanaduYonder.Runtime.AircraftFire
 
             entry = UiFactory.Rect(hud, "Aircraft original entry", 0, 0, 640, 1136);
             UiFactory.Stretch(entry);
+            MenuAccessibility.Attach(entry.gameObject);
             var entryNavigation = new GameNavigationLayout(640, 14, 8, 60, 14);
-            UiFactory.NavigationButton(entry, UiIconKind.Home, Exit, entryNavigation).name = "Aircraft home";
-            UiFactory.NavigationButton(entry, UiIconKind.Book, ShowRules, entryNavigation).name = "Aircraft help";
-            UiFactory.NavigationButton(entry, UiIconKind.Settings, Settings, entryNavigation).name = "Aircraft settings";
+            EntryNavigationButton(UiIconKind.Home, "Aircraft home", "返回大厅", Exit, entryNavigation);
+            EntryNavigationButton(UiIconKind.Book, "Aircraft help", "玩法说明", ShowRules, entryNavigation);
+            EntryNavigationButton(UiIconKind.Settings, "Aircraft settings", "设置", Settings, entryNavigation);
             titleArtwork = UiFactory.Rect(entry, "Aircraft original title", 192, 100, 256, 64);
             var title = titleArtwork.gameObject.AddComponent<RawImage>();
             title.texture = Resources.Load<Texture2D>("AircraftFire/Title"); title.raycastTarget = false;
             entryMenu = UiFactory.Rect(entry, "Aircraft original mode menu", 170, 0, 300, 260);
-            DialogUi.ActionButton(entryMenu, "经典模式", 0, 0, 300, 70, () => StartRun(AircraftMode.Classic, selectedCrazy), true, 30);
-            DialogUi.ActionButton(entryMenu, "关卡模式", 0, 95, 300, 70, () => StartRun(AircraftMode.Level, false), false, 30);
-            DialogUi.Disclosure(entryMenu, "历史成绩", 0, 190, 300, 70, ShowRecords);
+            var modes = new DialogActionGroup(entryMenu, 0, 0, 300, 70, 25, fontSize: 30);
+            modes.Add("经典模式", () => StartRun(AircraftMode.Classic, selectedCrazy), true);
+            modes.Add("关卡模式", () => StartRun(AircraftMode.Level, false));
+            modes.Add("历史成绩", ShowRecords);
             warningLabel = UiFactory.Label(entry, "", 16, 1090, 608, 32, 16, UiFactory.Hex("853D36"), TextAnchor.MiddleCenter);
             warningLabel.name = "Aircraft save warning";
 
@@ -54,6 +56,13 @@ namespace XanaduYonder.Runtime.AircraftFire
             livesLabel = UiFactory.Label(battleHud, "", 590, 0, 45, 66, 32, OriginalInk, TextAnchor.MiddleRight);
             bombButton = ArtworkButton(battleHud, "Aircraft bomb", "bomb", null, 2, 1000, 84, 76, UseBomb);
             bombLabel = UiFactory.Label(battleHud, "", 91, 1000, 130, 76, 38, OriginalInk);
+        }
+
+        private void EntryNavigationButton(UiIconKind icon, string name, string label, Action action, GameNavigationLayout layout)
+        {
+            var button = UiFactory.NavigationButton(entry, icon, action, layout);
+            button.name = name;
+            MenuAccessibilityDetails.Set(button, label, "", false);
         }
 
         private static Button ArtworkButton(Transform parent, string name, string normal, string pressed,

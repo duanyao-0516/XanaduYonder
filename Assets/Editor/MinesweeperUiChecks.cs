@@ -542,6 +542,7 @@ namespace XanaduYonder.EditorTools
                     "Unpaused Ready foreground return preserves a zero-time ready board");
                 f.Click(SharedIcon(root, UiIconKind.Book).transform as RectTransform);
                 Require(Get<GameObject>(game.Page, "dialog") != null && session.Blocked, "Rules opens through the shared book icon and blocks the ready board");
+                DialogTypographyChecks.CheckReadingCard(Get<GameObject>(game.Page, "dialog").transform);
                 CheckOpaqueCover(f, root, false);
                 f.Capture("rules");
                 game.Page.Back();
@@ -639,6 +640,7 @@ namespace XanaduYonder.EditorTools
                 f.Click(SharedIcon(root, UiIconKind.Restart).transform as RectTransform);
                 var restart = Get<GameObject>(page, "dialog");
                 Require(restart != null, "Restarting an active expert board requests confirmation");
+                DialogTypographyChecks.CheckCompactText(restart.transform, "当前难度的对局");
                 f.Click(ButtonWithText(restart.transform, "开始新局").transform as RectTransform);
                 Require(game.Session.Game.State == MinesweeperState.Ready && game.Session.SessionId != id,
                     "Confirmed restart creates a distinct Ready expert game");

@@ -21,7 +21,7 @@ namespace XanaduYonder.EditorTools
         private sealed class Entry
         {
             public string suite, game, window, overlay, presentation, role, section, png;
-            public int width, height;
+            public int width, height, layoutAuditVersion;
             public DialogAlignmentAudit.Label[] alignmentLabels;
             public float scrimAlpha;
             public bool bottomAligned;
@@ -237,6 +237,7 @@ namespace XanaduYonder.EditorTools
                 Rendered[scope] = key;
                 File.WriteAllBytes(Path.Combine(folder, name), texture.EncodeToPNG());
                 entry.png = Safe(entry.game, 40) + "/" + name;
+                entry.layoutAuditVersion = 4;
                 entry.alignmentLabels = DialogAlignmentAudit.Measure(scope, heading, sheet);
                 Write(entry);
                 Captured.Add(key);

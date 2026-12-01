@@ -7,6 +7,8 @@ namespace XanaduYonder.Runtime
     // Menu and dialog controls. Gameplay touch surfaces keep their own input and layout.
     internal static class DialogUi
     {
+        // Standard operation height on the 720-unit portrait canvas.
+        internal const float ActionHeight = 72;
         internal static readonly Color Surface = UiFactory.Hex("FAFAF5");
         internal static readonly Color Secondary = UiFactory.Hex("E5EDE6");
         internal static readonly Color Row = UiFactory.Hex("F0F3EC");

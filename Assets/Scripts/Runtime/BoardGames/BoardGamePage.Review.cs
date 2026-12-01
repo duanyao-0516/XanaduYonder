@@ -194,13 +194,13 @@ namespace XanaduYonder.Runtime.BoardGames
                 rows.Body((index + 1) + ".  " + recordLines[index], 20);
             if (recordLines.Count <= batch) return;
             rows.Body("第 " + (recordStart + 1) + "–" + end + " 手，共 " + recordLines.Count + " 手", 19);
-            float y = rows.Reserve(66), half = (rows.Width - 8) * .5f;
-            DialogUi.ActionButton(sheet, "前一段棋谱", rows.Inset, y, half, 66, () =>
+            var pages = new DialogActionGroup(sheet, rows.Inset, rows.Reserve(66), rows.Width, 66, 8, columns: 2);
+            pages.Add("前一段棋谱", () =>
             {
                 recordStart = Mathf.Max(0, recordStart - batch);
                 DrawSettings();
             }).interactable = recordStart > 0;
-            DialogUi.ActionButton(sheet, "后一段棋谱", rows.Inset + half + 8, y, half, 66, () =>
+            pages.Add("后一段棋谱", () =>
             {
                 recordStart += batch;
                 DrawSettings();

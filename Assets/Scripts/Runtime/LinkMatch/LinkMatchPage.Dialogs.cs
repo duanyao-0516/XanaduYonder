@@ -42,9 +42,12 @@ namespace XanaduYonder.Runtime.LinkMatch
             panel.raycastTarget = true;
             if(dialogKind=="patterns")
             {
-                Label(panel.transform,"再选一些图案",24*s,31*s,width-48*s,38*s,22,UiFactory.Ink,TextAnchor.MiddleCenter);
-                Label(panel.transform,patternWarning,24*s,88*s,width-48*s,110*s,13,UiFactory.Muted,TextAnchor.MiddleCenter);
-                DialogButton(panel.transform,"Choose more patterns","选择图案类别",24*s,234*s,width-48*s,()=>{CloseDialog();RefreshBoard();},true);
+                UiFactory.Center(panel.rectTransform);
+                Label(panel.transform,"再选一些图案",24*s,24*s,width-48*s,38*s,22,UiFactory.Ink,TextAnchor.MiddleLeft);
+                var reason = Label(panel.transform,patternWarning,24*s,0,width-48*s,1,13,UiFactory.Muted,TextAnchor.MiddleLeft);
+                var actions = new DialogActionGroup(panel.transform, 24*s, 0, width-48*s, 46*s, fontSize: Mathf.RoundToInt(12*s), unitScale: .5f*s);
+                actions.Add("选择图案类别", () => { CloseDialog(); RefreshBoard(); }, true).name = "Choose more patterns";
+                DialogCompactTextLayout.Fit(panel.rectTransform, new[] { reason }, actions, 68*s, .5f*s);
                 return;
             }
             if(help||dialogKind=="pause")
@@ -87,12 +90,12 @@ namespace XanaduYonder.Runtime.LinkMatch
                     if(session.Game.Level.Number==LinkMatchLevel.Count) {primary="再玩这一关";primaryAction=()=>StartLevel(session.Mode,session.Game.Level.Id,true);}
                     else {var next=LinkMatchLevel.Get(session.Game.Level.Number+1);var slot=profile.GetSlot(session.Mode,next.Id);primary=slot!=null&&slot.Outcome==LinkMatchOutcome.Playing?"继续下一关":"下一关";primaryAction=()=>StartLevel(session.Mode,next.Id);}
                 }
-                DialogButton(panel.transform,"Dialog primary",primary,24*s,y,inner,primaryAction,true);y+=55*s;
-                DialogButton(panel.transform,"Dialog secondary",restart?"保留当前进度":"返回选关",24*s,y,inner,restart?(Action)ShowPause:ShowEntry,false);y+=55*s;
+                var actions = new DialogActionGroup(panel.transform, 24*s, y, inner, 46*s, 9*s, fontSize: Mathf.RoundToInt(12*s), unitScale: .5f*s);
+                actions.Add(primary, primaryAction, true).name = "Dialog primary";
+                actions.Add(restart ? "保留当前进度" : "返回选关", restart ? (Action)ShowPause : ShowEntry).name = "Dialog secondary";
                 if(dialogKind=="pause")
                 {
-                    var redo=Button(panel.transform,"Dialog restart",24*s,y,inner,24*s,ConfirmRestart,0,Color.clear);
-                    Label(redo.transform,"重新开始本关",0,0,inner,24*s,10,UiFactory.Muted,TextAnchor.MiddleCenter);
+                    actions.Add("重新开始本关", ConfirmRestart).name = "Dialog restart";
                 }
             }
         }

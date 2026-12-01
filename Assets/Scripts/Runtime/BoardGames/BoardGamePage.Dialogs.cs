@@ -34,7 +34,7 @@ namespace XanaduYonder.Runtime.BoardGames
             }
             float width = Mathf.Min(644, ContentWidth);
             float height = panel == PanelKind.Rules ? Mathf.Min(980, Height - 80) :
-                panel == PanelKind.Result && CanReplay ? 438 : 340;
+                panel == PanelKind.Result && CanReplay ? 500 : 340;
             DialogOutsideTap.Bind(block, () =>
             {
                 if (panel == PanelKind.Result) result.Inspect(ClosePanelImmediately);
@@ -58,29 +58,33 @@ namespace XanaduYonder.Runtime.BoardGames
                 case PanelKind.Promote:
                     DialogTitle(sheet, width, "选择升变棋子");
                     string[] names = { "", "", "马", "象", "车", "后" };
-                    float choiceWidth = (width - 76) / 4;
+                    var pieces = new DialogActionGroup(sheet, 26, 112, width - 52, 86, 8, columns: promotions.Length);
                     for (int i = 0; i < promotions.Length; i++)
                     {
                         BoardMove move = promotions[i];
-                        GameButton(sheet, names[move.Choice], 26 + i * (choiceWidth + 8), 112, choiceWidth, 86, () =>
+                        pieces.Add(names[move.Choice], () =>
                         {
                             panel = PanelKind.None;
                             pendingMove = move;
                             Commit(move);
                         }, i == 0);
                     }
-                    DialogUi.ActionButton(sheet, "取消", 26, height - 101, width - 52, 75, ClosePanel);
+                    new DialogActionGroup(sheet, 26, height - 101, width - 52, 75).Add("取消", ClosePanel);
                     break;
                 case PanelKind.Result:
                     DialogTitle(sheet, width, Outcome());
                     DialogText(sheet, width, 111, 83,
                         match.Position.Status + " · 共 " + match.MoveCount + " 手");
-                    if (CanReplay) DialogUi.Disclosure(sheet, "复盘本局", 26, 213, width - 52, 75, StartReplay);
-                    DialogPair(sheet, width, height, "回看棋盘", () => result.Inspect(ClosePanel), "再来一局", () =>
+                    Action inspect = () => result.Inspect(ClosePanel);
+                    Action playAgain = () => { panel = PanelKind.None; OpenSetup(); };
+                    if (CanReplay)
                     {
-                        panel = PanelKind.None;
-                        OpenSetup();
-                    });
+                        var actions = new DialogActionGroup(sheet, 26, 209, width - 52, 80);
+                        actions.Add("复盘本局", StartReplay);
+                        actions.Add("回看棋盘", inspect);
+                        actions.Add("再来一局", playAgain, true);
+                    }
+                    else DialogPair(sheet, width, height, "回看棋盘", inspect, "再来一局", playAgain);
                     break;
                 case PanelKind.Leave:
                     DialogTitle(sheet, width, "棋局尚未保存");
@@ -208,9 +212,9 @@ namespace XanaduYonder.Runtime.BoardGames
 
         private static void DialogPair(Transform sheet, float width, float height, string left, Action first, string right, Action second)
         {
-            float half = (width - 62) * .5f;
-            DialogUi.ActionButton(sheet, left, 26, height - 107, half, 80, first);
-            DialogUi.ActionButton(sheet, right, 36 + half, height - 107, half, 80, second, true);
+            var actions = new DialogActionGroup(sheet, 26, height - 107, width - 52, 80, 10, columns: 2);
+            actions.Add(left, first);
+            actions.Add(right, second, true);
         }
 
     }

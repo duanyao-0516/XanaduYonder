@@ -7,6 +7,7 @@ namespace XanaduYonder.Runtime.Sokoban
     {
         public double Scale { get; private set; }
         public double Inset { get; private set; }
+        public double BoardLeft { get; private set; }
         public double BoardTop { get; private set; }
         public double BoardWidth { get; private set; }
         public double BoardHeight { get; private set; }
@@ -15,10 +16,25 @@ namespace XanaduYonder.Runtime.Sokoban
         public double StatusTop { get; private set; }
         public SokobanLayout(double width,double height,bool warning)
         {
-            Scale=width/388; Inset=19.5*Scale;
-            BoardTop=163.421875*Scale; BoardWidth=width-2*Inset;
-            ControlsHeight=152*Scale; ControlsTop=height-ControlsHeight;
+            bool landscape=width>height;
+            // In landscape the original 388-unit controls sit beside the board. Reserve
+            // room vertically for the header, controls and an optional save warning.
+            Scale=landscape?Math.Min(width/(388+240),height/352):width/388;
+            Inset=19.5*Scale;
             double status=warning?26*Scale:0;
+            ControlsHeight=152*Scale;
+            ControlsTop=height-ControlsHeight;
+            if(landscape)
+            {
+                BoardLeft=388*Scale+Inset;
+                BoardTop=12*Scale;
+                BoardWidth=width-BoardLeft-Inset;
+                BoardHeight=height-2*BoardTop;
+                ControlsTop-=status;
+                StatusTop=height-status;
+                return;
+            }
+            BoardLeft=Inset; BoardTop=163.421875*Scale; BoardWidth=width-2*Inset;
             BoardHeight=Math.Max(1,ControlsTop-16*Scale-BoardTop-status);
             StatusTop=BoardTop+BoardHeight;
         }

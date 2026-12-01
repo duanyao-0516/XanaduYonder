@@ -34,6 +34,10 @@ namespace XanaduYonder.Runtime
         private GameObject displayOptions;
         private GameObject previousSelection;
         private Button displayButton;
+        private RectTransform returnCard;
+        private LobbyEntry returnEntry;
+        private LobbyDisplayMode returnMode;
+        private float returnViewportFraction, returnViewportHeight;
         private Action<LobbyDisplayMode> modeChanged;
         private bool initialized;
         private bool scrollEnabledBeforeOptions;
@@ -206,8 +210,21 @@ namespace XanaduYonder.Runtime
                 : entry.Category == "敏捷挑战" ? UiFactory.Hex("E4E9DC") : UiFactory.Hex("DFE8DE");
             var card = RoundedPanel(parent, entry.ObjectName + " game card", x, y, width, height, color,
                 Mode == LobbyDisplayMode.Directory ? 12 : 14);
+            if (entry == returnEntry) returnCard = card.rectTransform;
             // Native UGUI hands card drags to the ancestor ScrollRect and cancels the pending click.
-            ((DialogMenuButton)DialogUi.MenuButton(card, entry.Enter)).ReaderName = entry.Name;
+            var enter = entry.Enter;
+            var button = (DialogMenuButton)DialogUi.MenuButton(card, () =>
+            {
+                returnCard = card.rectTransform;
+                returnEntry = entry;
+                returnMode = Mode;
+                returnViewportHeight = Mathf.Max(1, Scroll.viewport.rect.height);
+                returnViewportFraction = (CardCenterFromTop(returnCard) - content.anchoredPosition.y)
+                    / returnViewportHeight;
+                Scroll.StopMovement();
+                enter();
+            });
+            button.ReaderName = entry.Name;
             if (Mode == LobbyDisplayMode.Single)
             {
                 Label(card.transform, "Game caption", entry.Number + " / " + entry.Category + " / " + entry.Tagline,
@@ -323,6 +340,32 @@ namespace XanaduYonder.Runtime
                 EventSystem.current.SetSelectedGameObject(selection);
             }
             previousSelection = null;
+        }
+
+        internal void RestoreGameOrigin()
+        {
+            if (returnCard == null || !returnCard.gameObject.activeInHierarchy) return;
+            Scroll.StopMovement();
+            float height = Scroll.viewport.rect.height;
+            float center = returnViewportFraction * height;
+            if (Mode != returnMode || !Mathf.Approximately(height, returnViewportHeight))
+            {
+                float half = Mathf.Min(returnCard.rect.height, height) * .5f;
+                center = Mathf.Clamp(center, half, height - half);
+            }
+            float offset = CardCenterFromTop(returnCard) - center;
+            float extent = Mathf.Max(0, content.rect.height - height);
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, Mathf.Clamp(offset, 0, extent));
+            var events = EventSystem.current;
+            if (events != null && !events.alreadySelecting) events.SetSelectedGameObject(returnCard.gameObject);
+            GetComponent<MenuAccessibility>()?.RestoreFocus(returnCard.GetComponent<Button>());
+            returnCard = null;
+            returnEntry = null;
+        }
+
+        private float CardCenterFromTop(RectTransform card)
+        {
+            return content.rect.yMax - content.InverseTransformPoint(card.TransformPoint(card.rect.center)).y;
         }
 
         private void OnDisable()

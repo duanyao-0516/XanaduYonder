@@ -457,6 +457,40 @@ namespace XanaduYonder.EditorTools
             }
             fixture.Click(navigation[1]);
             Require(fixture.HasLabel("玩法说明"), game + " Book opens the rules dialog.");
+            var reader = fixture.NamedRect("Board rules scroll").GetComponent<ScrollRect>();
+            var typography = reader.GetComponentInParent<DialogTypography>();
+            foreach (float fontScale in new[] { 1f, 1.6f, 1f })
+            {
+                typography.SetTextScale(fontScale);
+                Canvas.ForceUpdateCanvases();
+                Canvas.ForceUpdateCanvases();
+                Text previous = null;
+                foreach (RectTransform row in reader.content)
+                {
+                    var label = row.GetComponent<Text>();
+                    if (label != null)
+                    {
+                        Require(row.rect.height >= label.preferredHeight && row.rect.height <= label.preferredHeight + 4,
+                            game + " rules reserve the final rendered line height of each paragraph.");
+                        if (previous != null && previous.fontStyle == FontStyle.Normal && label.fontStyle == FontStyle.Normal)
+                        {
+                            var prior = previous.rectTransform;
+                            float gap = prior.anchoredPosition.y - row.anchoredPosition.y - prior.rect.height;
+                            Require(Mathf.Abs(gap - 17) < 1, game + " consecutive rules paragraphs retain one reading gap.");
+                        }
+                    }
+                    previous = label;
+                }
+                if (reader.content.rect.height > reader.viewport.rect.height)
+                {
+                    reader.verticalNormalizedPosition = 0;
+                    Canvas.ForceUpdateCanvases();
+                    var last = (RectTransform)reader.content.GetChild(reader.content.childCount - 1);
+                    Require(fixture.Bounds(last).yMin >= fixture.Bounds(reader.viewport).yMin - 1,
+                        game + " rules scroll to the final paragraph at the selected text scale.");
+                    reader.verticalNormalizedPosition = 1;
+                }
+            }
             if (game == BoardGameId.Xiangqi)
                 Require(fixture.HasLabel("行路与棋谱") && fixture.HasLabel("十行") && fixture.HasLabel("2路") && fixture.HasLabel("2路九行"),
                     "Xiangqi explains the same Chinese ranks and numeric files using a coordinate diagram.");
@@ -1233,6 +1267,15 @@ namespace XanaduYonder.EditorTools
                 string status = match.Position.Status + " · 共 " + match.MoveCount + " 手";
                 Require(HasLabel(title) && HasLabel(status) && HasLabel("复盘本局") && HasLabel("回看棋盘"),
                     match.Game + " shows the result reason, move count and available review controls.");
+                var replay = Bounds(Button("复盘本局").transform);
+                foreach (var caption in new[] { "复盘本局", "回看棋盘", "再来一局" })
+                {
+                    var action = Button(caption);
+                    var bounds = Bounds(action.transform);
+                    Require((bounds.size - replay.size).magnitude <= 1 && Mathf.Abs(bounds.xMin - replay.xMin) <= 1 &&
+                        action.GetComponentInChildren<Text>().alignment == TextAnchor.MiddleCenter &&
+                        action.transform.Find("Disclosure") == null, match.Game + " uses equal centered result controls: " + caption);
+                }
                 CaptureModal(BoardCatalog.Id(match.Game) + (draw ? "-result-draw" : "-result-win"));
                 var position = match.Position;
                 int count = match.MoveCount;

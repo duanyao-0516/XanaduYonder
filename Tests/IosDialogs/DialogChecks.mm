@@ -58,6 +58,16 @@ extern "C" int XanaduAudio_PrepareSession(void) { return 1; }
                 UIStackView *items = (UIStackView *)panel.subviews.firstObject;
                 UILabel *heading = (UILabel *)items.arrangedSubviews[0], *body = (UILabel *)items.arrangedSubviews[1];
                 UIButton *action = (UIButton *)items.arrangedSubviews[2];
+                for (UIView *row in items.arrangedSubviews) {
+                    if (![row isKindOfClass:UIButton.class]) continue;
+                    UIButton *peer = (UIButton *)row;
+                    NSAssert(fabs(CGRectGetMinX(row.frame) - CGRectGetMinX(action.frame)) < .5 &&
+                             fabs(row.bounds.size.width - action.bounds.size.width) < .5 &&
+                             fabs(row.bounds.size.height - action.bounds.size.height) < .5 &&
+                             peer.titleLabel.textAlignment == NSTextAlignmentCenter &&
+                             peer.contentHorizontalAlignment == UIControlContentHorizontalAlignmentCenter,
+                             @"Recovery actions share both edges, height and centered labels");
+                }
                 NSAssert(heading.textAlignment == NSTextAlignmentNatural && body.textAlignment == NSTextAlignmentNatural
                     && fabs(CGRectGetMinX(heading.frame) - CGRectGetMinX(body.frame)) < .5
                     && action.titleLabel.textAlignment == NSTextAlignmentCenter, @"Title and detail share a leading edge");

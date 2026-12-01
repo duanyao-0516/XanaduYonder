@@ -36,6 +36,36 @@ fs.mkdirSync(output,{recursive:true});
     };
     const shot=name=>page.screenshot({path:path.join(output,name+'.png')});
     const note=(name,details={})=>{report.checks.push({name,...details});console.log('PASS '+name);};
+    async function checkConfirmation(name) {
+      const original = page.viewportSize(), samples = [];
+      assert.equal(await page.locator('.sheet-actions.xy-action-group').count(),1,name+' uses the shared action group');
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      await shot(name);
+      for (const size of [{width:320,height:568},{width:740,height:328},original]) {
+        await page.setViewportSize(size);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const buttons = await page.locator('.sheet-actions button:visible').evaluateAll(nodes => nodes.map(button => {
+          const rect = button.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const ink = range.getBoundingClientRect();
+          return {
+            x:rect.left, y:rect.top, w:rect.width, h:rect.height,
+            dx:Math.abs((ink.left+ink.right-rect.left-rect.right)/2),
+            dy:Math.abs((ink.top+ink.bottom-rect.top-rect.bottom)/2)
+          };
+        }));
+        assert.equal(buttons.length,2,name);
+        const [left,right] = buttons;
+        assert(Math.abs(left.w-right.w)<1 && Math.abs(left.h-right.h)<1 && Math.abs(left.y-right.y)<1,
+          name+' has equal confirmation controls: '+JSON.stringify(buttons));
+        assert(left.h>=44 && left.x>=0 && left.x+left.w<right.x && right.x+right.w<=size.width,
+          name+' keeps both hit targets visible and separate');
+        assert(buttons.every(button=>button.dx<=1 && button.dy<=2),name+' centers both captions');
+        samples.push({...size,buttons});
+      }
+      note(name+' equal actions and centered captions',{samples});
+    }
     const waitSound=value=>page.waitForFunction(v=>document.querySelector('ruffle-player').ruffle().callExternalInterface('xanaduState').soundEnabled===v,value);
     await page.goto(origin+'index.html');await ready();
     for(const [width,height] of [[844,390],[740,328],[640,360],[915,412]]){
@@ -46,6 +76,7 @@ fs.mkdirSync(output,{recursive:true});
       const spacing=await page.evaluate(()=>document.querySelector('#mode-switch').getBoundingClientRect().top-document.querySelector('.brand-row').getBoundingClientRect().bottom);
       assert(spacing>=8,'brand and player-mode group need visible separation');
       await page.locator('#settings').tap();
+      assert.equal(await page.locator('.sheet-actions.xy-action-group').count(),0,'the settings footer has one action');
       const checkExit = await sheetMotion(page.locator('.sheet'));
       assert.equal(await page.locator('#modal').evaluate(e=>getComputedStyle(e).backgroundColor),'rgba(0, 0, 0, 0.4)');
       const box=await page.locator('.sheet-scroll').evaluate(e=>({height:e.clientHeight,scroll:e.scrollHeight}));
@@ -127,11 +158,11 @@ fs.mkdirSync(output,{recursive:true});
     assert.equal(await page.locator('#sound-setting').getAttribute('aria-checked'),'true');hold=false;
     await page.locator('#modal-close').tap();note('old native token cannot overwrite current preferences');
     const exitsBefore=messages.filter(m=>m.type==='exit-intent').length;
-    await page.locator('#hall').tap();await shot('confirm-return');await page.touchscreen.tap(4,4);
+    await page.locator('#hall').tap();await checkConfirmation('confirm-return');await page.touchscreen.tap(4,4);
     await page.locator('#modal').waitFor({state:'hidden'});
     assert.equal(messages.filter(m=>m.type==='exit-intent').length,exitsBefore);
     const modeBefore=(await state()).mode;
-    await page.locator('[data-mode="single"]').tap();await shot('confirm-mode');await page.touchscreen.tap(4,4);
+    await page.locator('[data-mode="single"]').tap();await checkConfirmation('confirm-mode');await page.touchscreen.tap(4,4);
     await page.locator('#modal').waitFor({state:'hidden'});assert.equal((await state()).mode,modeBefore);
     await page.locator('[data-mode="single"]').tap();
     await page.evaluate(()=>{
@@ -186,7 +217,7 @@ fs.mkdirSync(output,{recursive:true});
     token='browser-native-3';await page.reload();await ready();assert(await page.locator('#continue-run').isVisible());await shot('continue-menu');
     assert.equal(await page.locator('#continue-run').textContent(),'继续闯关 · '+({easy:'简单',normal:'普通',hard:'困难'})[saved.difficulty]+' · 第'+saved.stage+'/'+saved.totalStages+'关');
     await page.locator('#continue-run').tap();assert((await page.locator('#modal-copy').textContent()).includes('地图重新生成'));
-    await shot('confirm-continue');await page.touchscreen.tap(4,4);await page.locator('#modal').waitFor({state:'hidden'});
+    await checkConfirmation('confirm-continue');await page.touchscreen.tap(4,4);await page.locator('#modal').waitFor({state:'hidden'});
     assert.deepEqual((await state()).continueInfo,saved);
     await page.locator('#continue-run').tap();await page.locator('#modal-confirm').tap();await page.waitForFunction(()=>BombItHost.status().phase==='battle'&&!BombItHost.status().game.restoring);
     const resumed=await state();assert.equal(resumed.stage,saved.stage);assert.equal(resumed.mode,saved.mode);assert(resumed.remainingTime>175);

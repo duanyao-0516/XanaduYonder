@@ -8,7 +8,7 @@ namespace XanaduYonder.Runtime.Sokoban
 {
     internal sealed partial class SokobanPage
     {
-        private RectTransform navigation,information,operations,statusBand,toastPanel;
+        private RectTransform gameChrome,navigation,information,operations,statusBand,toastPanel;
         private Text title,levelText,movesText,pushesText,goalsText,compactStatus,toastText;
         private Button levelButton,undoButton,restartButton;
         private readonly RectTransform[] directionRects=new RectTransform[4];
@@ -16,11 +16,14 @@ namespace XanaduYonder.Runtime.Sokoban
         private readonly Button[] directionButtons=new Button[4];
         private readonly List<Button> hitButtons=new List<Button>();
         private Rect lastSafeArea;
+        private float chromeAuthoringScale, boardPadding;
         private float Scale { get { return Mathf.Max(1,root.rect.width)/388; } }
         private void BuildGame()
         {
             float s=Scale,w=root.rect.width;
-            navigation=UiFactory.Rect(root,"Sokoban navigation",0,0,w,63*s);
+            chromeAuthoringScale=s;
+            gameChrome=UiFactory.Rect(root,"Sokoban game controls",0,0,w,root.rect.height);
+            navigation=UiFactory.Rect(gameChrome,"Sokoban navigation",0,0,w,63*s);
             var slots = new GameNavigationLayout(388 * s, 388 * .05f * s, 6 * s, 44 * s, 4 * s,
                 leftInset: (388 * .07778f - 6) * s);
             NavButton("Home", UiIconKind.Home, slots, Home);
@@ -30,9 +33,9 @@ namespace XanaduYonder.Runtime.Sokoban
             brand.name="Sokoban brand";
             ResultPresentation.For(this, root).SetReopenSlot(
                 UiFactory.Rect(navigation, "Result review slot", 128*s, 6*s, 132*s, 44*s), brand);
-            title=Label(root,"推箱子",19.5f*s,63*s,349*s,38.421875f*s,26.5f,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold); title.fontSize=49; title.name="Sokoban title";
+            title=Label(gameChrome,"推箱子",19.5f*s,63*s,349*s,38.421875f*s,26.5f,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold); title.fontSize=49; title.name="Sokoban title";
             var weight=title.gameObject.AddComponent<Outline>(); weight.effectColor=UiFactory.Ink; weight.effectDistance=new Vector2(.25f*s,.25f*s); weight.useGraphicAlpha=true;
-            information=UiFactory.Rect(root,"Sokoban information",19.5f*s,110.421875f*s,349*s,45*s);
+            information=UiFactory.Rect(gameChrome,"Sokoban information",19.5f*s,110.421875f*s,349*s,45*s);
             var line=UiFactory.Panel(information,"Information divider",0,44*s,349*s,s,UiFactory.Hex("DCE2D6"),false);
             levelButton=ActionButton(information,"Levels",0,0,160*s,44*s,ShowLevels,0,true);
             levelText=Label(levelButton.transform,"",0,0,150*s,44*s,12,UiFactory.Ink); levelText.name="Sokoban level";
@@ -45,7 +48,7 @@ namespace XanaduYonder.Runtime.Sokoban
             board=new SokobanBoardView(surface); pointer=surface.gameObject.AddComponent<SokobanPointer>();
             toastPanel=Shape(surface,"Sokoban toast",0,0,320*s,42*s,12*s,UiFactory.Ink).rectTransform;
             toastText=Label(toastPanel,"",10*s,0,300*s,42*s,12,UiFactory.Paper,TextAnchor.MiddleCenter); toastPanel.gameObject.SetActive(false);
-            operations=UiFactory.Rect(root,"Sokoban operations",19.5f*s,632*s,349*s,152*s);
+            operations=UiFactory.Rect(gameChrome,"Sokoban operations",19.5f*s,632*s,349*s,152*s);
             undoButton=ActionButton(operations,"Undo",0,24*s,166*s,48*s,Undo,12*s);
             ActionContents(undoButton,UiIconKind.Undo,"撤回",166*s);
             restartButton=ActionButton(operations,"Restart",0,80*s,166*s,48*s,ConfirmRestart,12*s);
@@ -60,7 +63,7 @@ namespace XanaduYonder.Runtime.Sokoban
                 arrow.Kind=SokobanGraphicKind.Arrow; arrow.Direction=directionValues[i]; arrow.color=UiFactory.Accent; arrow.raycastTarget=false;
                 button.gameObject.AddComponent<SokobanDirectionTarget>().Pointer=pointer;
             }
-            statusBand=UiFactory.Rect(root,"Sokoban compact status",19.5f*s,0,349*s,26*s);
+            statusBand=UiFactory.Rect(gameChrome,"Sokoban compact status",19.5f*s,0,349*s,26*s);
             compactStatus=Label(statusBand,"",0,0,349*s,26*s,9.5f,UiFactory.Hex("B34842"),TextAnchor.MiddleCenter);
             compactStatus.resizeTextForBestFit=true; compactStatus.resizeTextMinSize=14; compactStatus.resizeTextMaxSize=18;
             LayoutNow();
@@ -145,16 +148,22 @@ namespace XanaduYonder.Runtime.Sokoban
             var size=root.rect.size; bool hasWarning=!string.IsNullOrEmpty(hostSaveWarning)||!string.IsNullOrEmpty(warning);
             Rect safeArea=Screen.safeArea;
             if(!force&&size==lastSize&&hasWarning==lastWarning&&safeArea==lastSafeArea) return;
-            if(size!=lastSize||safeArea!=lastSafeArea) minimumTouchSize=null;
+            bool sizeChanged=size!=lastSize;
+            if(sizeChanged||safeArea!=lastSafeArea) minimumTouchSize=null;
             lastSize=size; lastWarning=hasWarning; lastSafeArea=safeArea; CancelInput(); RefreshHitAreas();
             var layout=new SokobanLayout(Math.Max(1,size.x),Math.Max(1,size.y),hasWarning);
-            surface.anchoredPosition=new Vector2((float)layout.Inset,-(float)layout.BoardTop);
+            float chromeScale=(float)layout.Scale/chromeAuthoringScale;
+            gameChrome.localScale=Vector3.one*chromeScale;
+            gameChrome.anchoredPosition=new Vector2(isEntry?(size.x-388*(float)layout.Scale)*.5f:0,0);
+            boardPadding=12*(float)layout.Scale;
+            surface.anchoredPosition=new Vector2((float)layout.BoardLeft,-(float)layout.BoardTop);
             surface.sizeDelta=new Vector2((float)layout.BoardWidth,(float)layout.BoardHeight);
-            operations.anchoredPosition=new Vector2((float)layout.Inset,-(float)layout.ControlsTop);
-            statusBand.anchoredPosition=new Vector2((float)layout.Inset,-(float)layout.StatusTop); statusBand.gameObject.SetActive(hasWarning);
+            operations.anchoredPosition=new Vector2((float)layout.Inset,-(float)layout.ControlsTop)/chromeScale;
+            float statusTop=isEntry?size.y-26*(float)layout.Scale:(float)layout.StatusTop;
+            statusBand.anchoredPosition=new Vector2((float)layout.Inset,-statusTop)/chromeScale; statusBand.gameObject.SetActive(hasWarning);
             if(entryViewport!=null) LayoutEntry(hasWarning);
-            if(isEntry) statusBand.anchoredPosition=new Vector2((float)layout.Inset,-(size.y-26*Scale));
-            if(viewport!=null) { viewport.Resize(layout.BoardWidth,layout.BoardHeight,12*Scale); RenderView(); }
+            if(viewport!=null) { viewport.Resize(layout.BoardWidth,layout.BoardHeight,boardPadding); RenderView(); }
+            if(sizeChanged) resizeReadingCard?.Invoke();
         }
         private void Refresh()
         {
@@ -163,7 +172,7 @@ namespace XanaduYonder.Runtime.Sokoban
         private void RefreshCounts()
         {
             if(session==null||movesText==null) return;
-            float s=Scale;
+            float s=chromeAuthoringScale;
             movesText.text=StatText("步数",session.Game.Moves.ToString()); pushesText.text=StatText("推动",session.Game.Pushes.ToString()); goalsText.text=StatText("归位",session.Game.GoalsFilled+"/"+session.Game.Level.BoxCount);
             float right=349*s;
             foreach(var stat in new[]{goalsText,pushesText,movesText})
@@ -182,7 +191,7 @@ namespace XanaduYonder.Runtime.Sokoban
             RefreshHitAreas();
         }
         private string StatText(string caption,string value)
-        { return caption+" <color=#173D35><size="+Mathf.RoundToInt(14*Scale)+">"+value+"</size></color>"; }
+        { return caption+" <color=#173D35><size="+Mathf.RoundToInt(14*chromeAuthoringScale)+">"+value+"</size></color>"; }
         private void RenderView()
         {
             if(viewport!=null) board.Layout();

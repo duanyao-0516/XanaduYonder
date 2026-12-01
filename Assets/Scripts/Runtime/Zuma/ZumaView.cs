@@ -288,8 +288,9 @@ namespace XanaduYonder.Runtime.Zuma
             var panel = Dialog(state.Phase == "won" ? "关卡完成" : "本局结束", outside: inspect);
             UiFactory.Label(panel, "本局得分", 32, 109, 541, 42, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
             UiFactory.Label(panel, state.Score.ToString(), 32, 152, 541, 88, 50, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
-            DialogUi.Disclosure(panel, "成绩明细", 65, 270, 475, 66, details);
-            DialogUi.ActionButton(panel, "完成", 65, 362, 475, 72, acknowledge, true);
+            var actions = new DialogActionGroup(panel, 65, 270, 475, 72, 20);
+            actions.Add("成绩明细", details);
+            actions.Add("完成", acknowledge, true);
         }
 
         public void StatsDetails(ZumaSnapshot state, Action back)
@@ -298,13 +299,27 @@ namespace XanaduYonder.Runtime.Zuma
             var names = new[] { "得分", "连击次数", "金币", "最高连续奖励", "最高连击", "挑战用时", "目标用时" };
             var values = new[] { state.Score.ToString(), state.TotalCombos.ToString(), state.TotalCoins.ToString(),
                 state.MaxChainBonus.ToString(), state.MaxCombo.ToString(), FormatTime(state.PlayTicks / 60), FormatTime(state.AceTimeSeconds) };
-            for (int i = 0; i < names.Length; i++)
+            var viewport = UiFactory.Rect(panel, "Score details viewport", 38, 115, 650, 227);
+            var surface = viewport.gameObject.AddComponent<Image>();
+            surface.color = Color.clear;
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var content = UiFactory.Rect(viewport, "Score details", 0, 0, 650, 227);
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.content = content;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            var leftColumn = UiFactory.Rect(content, "Left score table", 0, 0, 306, 227);
+            var rightColumn = UiFactory.Rect(content, "Right score table", 343, 0, 306, 227);
+            var left = new DialogMetricTable(leftColumn, 0, 306, minRowHeight: 46);
+            var right = new DialogMetricTable(rightColumn, 0, 306, minRowHeight: 46);
+            for (int i = 0; i < names.Length; i++) (i < 4 ? left : right).Add(names[i], values[i]);
+            panel.GetComponentInParent<DialogTypography>().FitContent(() =>
             {
-                float x = i < 4 ? 38 : 381;
-                float y = 115 + (i < 4 ? i : i - 4) * 54;
-                UiFactory.Label(panel, names[i], x, y, 178, 46, 24, UiFactory.Muted);
-                UiFactory.Label(panel, values[i], x + 178, y, 128, 46, 25, UiFactory.Ink, TextAnchor.MiddleRight);
-            }
+                float height = Mathf.Max(left.Layout(0), right.Layout(0));
+                content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Max(height, viewport.rect.height));
+                scroll.vertical = surface.raycastTarget = height > viewport.rect.height;
+            });
             DialogUi.ActionButton(panel, "返回成绩", 66, 362, 594, 72, back, true);
         }
         private static Color BallTint(int color)

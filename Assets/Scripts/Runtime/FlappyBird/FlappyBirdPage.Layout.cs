@@ -139,7 +139,13 @@ namespace XanaduYonder.Runtime.FlappyBird
             if(warningBand==null) return;
             string message=hostSaveWarning??SaveError??loadWarning;
             warningText.text=message??""; warningBand.gameObject.SetActive(!string.IsNullOrEmpty(message));
-            if(resultRetry!=null) resultRetry.SetActive(!string.IsNullOrEmpty(SaveError));
+            bool unsaved = !string.IsNullOrEmpty(SaveError);
+            if(resultRetry!=null && resultRetry.activeSelf != unsaved)
+            {
+                resultRetry.SetActive(unsaved);
+                dialogPanel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,ResultCardHeight(unsaved));
+                FitDialog();
+            }
         }
         internal void LayoutNow() { Layout(true); }
         private void Layout(bool force)

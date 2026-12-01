@@ -29,6 +29,7 @@ namespace XanaduYonder.Runtime.Tetris
         private readonly Text resultTitle, resultScoreCaption, resultScore, resultLines, resultBest;
         private readonly Control homeControl, helpControl, settingsControl, pauseControl, primaryControl, secondaryControl, inspectControl;
         private readonly Control continueControl, restartControl;
+        private readonly DialogActionGroup pauseActions, resultActions, overlayActions;
         private readonly Control resultRestartControl, resultInspectControl;
         private readonly RectTransform[] statGroups = new RectTransform[3];
         private readonly Text[] statLabels = new Text[3], statValues = new Text[3];
@@ -116,8 +117,9 @@ namespace XanaduYonder.Runtime.Tetris
             DialogOutsideTap.Bind(pauseDim, () => lastContinueAction?.Invoke());
             pauseTitle = Label(PauseRoot, "Tetris pause title", "已暂停", 28, Color.white, TextAnchor.MiddleCenter);
             pauseTitle.fontStyle = FontStyle.Bold;
-            continueControl = MakeDialogControl(PauseRoot, "Tetris continue", "继续游戏", true);
-            restartControl = MakeDialogControl(PauseRoot, "Tetris restart", "重新开始", false);
+            pauseActions = new DialogActionGroup(PauseRoot, 0, 0, 268, 44, 12, columns: 2, fontSize: 14, unitScale: .5f);
+            continueControl = MakeDialogControl(pauseActions, "Tetris continue", "继续游戏", true);
+            restartControl = MakeDialogControl(pauseActions, "Tetris restart", "重新开始", false);
             PauseRoot.gameObject.SetActive(false);
 
             var resultDim = UiFactory.Panel(ArenaRect, "Tetris arena result", 0, 0, 1, 1,
@@ -130,8 +132,9 @@ namespace XanaduYonder.Runtime.Tetris
             resultScore.fontStyle = FontStyle.Bold;
             resultLines = Label(ResultRoot, "Tetris result lines", "消除 0 行", 13, new Color(1, 1, 1, .86f), TextAnchor.MiddleCenter);
             resultBest = Label(ResultRoot, "Tetris result best", "最高纪录暂不可读", 12, new Color(1, 1, 1, .8f), TextAnchor.MiddleCenter);
-            resultRestartControl = MakeDialogControl(ResultRoot, "Tetris result restart", "再来一局", true);
-            resultInspectControl = MakeDialogControl(ResultRoot, "Tetris result inspect", "查看棋盘", false);
+            resultActions = new DialogActionGroup(ResultRoot, 0, 0, 268, 44, 12, columns: 2, fontSize: 14, unitScale: .5f);
+            resultRestartControl = MakeDialogControl(resultActions, "Tetris result restart", "再来一局", true);
+            resultInspectControl = MakeDialogControl(resultActions, "Tetris result inspect", "查看棋盘", false);
             ResultRoot.gameObject.SetActive(false);
 
             operations = UiFactory.Rect(root, "Tetris operations", 0, 0, 1, 1);
@@ -158,9 +161,10 @@ namespace XanaduYonder.Runtime.Tetris
             overlayDetail.horizontalOverflow = HorizontalWrapMode.Wrap;
             overlayDetail.verticalOverflow = VerticalWrapMode.Truncate;
             overlayBest = Label(dialog, "Tetris best score", "最高纪录 0", 12, UiFactory.Muted);
-            primaryControl = MakeDialogControl(dialog, "Tetris overlay primary", "", true);
-            secondaryControl = MakeDialogControl(dialog, "Tetris overlay secondary", "", false);
-            inspectControl = MakeDialogControl(dialog, "Tetris inspect result", "", false);
+            overlayActions = new DialogActionGroup(dialog, 0, 0, 264, 48, 8, fontSize: 14, unitScale: .5f);
+            primaryControl = MakeDialogControl(overlayActions, "Tetris overlay primary", "", true);
+            secondaryControl = MakeDialogControl(overlayActions, "Tetris overlay secondary", "", false);
+            inspectControl = MakeDialogControl(overlayActions, "Tetris inspect result", "", false);
             inspectControl.Target.gameObject.SetActive(false);
             OverlayRoot.gameObject.SetActive(false);
             // Preparation/error cards retain their existing full-page blocker.
@@ -364,10 +368,8 @@ namespace XanaduYonder.Runtime.Tetris
             overlayDetail.resizeTextMinSize = Mathf.RoundToInt(10 * s); overlayDetail.resizeTextMaxSize = Mathf.RoundToInt(13 * s);
             Place(overlayBest.rectTransform, 22 * s, 140 * s, inner, 25 * s);
             FitText(overlayTitle, 23, 16); FitText(overlayBest, 12, 8);
-            float top = 173 * s;
-            if (hasPrimary) { LayoutDialogControl(primaryControl, inner, top, s); top += 56 * s; }
-            if (hasSecondary) { LayoutDialogControl(secondaryControl, inner, top, s); top += 56 * s; }
-            if (hasInspect) LayoutDialogControl(inspectControl, inner, top, s);
+            overlayActions.Reflow(22 * s, 173 * s, inner, 48 * s, 8 * s, visibleOnly: true);
+            ApplyActionCorners(s, primaryControl, secondaryControl, inspectControl);
         }
 
         private void LayoutPause()
@@ -376,21 +378,14 @@ namespace XanaduYonder.Runtime.Tetris
             float left = ((float)Layout.ContentWidth - width) / 2;
             float top = ((float)Layout.ArenaHeight - 104 * s) / 2;
             Place(pauseTitle.rectTransform, left, top, width, 40 * s);
-            Control[] buttons = { continueControl, restartControl };
-            for (int i = 0; i < buttons.Length; i++)
-            {
-                Control control = buttons[i];
-                DialogCorners.Apply(control.Button.image, DialogCorners.Action * .5f * s);
-                Place(control.Target, left + i * 140 * s, top + 60 * s, 128 * s, 44 * s);
-                Place(control.Label.rectTransform, 8 * s, 0, 112 * s, 44 * s);
-            }
+            pauseActions.Reflow(left, top + 60 * s, width, 44 * s, 12 * s);
+            ApplyActionCorners(s, continueControl, restartControl);
         }
 
-        private static void LayoutDialogControl(Control control, float width, float top, float s)
+        private static void ApplyActionCorners(float scale, params Control[] controls)
         {
-            DialogCorners.Apply(control.Button.image, DialogCorners.Action * .5f * s);
-            Place(control.Target, 22 * s, top, width, 48 * s);
-            Place(control.Label.rectTransform, 8 * s, 0, width - 16 * s, 48 * s);
+            foreach (var control in controls)
+                DialogCorners.Apply(control.Button.image, DialogCorners.Action * .5f * scale);
         }
 
         private void LayoutResult()
@@ -409,14 +404,8 @@ namespace XanaduYonder.Runtime.Tetris
             Place(resultLines.rectTransform, left, top + 130 * s, width, 22 * s);
             Place(resultBest.rectTransform, left, top + 156 * s, width, 22 * s);
             FitText(resultScore, 42, 18); FitText(resultLines, 13, 10); FitText(resultBest, 12, 8);
-            Control[] buttons = { resultRestartControl, resultInspectControl };
-            for (int i = 0; i < buttons.Length; i++)
-            {
-                Control control = buttons[i];
-                DialogCorners.Apply(control.Button.image, DialogCorners.Action * .5f * s);
-                Place(control.Target, left + i * 140 * s, top + 198 * s, 128 * s, 44 * s);
-                Place(control.Label.rectTransform, 8 * s, 0, 112 * s, 44 * s);
-            }
+            resultActions.Reflow(left, top + 198 * s, width, 44 * s, 12 * s);
+            ApplyActionCorners(s, resultRestartControl, resultInspectControl);
         }
 
         private void FitText(Text text, float nominal, float minimum)
@@ -473,9 +462,9 @@ namespace XanaduYonder.Runtime.Tetris
             Place((RectTransform)control.Target.Find("Navigation icon"), 14 * s, 14 * s, 20 * s, 20 * s);
         }
 
-        private Control MakeDialogControl(Transform parent, string name, string title, bool primary)
+        private Control MakeDialogControl(DialogActionGroup actions, string name, string title, bool primary)
         {
-            var button = DialogUi.ActionButton(parent, title, 0, 0, 128, 44, null, primary, 14, unitScale: .5f);
+            var button = actions.Add(title, null, primary);
             button.name = name;
             var text = button.GetComponentInChildren<Text>();
             text.name = "Button label";

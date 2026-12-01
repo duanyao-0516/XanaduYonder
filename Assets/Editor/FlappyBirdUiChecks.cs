@@ -124,6 +124,7 @@ namespace XanaduYonder.EditorTools
                 f.Capture("flying");
                 f.Click(f.Find("Pause")); Require(page.Session.Phase==FlappyPhase.Paused&&page.HasDialog,"Pause opens panel");
                 double y=page.Session.Game.BirdY;page.Advance(.05f);Require(page.Session.Game.BirdY==y,"Pause freezes model");
+                f.CheckDialogGap("已暂停","继续飞行",22);
                 f.Capture("paused");
                 f.Click(f.Find("继续飞行"));Require(page.Session.Phase==FlappyPhase.Countdown,"Continue starts countdown");
                 f.Capture("countdown");
@@ -134,11 +135,13 @@ namespace XanaduYonder.EditorTools
                 Require(!f.Find("再飞一次").GetComponent<Button>().interactable,"Result button initially guards accidental touch");
                 page.Restart();Require(page.Session.Phase==FlappyPhase.Result,"Guard blocks direct restart too");
                 for(int i=0;i<22;i++)page.Advance(1f/60);
-                Require(page.Session.Phase==FlappyPhase.Result,"Death reaches result"); f.Capture("result");
+                Require(page.Session.Phase==FlappyPhase.Result,"Death reaches result");
+                f.CheckDialogGap("飞得不错","本局分数",20); f.Capture("result");
                 f.Click(f.Find("再飞一次"));Require(page.Session.Phase==FlappyPhase.Ready,"Restart opens Ready without flap");
                 f.Click(page.Surface);page.Advance(1f/60);page.Advance(.2f);
                 Require(page.Session.Phase==FlappyPhase.Paused,"Long frame pauses");
                 page.RequestHome(); Require(page.HasDialog&&home==0,"Active Home confirms");
+                DialogTypographyChecks.CheckReadingCard(f.Find("Flappy dialog Exit"));
                 f.Click(f.Find("结束并返回大厅"));Require(home==1,"Confirm exits exactly once");
                 page.Leave();page.Enter();Require(page.Session.Game.Score==0&&page.Session.Phase==FlappyPhase.Ready,"Reentry discards active run");
                 page.Leave();
@@ -167,8 +170,33 @@ namespace XanaduYonder.EditorTools
                     Require(page.BestScore==7&&page.StoredBestScore==0&&page.SaveError!=null,"Failed write preserves memory best separately");
                     Rect bounds=f.Bounds(page.Surface);f.Capture("unsaved");
                     page.Leave();page.Enter();Require(page.BestScore==7&&page.SaveError!=null,"Unsaved high survives page reentry");
-                    File.Delete(blocked);Directory.CreateDirectory(blocked);f.Click(f.Find("Retry save"));
+                    page.RequestHome();
+                    DialogTypographyChecks.CheckReadingCard(f.Find("Flappy dialog Exit"));
+                    DialogScreenshotAudit.CaptureCurrent(f.Root);
+                    f.Click(f.Find("留在这里"));
+                    Require(page.BestScore == 7 && page.SaveError != null, "Cancelling the unsaved exit keeps the record and retry available.");
+                    f.Click(f.Find("Retry save"));
+                    Require(page.SaveError!=null && page.StoredBestScore==0,"Retry keeps the warning while storage is blocked");
+                    f.Click(page.Surface);
+                    for (int i=0;i<240 && page.Session.Phase!=FlappyPhase.Result;i++) page.Advance(1f/60);
+                    Require(page.Session.Phase==FlappyPhase.Result,"A failed write still reaches the actual result");
+                    var retryResult = f.Find("Result retry save");
+                    var scoreCard = retryResult.parent as RectTransform;
+                    var retryBounds = f.Bounds(retryResult);
+                    foreach (var button in scoreCard.GetComponentsInChildren<Button>())
+                    {
+                        var rect = f.Bounds((RectTransform)button.transform);
+                        Require(DialogActionGroup.Owns(button) && (rect.size-retryBounds.size).magnitude<1 &&
+                            Mathf.Abs(rect.xMin-retryBounds.xMin)<1 && button.GetComponentInChildren<Text>().alignment==TextAnchor.MiddleCenter,
+                            "Result retry, restart and home share equal centered hit targets");
+                    }
+                    DialogScreenshotAudit.CaptureSection(scoreCard,"纪录尚未保存");
+                    f.Capture("result-save-error");
+                    float initialHeight = scoreCard.rect.height;
+                    File.Delete(blocked);Directory.CreateDirectory(blocked);f.Click(retryResult);
                     Require(page.SaveError==null&&page.StoredBestScore==7,"Retry persists and clears warning");
+                    Require(!retryResult.gameObject.activeSelf && scoreCard.rect.height < initialHeight && page.Session.Phase==FlappyPhase.Result,
+                        "A successful retry removes the extra row and leaves the result open");
                     Require(f.Bounds(page.Surface)==bounds,"Retry does not resize world");
                     string warning;Require(new FlappySaveStore(blocked).Load(out warning).BestScore==7&&warning==null,"Fresh store reads persisted high");
                     page.Leave();
@@ -271,6 +299,14 @@ namespace XanaduYonder.EditorTools
                 throw new InvalidOperationException("Missing visible production element: " + name);
             }
             public void Flush() { Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
+            public void CheckDialogGap(string title,string next,float maximum)
+            {
+                var heading = Find(title);
+                var card = (RectTransform)heading.parent;
+                float gap = Bounds(heading).yMin - Bounds(Find(next)).yMax;
+                float unit = Bounds(card).width / card.rect.width;
+                Require(gap >= -1 && gap <= maximum * unit,title+" leads directly into its visible content");
+            }
             public Rect Bounds(RectTransform rect)
             {
                 Flush(); var corners = new Vector3[4]; rect.GetWorldCorners(corners);

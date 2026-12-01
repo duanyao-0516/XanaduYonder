@@ -9,26 +9,29 @@ namespace XanaduYonder.Runtime.Snake
     internal sealed partial class SnakePage
     {
         private RectTransform ShowDialog(string title,string message,string primary,Action primaryAction,
-            string secondary=null,Action secondaryAction=null,string tertiary=null,Action tertiaryAction=null,float height=620,bool primaryEnabled=true,bool reading=false)
+            string secondary=null,Action secondaryAction=null,string tertiary=null,Action tertiaryAction=null,float height=620,bool primaryEnabled=true,bool reading=false, bool preview=false, Action<DialogMetricTable> metrics=null)
         {
-            bool compact = height == 620 && secondary != null && tertiary == null && !reading;
-            var panel = OpenDialog(title, height, reading: reading);
-            float actions=tertiary!=null?270:secondary!=null?182:94;
-            var body = reading ? DialogUi.ScrollText(panel, message, 32, 116, 532, height - actions - 132, 26) :
-                UiFactory.Label(panel, message, 32, 116, 532, height - actions - 132, 26, UiFactory.Muted, TextAnchor.MiddleCenter);
-            body.name="Dialog message";body.supportRichText=false;
-            if (compact)
-            {
-                float bodyHeight = Mathf.Ceil(body.preferredHeight) + 8;
-                body.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, bodyHeight);
-                height = 116 + bodyHeight + 24 + actions + 8;
-                panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
-            }
-            float top=height-actions-8;
-            var primaryButton=DialogUi.ActionButton(panel.transform,primary,32,top,532,78,()=>{CloseDialog();primaryAction?.Invoke();},true);
+            var panel = OpenDialog(title, height, reading: reading || metrics != null);
+            float actionSpace = tertiary != null ? 270 : secondary != null ? 182 : 94;
+            float top = height - actionSpace - 8;
+            var buttons = new DialogActionGroup(panel, 32, top, 532, 78, 12);
+            var body = reading ? DialogUi.ScrollText(panel, message, 32, 116, 532, height - actionSpace - 132, 26) :
+                UiFactory.Label(panel, message, 32, 116, 532, height - actionSpace - 132, 26, UiFactory.Muted,
+                    metrics != null ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
+            body.name = "Dialog message";
+            body.supportRichText = false;
+            var primaryButton=buttons.Add(primary,()=>{CloseDialog();primaryAction?.Invoke();},true);
             primaryButton.interactable=primaryEnabled;
-            if(secondary!=null)DialogUi.ActionButton(panel.transform,secondary,32,top+90,532,72,()=>{CloseDialog();secondaryAction?.Invoke();});
-            if(tertiary!=null)DialogUi.ActionButton(panel.transform,tertiary,32,top+174,532,72,()=>{CloseDialog();tertiaryAction?.Invoke();});
+            if(secondary!=null)buttons.Add(secondary,()=>{CloseDialog();secondaryAction?.Invoke();});
+            if(tertiary!=null)buttons.Add(tertiary,()=>{CloseDialog();tertiaryAction?.Invoke();});
+            if (metrics != null)
+            {
+                var table = new DialogMetricTable(panel, 32, 532);
+                metrics(table);
+                table.FitCard(110, buttons, body);
+            }
+            else if (reading) body.GetComponentInParent<DialogReadingArea>().FitCard(buttons, 24, 28);
+            else if (!preview) DialogCompactTextLayout.Fit(panel, new[] { body }, buttons);
             dismissDialog=()=>{CloseDialog();if(secondaryAction!=null)secondaryAction();else ShowPause();};
             return panel;
         }
@@ -67,8 +70,12 @@ namespace XanaduYonder.Runtime.Snake
             if(!Available)return;
             if(session.Game.State!=SnakeState.Playing){resultShown=null;CheckEndState();return;}
             string title=sessionStarted?"已暂停":"准备开始";
-            ShowDialog(title,RulesLabel()+"\n\n本局得分 "+session.Game.Score+"\n用时 "+FormatTime(session.ElapsedSeconds),
-                sessionStarted?"继续游戏":"开始游戏",ContinueGame,"重新开始",ConfirmRestart,"返回大厅",()=>returnLobby(),680);
+            ShowDialog(title, RulesLabel(),
+                sessionStarted?"继续游戏":"开始游戏",ContinueGame,"重新开始",ConfirmRestart,"返回大厅",()=>returnLobby(),680, metrics: table =>
+                {
+                    table.Add("本局得分", session.Game.Score.ToString());
+                    table.Add("用时", FormatTime(session.ElapsedSeconds));
+                });
             // Back on the pause screen returns to the lobby without restarting or resuming.
             dismissDialog=()=>{CloseDialog();returnLobby();};
             dialogBackReturnsToLobby=true;
@@ -169,7 +176,7 @@ namespace XanaduYonder.Runtime.Snake
             if(unlocked&&profile.CampaignSlot!=null&&profile.CampaignLevel!=level&&profile.CampaignSlot.Board.State==SnakeState.Playing)description+="\n开始将替换当前闯关对局，通关纪录保留。";
             var panel=ShowDialog((level+1).ToString("00")+" "+catalog.Name(level),description,
                 unlocked?(resumable?"继续关卡":"开始关卡"):"尚未解锁",unlocked?(Action)(()=>StartCampaign(level,!resumable)):ShowCurrentState,
-                "取消",after,null,null,1050,unlocked);
+                "取消",after,null,null,1050,unlocked,preview:true);
             var body=panel.Find("Dialog message").GetComponent<Text>();body.rectTransform.anchoredPosition=new Vector2(32,-660);body.rectTransform.sizeDelta=new Vector2(532,160);body.fontSize=24;
             var preview=CreateBoard(panel,"Campaign map preview",98,120,400,480);
             preview.raycastTarget=false;preview.Render(rules,new SnakeGame(rules,1u).GetSnapshot());
@@ -216,7 +223,7 @@ namespace XanaduYonder.Runtime.Snake
         {
             if(!Available)return;
             var after=CaptureOverlayReturn();
-            ShowDialog("贪吃蛇玩法","用右侧方向键或在棋盘上滑动转向。\n收集果实，每个得 10 分，蛇身增长一格。\n\n四边相通时，会从对侧边缘回来。\n围墙模式越界结束；撞到蛇身或障碍也结束。\n\n经典挑战逐渐加速，填满可行走格即通关。\n障碍关卡达到果实目标即可进入下一关。\n\n暂停、返回和后台都会保留进度。\n继续前有 3 秒倒计时。","知道了",after,null,null,null,null,870,reading:true);
+            ShowDialog("贪吃蛇玩法","用右侧方向键或在棋盘上滑动转向。\n收集果实，每个得 10 分，蛇身增长一格。\n\n四边相通时，会从对侧边缘回来。\n围墙模式越界即结束。\n撞到蛇身或障碍也会结束。\n\n经典挑战逐渐加速，填满可行走格即通关。\n障碍关卡达到果实目标即可进入下一关。\n\n暂停、返回和后台都会保留进度。\n继续前有 3 秒倒计时。","知道了",after,null,null,null,null,870,reading:true);
             dismissDialog=()=>{CloseDialog();after();};
         }
         private void ShowResult()
@@ -224,15 +231,25 @@ namespace XanaduYonder.Runtime.Snake
             var game=session.Game;var rules=game.Rules;
             bool full=game.State==SnakeState.WonFullBoard,won=full||game.State==SnakeState.WonTarget;
             string title=full?"满盘通关":won?"关卡通关":"本局结束";
-            string message=(full?"100%\n"+game.Body.Length+" / "+rules.Capacity+" 可行走格\n\n":"")+
-                "得分 "+game.Score+"    果实 "+game.FoodEaten+"\n用时 "+FormatTime(session.ElapsedSeconds)+"\n\n"+RulesLabel();
+            string message = RulesLabel();
+            void Scores(DialogMetricTable table)
+            {
+                table.Add("得分", game.Score.ToString());
+                table.Add("果实", game.FoodEaten.ToString());
+                table.Add("用时", FormatTime(session.ElapsedSeconds));
+                if (full)
+                {
+                    table.Add("完成度", "100%");
+                    table.Add("可行走格", game.Body.Length + " / " + rules.Capacity);
+                }
+            }
             if(rules.Mode==SnakeMode.Campaign&&won)
             {
                 int next=profile.SelectedLevel+1;
-                if(next>=catalog.Count)ShowDialog("本章已完成",message,"重玩关卡",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),null,null,760);
-                else ShowDialog(title,message,"下一关",()=>StartCampaign(next,true),"重玩关卡",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),820);
+                if(next>=catalog.Count)ShowDialog("本章已完成",message,"重玩关卡",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),null,null,760, metrics: Scores);
+                else ShowDialog(title,message,"下一关",()=>StartCampaign(next,true),"重玩关卡",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),820, metrics: Scores);
             }
-            else ShowDialog(title,message,"再来一局",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),null,null,full?820:660);
+            else ShowDialog(title,message,"再来一局",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),null,null,full?820:660, metrics: Scores);
             dismissDialog=()=>ResultPresentation.For(this,root).Inspect(CloseDialog);
         }
     }

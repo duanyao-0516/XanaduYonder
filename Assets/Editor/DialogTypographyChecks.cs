@@ -8,7 +8,74 @@ namespace XanaduYonder.EditorTools
 {
     internal static class DialogTypographyChecks
     {
-        internal static void CheckCompactText(Transform owner, string messagePrefix)
+        internal static void CheckReadingCard(Transform owner)
+        {
+            var reader = owner.GetComponentInChildren<DialogReadingArea>();
+            var viewport = (RectTransform)reader.transform;
+            var panel = (RectTransform)viewport.parent;
+            var body = reader.GetComponentInChildren<Text>();
+            var actions = panel.GetComponentsInChildren<Button>().Where(DialogActionGroup.Owns)
+                .Select(button => (RectTransform)button.transform).ToArray();
+            var type = reader.GetComponentInParent<DialogTypography>();
+            var canvas = (RectTransform)panel.GetComponentInParent<Canvas>().rootCanvas.transform;
+            Vector2 originalSize = Vector2.zero;
+            Rect[] originalActions = null;
+            try
+            {
+                foreach (float scale in new[] { 1f, 1.6f, 1f })
+                {
+                    type.SetTextScale(scale);
+                    Canvas.ForceUpdateCanvases();
+                    Canvas.ForceUpdateCanvases();
+                    float bodyBottom = -viewport.anchoredPosition.y + viewport.rect.height;
+                    float firstTop = actions.Min(rect => -rect.anchoredPosition.y);
+                    float lastBottom = actions.Max(rect => -rect.anchoredPosition.y + rect.rect.height);
+                    float line = new TextGenerator().GetPreferredHeight("国", body.GetGenerationSettings(body.rectTransform.rect.size)) / body.pixelsPerUnit;
+                    Require(viewport.rect.height + 1 >= line, "The reading viewport shows at least one complete line.");
+                    foreach (var rect in actions.Concat(new[] { panel }))
+                    {
+                        var corners = new Vector3[4];
+                        rect.GetWorldCorners(corners);
+                        foreach (var corner in corners)
+                        {
+                            Vector2 point = canvas.InverseTransformPoint(corner);
+                            Require(point.x >= canvas.rect.xMin - 1 && point.x <= canvas.rect.xMax + 1 &&
+                                point.y >= canvas.rect.yMin - 1 && point.y <= canvas.rect.yMax + 1,
+                                "The reading card and every action remain inside the visible canvas.");
+                        }
+                    }
+                    if (scale == 1)
+                    {
+                        var boxes = actions.Select(rect => new Rect(rect.anchoredPosition, rect.rect.size)).ToArray();
+                        if (originalActions == null) { originalSize = panel.rect.size; originalActions = boxes; }
+                        else Require(Vector2.Distance(originalSize, panel.rect.size) < 1 &&
+                            boxes.Select((box, i) => Vector2.Distance(box.position, originalActions[i].position) < 1 &&
+                                Vector2.Distance(box.size, originalActions[i].size) < 1).All(equal => equal),
+                            "Returning to default text restores the card and every action's position and size.");
+                    }
+                    Require(viewport.rect.height <= Mathf.Ceil(body.preferredHeight) + 1 &&
+                        firstTop > bodyBottom && firstTop - bodyBottom < panel.rect.width * .06f &&
+                        lastBottom < panel.rect.height && panel.rect.height - lastBottom < panel.rect.width * .07f,
+                        "The reading viewport fits the text and leaves one gap before the visible action group.");
+                    var scroll = viewport.GetComponent<ScrollRect>();
+                    if (body.preferredHeight <= viewport.rect.height + 1)
+                    {
+                        Require(scroll == null || !scroll.enabled, "All text is visible without scrolling.");
+                        continue;
+                    }
+                    Require(scroll != null && scroll.enabled && scroll.vertical, "Long rules can scroll to their final line.");
+                    scroll.verticalNormalizedPosition = 0;
+                    Canvas.ForceUpdateCanvases();
+                    var last = viewport.InverseTransformPoint(body.rectTransform.TransformPoint(body.rectTransform.rect.min));
+                    Require(Mathf.Abs(last.y - viewport.rect.yMin) < 1,
+                        "The last rule line reaches the reading viewport above the action buttons.");
+                    scroll.verticalNormalizedPosition = 1;
+                }
+            }
+            finally { type.SetTextScale(1); Canvas.ForceUpdateCanvases(); }
+        }
+
+        internal static void CheckCompactText(Transform owner, string messagePrefix, float unitScale = 1)
         {
             var type = owner.GetComponentInParent<DialogTypography>() ?? owner.GetComponentInChildren<DialogTypography>();
             var message = owner.GetComponentsInChildren<Text>().Single(t => t.text.StartsWith(messagePrefix, StringComparison.Ordinal));
@@ -24,13 +91,14 @@ namespace XanaduYonder.EditorTools
                 Canvas.ForceUpdateCanvases();
                 float bottom = -message.rectTransform.anchoredPosition.y + message.rectTransform.rect.height;
                 Require(message.fontSize >= initialSize * 1.45f &&
-                    message.rectTransform.rect.height + 1 >= message.preferredHeight,
+                    message.rectTransform.rect.height + 1 >= message.preferredHeight &&
+                    message.rectTransform.rect.height <= message.preferredHeight + 5 * unitScale + 1,
                     "The real confirmation fits every line at 1.6× system text: " + messagePrefix);
                 Require(actions.Length > 0 && actions.All(b =>
                 {
                     var rect = (RectTransform)b.transform;
-                    return -rect.anchoredPosition.y >= bottom + 12 &&
-                        -rect.anchoredPosition.y + rect.rect.height <= panel.rect.height - 12;
+                    return -rect.anchoredPosition.y >= bottom + 12 * unitScale &&
+                        -rect.anchoredPosition.y + rect.rect.height <= panel.rect.height - 12 * unitScale;
                 }), "No scaled paragraph covers an operation: " + messagePrefix);
             }
             finally { type.SetTextScale(1); Canvas.ForceUpdateCanvases(); }

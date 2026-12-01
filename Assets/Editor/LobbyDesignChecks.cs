@@ -8,6 +8,7 @@ using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Accessibility;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using XanaduYonder.Runtime;
@@ -77,6 +78,7 @@ namespace XanaduYonder.EditorTools
                     CheckOptions(fixture);
                     CheckZhaoyunAdouLifecycle(fixture);
                     CheckCutTheRopeLifecycle(fixture);
+                    CheckReturnOrigins(fixture);
                     report.AppendLine("PASS production lobby at 720x" + height);
                 }
                 report.AppendLine("LOBBY_DESIGN_CHECKS_PASS: " + checks + " assertions");
@@ -111,6 +113,88 @@ namespace XanaduYonder.EditorTools
         internal static IReadOnlyList<int> ExpectedOrdinals => Ordinals;
 
         private static string Category(int i) { return i < 11 ? "逻辑策略" : i < 18 ? "合成消除" : i < 27 ? "敏捷挑战" : "文字语言"; }
+
+        private static void CheckReturnOrigins(Fixture f)
+        {
+            var view = (LobbyView)f.View;
+            var entries = view.Entries;
+            var actions = entries.Select(entry => entry.Enter).ToArray();
+            var readerStatus = AssistiveSupport.screenReaderStatusOverride;
+            var pageType = typeof(AppController).GetNestedType("Page", BindingFlags.NonPublic);
+            var localPage = Enum.Parse(pageType, "Sudoku");
+            ((RectTransform)Property(f.Host, "frame")).gameObject.AddComponent<SafeDesignFrame>();
+            try
+            {
+                // CheckModes verifies the original bindings. Isolate the navigation callbacks here
+                // so checking every card never plays a round or opens an external Activity.
+                foreach (var entry in entries)
+                {
+                    switch (entry.ObjectName)
+                    {
+                        case "CutTheRope": entry.Enter = () => Invoke(f.Host, "SetCutTheRopeLobbyInput", false); break;
+                        case "ZhaoyunAdou": case "LevelDevil": case "BombIt":
+                            entry.Enter = () => Invoke(f.Host, "SetExternalGameLobbyInput", false); break;
+                        default: entry.Enter = () => Invoke(f.Host, "SetActivePage", localPage); break;
+                    }
+                }
+                foreach (int mode in new[] { 0, 1, 2 })
+                {
+                    view.SetMode((LobbyDisplayMode)mode);
+                    foreach (var entry in entries)
+                    {
+                        var card = FindCard(view.transform, entry.ObjectName);
+                        f.ShowCard(card);
+                        float before = f.Scroll.content.anchoredPosition.y;
+                        card.GetComponent<Button>().onClick.Invoke();
+                        f.Events.SetSelectedGameObject(null);
+                        f.Scroll.content.anchoredPosition = Vector2.zero;
+                        if (!view.gameObject.activeInHierarchy) Invoke(f.Host, "ShowLobby");
+                        else if (entry.ObjectName == "CutTheRope") Invoke(f.Host, "SetCutTheRopeLobbyInput", true);
+                        else Invoke(f.Host, "SetExternalGameLobbyInput", true);
+                        Require(f.Events.currentSelectedGameObject == card.gameObject, entry.Id + " restores focus in layout " + mode);
+                        Near(f.Scroll.content.anchoredPosition.y, before, entry.Id + " restores the original list position");
+                    }
+                }
+                var origin = entries.Single(entry => entry.ObjectName == "CutTheRope");
+                var oldCard = FindCard(view.transform, origin.ObjectName);
+                var reader = view.GetComponent<MenuAccessibility>();
+                AssistiveSupport.screenReaderStatusOverride = AssistiveSupport.ScreenReaderStatusOverride.ForceEnabled;
+                reader.Refresh();
+                var viewport = f.Scroll.viewport;
+                float edgeOffset = CardTop(f.Scroll.content, oldCard) + oldCard.rect.height - 8;
+                f.Scroll.content.anchoredPosition = new Vector2(0, edgeOffset);
+                f.Flush();
+                var tap = RectTransformUtility.WorldToScreenPoint(f.Camera,
+                    viewport.TransformPoint(new Vector2(viewport.rect.center.x, viewport.rect.yMax - 4)));
+                Require(RectTransformUtility.RectangleContainsScreenPoint(oldCard, tap, f.Camera) &&
+                    !RectTransformUtility.RectangleContainsScreenPoint(viewport, f.ScreenPoint(oldCard), f.Camera),
+                    "Only the card edge is visible, and it is a real touch target.");
+                using (var driver = new LobbyInputTestDriver(f.Events)) driver.Tap(tap);
+                Require(!f.Scroll.enabled, "Tapping the visible card edge enters its external launcher.");
+                f.Scroll.content.anchoredPosition = Vector2.zero;
+                Invoke(f.Host, "SetCutTheRopeLobbyInput", true);
+                Near(f.Scroll.content.anchoredPosition.y, edgeOffset, "Returning keeps the partially visible card at the original pixel.");
+                var node = AssistiveSupport.activeHierarchy.rootNodes.Single(n => n.label == origin.Name && n.role == AccessibilityRole.Button);
+                Require(node.isActive && ReferenceEquals(Property(reader, "focused"), oldCard.GetComponent<Button>()) &&
+                    Property(reader, "pendingFocus") == null, "The external return restores the visible card in the existing reader hierarchy.");
+                f.ShowCard(oldCard);
+                Require(reader.Activate(oldCard.GetComponent<Button>()), "The screen reader opens the real card.");
+                view.SetMode(LobbyDisplayMode.Directory);
+                Invoke(f.Host, "SetCutTheRopeLobbyInput", true);
+                var replacement = FindCard(view.transform, origin.ObjectName);
+                Require(replacement != oldCard && f.Events.currentSelectedGameObject == replacement.gameObject &&
+                    RectTransformUtility.RectangleContainsScreenPoint(f.Scroll.viewport, f.ScreenPoint(replacement), f.Camera),
+                    "External return finds the original game in a rebuilt lobby and brings it into view");
+                var replacementNode = AssistiveSupport.activeHierarchy.rootNodes.Single(n => n.label == origin.Name && n.role == AccessibilityRole.Button);
+                Require(replacementNode != node && replacementNode.isActive && ReferenceEquals(Property(reader, "focused"), replacement.GetComponent<Button>()) &&
+                    Property(reader, "pendingFocus") == null, "The rebuilt native hierarchy focuses the new card with the same game name.");
+            }
+            finally
+            {
+                AssistiveSupport.screenReaderStatusOverride = readerStatus;
+                for (int i = 0; i < entries.Count; i++) entries[i].Enter = actions[i];
+            }
+        }
 
         private static object Property(object owner, string name)
         {

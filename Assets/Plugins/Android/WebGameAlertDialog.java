@@ -34,7 +34,9 @@ public final class WebGameAlertDialog {
         return surface;
     }
 
-    private static Button action(Activity host, String label, boolean primary) {
+    public static int actionGap(Activity host) { return dp(host, 8); }
+
+    public static Button action(Activity host, String label, boolean primary) {
         Button button = new Button(host);
         button.setText(label);
         button.setTextSize(14);
@@ -87,8 +89,8 @@ public final class WebGameAlertDialog {
             Button secondary = action(host, secondaryLabel, false);
             LinearLayout.LayoutParams params = stack ? new LinearLayout.LayoutParams(-1, -2)
                     : new LinearLayout.LayoutParams(0, -2, 1);
-            if (stack) params.bottomMargin = dp(host, 8);
-            else params.setMarginEnd(dp(host, 8));
+            if (stack) params.bottomMargin = actionGap(host);
+            else params.setMarginEnd(actionGap(host));
             actions.addView(secondary, params);
             secondary.setOnClickListener(v -> { dialog.dismiss(); secondaryAction.run(); });
         }

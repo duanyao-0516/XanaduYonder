@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.UI;
 using XanaduYonder.Runtime;
 
 namespace XanaduYonder.EditorTools
@@ -24,10 +25,44 @@ namespace XanaduYonder.EditorTools
                   Near(compact.center.x, cutout.center.x) && Near(compact.width, cutout.height) && compact.height / compact.width < 850f / 390,
                 "A tall sheet keeps the scale of its controls and scrolls within the available landscape height.");
             CheckOwnedCanvas();
+            CheckActionGroupLayout();
             CheckScrollableSheet();
         }
 
         // Synchronous render fixtures advance the same unscaled clock as a rendered frame.
+        private static void CheckActionGroupLayout()
+        {
+            var root = new GameObject("Action group layout", typeof(RectTransform));
+            try
+            {
+                var panel = (RectTransform)root.transform;
+                var row = new DialogActionGroup(panel, 16, 30, 300, 48, 12, columns: 2);
+                var cancel = row.Add("取消", () => { });
+                var retry = row.Add("重试并继续", () => { }, true);
+                RectTransform Bounds(Button button) => (RectTransform)button.transform;
+                Check(Near(Bounds(cancel).rect.width, 144) && Near(Bounds(retry).rect.width, 144) &&
+                    Near(Bounds(retry).anchoredPosition.x, 172) && Near(row.Bottom, 78),
+                    "A pair splits the full content width and reserves exactly one inter-button gap.");
+                Check(cancel.GetComponentInChildren<Text>().alignment == TextAnchor.MiddleCenter &&
+                    retry.GetComponentInChildren<Text>().alignment == TextAnchor.MiddleCenter,
+                    "Action captions stay centered regardless of caption length or emphasis.");
+                var stack = new DialogActionGroup(panel, 20, 10, 300, 48, 8);
+                var optional = stack.Add("可选操作", () => { });
+                var next = stack.Add("继续", () => { });
+                optional.gameObject.SetActive(false);
+                stack.FitCaptions(10);
+                float bottom = stack.Reflow(32, 22, 280, 56, 10, visibleOnly: true);
+                Check(Near(Bounds(next).anchoredPosition.y, -22) && Near(Bounds(next).rect.width, 280) &&
+                    Near(Bounds(next).rect.height, 56) && Near(bottom, 78),
+                    "Hiding an optional action reflows the remaining visible controls at the current viewport size.");
+                optional.gameObject.SetActive(true);
+                stack.Reflow(32, 22, 280, 56, 10, visibleOnly: true);
+                Check(Near(Bounds(next).anchoredPosition.y, -88) && Near(stack.Bottom, 144),
+                    "Restoring the optional action reinstates one uniform row and gap.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
         internal static void CompleteDismissal(Transform overlay)
         {
             var sheet = overlay.GetComponentInChildren<DialogSheetLayout>();

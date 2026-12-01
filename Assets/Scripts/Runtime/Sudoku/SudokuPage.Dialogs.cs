@@ -24,8 +24,8 @@ namespace XanaduYonder.Runtime.Sudoku
             UiFactory.Stretch(overlay.rectTransform); overlay.raycastTarget = true; dialog = overlay.gameObject;
             DialogBackdrop.CoverCanvas(overlay);
             const float inset = 32, width = 532, bodyTop = 110, bodyGap = 24, actionHeight = 88, actionGap = 12;
-            int actions = 1 + (secondary == null ? 0 : 1) + (more == null ? 0 : 1);
-            float footerHeight = actions * actionHeight + (actions - 1) * actionGap + inset;
+            int count = 1 + (secondary == null ? 0 : 1) + (more == null ? 0 : 1);
+            float footerHeight = count * actionHeight + (count - 1) * actionGap + inset;
             float maxHeight = Mathf.Min(900, overlay.rectTransform.rect.height - 2 * inset);
             float maxBodyHeight = Mathf.Max(40, maxHeight - bodyTop - bodyGap - footerHeight);
             var panel = DialogCorners.Panel(overlay.transform, "Sudoku dialog", 0, 0, 596, maxHeight, DialogUi.Surface, DialogCorners.Surface).rectTransform;
@@ -35,14 +35,10 @@ namespace XanaduYonder.Runtime.Sudoku
             var body = DialogUi.ScrollText(panel, message, inset, bodyTop, width, maxBodyHeight, 24, fitHeight: true, heading: heading);
             float y = bodyTop + Mathf.Min(body.rectTransform.rect.height, maxBodyHeight) + bodyGap;
             panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, y + footerHeight);
-            if (more != null)
-            {
-                DialogUi.Disclosure(panel, more, inset, y, width, actionHeight, () => { CloseDialog(); moreAction(); });
-                y += actionHeight + actionGap;
-            }
-            DialogUi.ActionButton(panel, primary, inset, y, width, actionHeight, () => { CloseDialog(); primaryAction?.Invoke(); }, true);
-            if (secondary != null) DialogUi.ActionButton(panel, secondary, inset, y + actionHeight + actionGap, width, actionHeight,
-                () => { CloseDialog(); secondaryAction?.Invoke(); });
+            var actions = new DialogActionGroup(panel, inset, y, width, actionHeight, actionGap);
+            if (more != null) actions.Add(more, () => { CloseDialog(); moreAction(); });
+            actions.Add(primary, () => { CloseDialog(); primaryAction?.Invoke(); }, true);
+            if (secondary != null) actions.Add(secondary, () => { CloseDialog(); secondaryAction?.Invoke(); });
             dismissDialog = () => { CloseDialog(); if (secondaryAction != null) secondaryAction(); else primaryAction?.Invoke(); };
             DialogOutsideTap.Bind(overlay, () =>
             {

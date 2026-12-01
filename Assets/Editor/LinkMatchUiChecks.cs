@@ -103,6 +103,7 @@ namespace XanaduYonder.EditorTools
                 page.StartLevel(LinkMatchMode.Relaxed,"level-05");yield return null;
                 DialogScreenshotAudit.CaptureCurrent(f.Root);
                 Require(page.IsEntry && page.HasDialog && HasText(f,"再选一些图案"),"Insufficient category pool explains requirement without starting or replacing a run");
+                DialogTypographyChecks.CheckCompactText(f.Find("LinkMatch dialog"), "这一关需要", .5f * (float)page.Layout.Scale);
                 Require(profile.GetSlot(LinkMatchMode.Relaxed,"level-01").AttemptId==attempt,"Insufficient selection preserves existing attempt");
             }
             foreach (Vector2Int size in new[] { new Vector2Int(388, 784), new Vector2Int(360, 640), new Vector2Int(720, 1455) })

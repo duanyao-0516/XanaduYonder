@@ -74,7 +74,7 @@ namespace XanaduYonder.EditorTools
             var catalog = SokobanCatalog.Parse(catalogAsset.text);
             Require(catalog.Count == 108, "All 108 production levels load");
             // Sokoban has successful level/campaign completion, with no loss or draw state.
-            foreach (var size in new[] { new Vector2Int(720, 1320), new Vector2Int(720, 1582), new Vector2Int(360, 640) })
+            foreach (var size in new[] { new Vector2Int(720, 1320), new Vector2Int(720, 1582), new Vector2Int(360, 640), new Vector2Int(740, 328) })
             foreach (string id in new[] { "tutorial-001", catalog.At(catalog.Count - 1).LevelId })
             using (var f = new Fixture(size.y, size.x))
             {
@@ -82,8 +82,28 @@ namespace XanaduYonder.EditorTools
                 page.Initialize(f.Root, () => { }, done => done(), () => true, () => false, () => false,
                     f.Root.gameObject.AddComponent<GameFeedback>(), _ => { }, initialCatalog: catalog, initialProfile: new SokobanProfile(catalog));
                 page.Enter(); page.StartLevel(id, true); page.LayoutNow();
+                if (size.x > size.y)
+                {
+                    Rect board = f.Bounds(f.Find("Sokoban board viewport"));
+                    Rect controls = f.Bounds(f.Find("Sokoban operations"));
+                    Rect canvas = f.Bounds(f.Root);
+                    Require(canvas.Contains(board.center) && board.xMax <= canvas.xMax + 1 && board.yMin >= canvas.yMin - 1
+                        && controls.xMin >= canvas.xMin - 1 && controls.yMin >= canvas.yMin - 1 && !board.Overlaps(controls),
+                        "Short-screen play keeps the board and directional controls visible in separate columns.");
+                    Require(page.Viewport.CellSize * page.Viewport.Rows <= board.height && page.Viewport.CellSize > 1,
+                        "The complete short-screen map has drawable cells.");
+                    f.CheckHit(f.Find("Move Right"));
+                    page.ShowRules();
+                    DialogTypographyChecks.CheckReadingCard(f.Root);
+                    DialogScreenshotAudit.CaptureCurrent(f.Root);
+                    f.Click(f.Find("Dialog primary"));
+                    Require(!page.HasDialog, "Wide-screen rules close through the visible action.");
+                }
+                bool rotateInPlace = size.x == 720 && size.y == 1320 && id == "tutorial-001";
+                if (rotateInPlace) CheckReadingRotation(f, page);
                 page.ConfirmRestart();
                 Require(page.HasDialog, "Restart offers to clear the current attempt.");
+                DialogTypographyChecks.CheckReadingCard(f.Root);
                 DialogScreenshotAudit.CaptureCurrent(f.Root);
                 page.Back();
                 Require(!page.HasDialog, "Cancelling restart preserves the current attempt.");
@@ -96,7 +116,25 @@ namespace XanaduYonder.EditorTools
                 f.Capture(prefix + "-waiting");
                 var results = page.GetComponent<ResultPresentation>(); results.Advance(0); results.Advance(.81f);
                 Require(page.Session.Game.Won && page.HasDialog, "Shipped solution reaches a visible terminal result: " + id);
-                CheckTerminalScreenshots(f, page, prefix);
+                DialogTypographyChecks.CheckReadingCard(f.Root);
+                if (size.x > size.y)
+                {
+                    foreach (string control in new[] { "Dialog primary", "Dialog secondary", "Dialog inspection" })
+                    {
+                        var rect = f.Find(control);
+                        Require(f.Bounds(rect).height >= 44, "Each short landscape action keeps a full touch target.");
+                        f.CheckHit(rect);
+                    }
+                    f.Capture(prefix + "-result");
+                    f.Click(f.Find("Dialog inspection"));
+                    results.Advance(0);
+                    Require(!page.HasDialog && ResultPresentation.IsInspecting(page), "A wide-screen result returns to the same completed attempt.");
+                }
+                else
+                {
+                    CheckTerminalScreenshots(f, page, prefix);
+                    if (rotateInPlace) CheckResultRotation(f, page);
+                }
                 page.Leave();
             }
             foreach (int height in new[] { 1455, 1320, 1582, 1150 })
@@ -136,6 +174,7 @@ namespace XanaduYonder.EditorTools
                 Require(page.Session.Game.Moves == 0 && page.Session.Game.Pushes == 0, "Undo restores counters");
                 page.ShowRules(); page.Move(Direction.Up);
                 Require(page.Session.Game.Moves == 0, "Help modal blocks movement");
+                DialogTypographyChecks.CheckReadingCard(f.Root);
                 f.Capture("help"); page.Back();
                 f.Click(f.Find("Settings")); page.Move(Direction.Up);
                 Require(finishSettings != null && page.Session.Game.Moves == 0, "Settings callback and host gate block movement");
@@ -168,6 +207,7 @@ namespace XanaduYonder.EditorTools
                 page.ShowLevels(); yield return null;
                 f.Click(f.Find("Level tutorial-002"));
                 Require(page.HasDialog && page.Session.Game.Level.LevelId == "tutorial-001" && page.Session.Game.Moves == 1, "Switching a different unfinished level requires confirmation");
+                DialogTypographyChecks.CheckReadingCard(f.Root);
                 f.Click(f.Find("Dialog secondary"));
                 Require(page.HasDialog && page.Session.Game.Moves == 1, "Cancel switch retains current attempt and picker");
                 f.Click(f.Find("Level tutorial-001"));
@@ -375,6 +415,71 @@ namespace XanaduYonder.EditorTools
                 finally { Object.DestroyImmediate(inert); }
             }
         }
+        private static void CheckReadingRotation(Fixture f, SokobanPage page)
+        {
+            string attempt = page.Session.AttemptId;
+            page.ShowRules();
+            var panel = f.Find("Sokoban dialog");
+            var type = panel.GetComponentInParent<DialogTypography>();
+            var action = f.Find("Dialog primary");
+            type.SetTextScale(1.6f);
+            f.Flush();
+            var scroll = panel.GetComponentInChildren<ScrollRect>();
+            Require(scroll != null && scroll.enabled, "Large rules scroll in portrait before rotation.");
+            scroll.verticalNormalizedPosition = .4f;
+            f.Focus(action);
+            foreach (var size in new[] { new Vector2Int(740, 328), new Vector2Int(720, 1320) })
+            {
+                f.Resize(size.x, size.y); page.LayoutNow(); f.Flush();
+                Require(panel == f.Find("Sokoban dialog") && f.IsFocused(action) && page.Session.AttemptId == attempt,
+                    "Rotating a live reading card preserves its controls, focus and attempt.");
+                Require(scroll.enabled && Mathf.Abs(scroll.verticalNormalizedPosition - .4f) < .04f,
+                    "Rules keep the visible reading position after rotation: " + scroll.verticalNormalizedPosition);
+                f.CheckHit(action);
+            }
+            type.SetTextScale(1);
+            page.Back();
+            Require(!page.HasDialog && page.Session.AttemptId == attempt, "System Back dismisses the rotated rules and resumes the same attempt.");
+        }
+        private static void CheckResultRotation(Fixture f, SokobanPage page)
+        {
+            string attempt = page.Session.AttemptId;
+            var panel = f.Find("Sokoban dialog");
+            var first = f.Find("Dialog primary");
+            var last = f.Find("Dialog inspection");
+            var originalPanel = f.Bounds(panel);
+            f.Focus(last);
+            foreach (var size in new[] { new Vector2Int(740, 328), new Vector2Int(720, 1320) })
+            {
+                f.Resize(size.x, size.y); page.LayoutNow(); f.Flush();
+                bool landscape = size.x > size.y;
+                Require(panel == f.Find("Sokoban dialog") && f.IsFocused(last), "The same terminal card and selected action survive rotation.");
+                var firstBounds = f.Bounds(first); var lastBounds = f.Bounds(last);
+                if (landscape)
+                {
+                    Near(firstBounds.yMin, lastBounds.yMin, "Landscape reflows the same three result actions into one row");
+                    Require(firstBounds.xMax < lastBounds.xMin, "Landscape result choices remain distinct.");
+                }
+                else
+                {
+                    Near(firstBounds.xMin,lastBounds.xMin,"Portrait restores one column");
+                    Near(f.Bounds(panel).height, originalPanel.height, "Returning upright restores the original result height");
+                }
+                foreach (var control in new[] { first, f.Find("Dialog secondary"), last })
+                {
+                    var bounds = f.Bounds(control);
+                    Require(bounds.xMin >= -1 && bounds.yMin >= -1 && bounds.xMax <= size.x + 1 && bounds.yMax <= size.y + 1,
+                        "All result controls remain inside the resized screen.");
+                    f.CheckHit(control);
+                }
+                f.Capture("terminal-rotation");
+            }
+            f.Click(f.Find("Sokoban dialog overlay"), new Vector2(4, 4));
+            page.GetComponent<ResultPresentation>().Advance(0);
+            Require(!page.HasDialog && ResultPresentation.IsInspecting(page) && page.Session.AttemptId == attempt,
+                "The original backdrop handler returns to the completed attempt after rotation.");
+        }
+
         private static void CheckTerminalScreenshots(Fixture f, SokobanPage page, string prefix)
         {
             int moves = page.Session.Game.Moves, pushes = page.Session.Game.Pushes;
@@ -528,7 +633,7 @@ namespace XanaduYonder.EditorTools
             private readonly Camera camera;
             private readonly RenderTexture target;
             private readonly EventSystem events;
-            private readonly int height, width;
+            private int height, width;
             public Fixture(int height, int width = 720)
             {
                 this.height = height; this.width = width; owner = new GameObject("Sokoban UI fixture");
@@ -543,6 +648,17 @@ namespace XanaduYonder.EditorTools
                 Root = UiFactory.Rect(canvas, "Sokoban fixture page", 0, 0, width, height); UiFactory.Stretch(Root);
                 events = new GameObject("Fixture events", typeof(EventSystem)).GetComponent<EventSystem>(); events.transform.SetParent(owner.transform, false);
             }
+            public void Resize(int newWidth, int newHeight)
+            {
+                width = newWidth; height = newHeight;
+                camera.targetTexture = null;
+                target.Release(); target.width = width; target.height = height; target.Create();
+                camera.targetTexture = target; camera.orthographicSize = height * .5f; camera.aspect = (float)width / height;
+                ((RectTransform)Root.parent).sizeDelta = new Vector2(width, height);
+            }
+            public void Focus(RectTransform control) { events.SetSelectedGameObject(control.gameObject); }
+            public bool IsFocused(RectTransform control) { return events.currentSelectedGameObject == control.gameObject; }
+
             public RectTransform Find(string name)
             {
                 foreach (RectTransform rect in Root.GetComponentsInChildren<RectTransform>()) if (rect.name == name) return rect;
@@ -560,15 +676,15 @@ namespace XanaduYonder.EditorTools
                 var a = RectTransformUtility.WorldToScreenPoint(camera, corners[0]); var b = RectTransformUtility.WorldToScreenPoint(camera, corners[2]);
                 return Rect.MinMaxRect(a.x, a.y, b.x, b.y);
             }
-            private PointerEventData Pointer(RectTransform rect)
+            private PointerEventData Pointer(RectTransform rect, Vector2? position = null)
             {
-                Flush(); var data = new PointerEventData(events) { position = RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center)), pointerId = -1, button = PointerEventData.InputButton.Left };
+                Flush(); var data = new PointerEventData(events) { position = position ?? RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center)), pointerId = -1, button = PointerEventData.InputButton.Left };
                 var hits = new List<RaycastResult>(); events.RaycastAll(data, hits);
                 Require(hits.Count > 0 && (hits[0].gameObject.transform == rect || hits[0].gameObject.transform.IsChildOf(rect)), "Rendered raycast reaches " + rect.name);
                 data.pointerCurrentRaycast = data.pointerPressRaycast = hits[0]; return data;
             }
             public void CheckHit(RectTransform rect) { Pointer(rect); }
-            public void Click(RectTransform rect)
+            public void Click(RectTransform rect, Vector2? position = null)
             {
                 var sheet = rect.GetComponentInParent<DialogSheetLayout>();
                 if (sheet != null)
@@ -576,7 +692,7 @@ namespace XanaduYonder.EditorTools
                     DialogSheetGeometryChecks.CompletePresentation(sheet.transform);
                     sheet.Reveal(rect);
                 }
-                var data = Pointer(rect); var hit = data.pointerCurrentRaycast.gameObject;
+                var data = Pointer(rect, position); var hit = data.pointerCurrentRaycast.gameObject;
                 var pressed = ExecuteEvents.ExecuteHierarchy(hit, data, ExecuteEvents.pointerDownHandler);
                 var clicked = ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit); data.pointerPress = pressed != null ? pressed : clicked;
                 if (data.pointerPress != null) ExecuteEvents.Execute(data.pointerPress, data, ExecuteEvents.pointerUpHandler);

@@ -105,6 +105,7 @@ namespace XanaduYonder.Runtime
             var departed = activePage;
             SetActivePage(Page.Lobby);
             RefreshDepartingRecord(departed);
+            if (departed != Page.Lobby) lobbyView?.RestoreGameOrigin();
             SetStatus(saveWarning ?? "所有玩法离线可用 · 对局或最高纪录自动保存");
         }
     }

@@ -103,6 +103,19 @@
   touch-action: manipulation;
 }
 .xy-dialog .xy-secondary { color: var(--xy-ink); background: var(--xy-secondary); }
+.xy-dialog .xy-action-group {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.xy-dialog .xy-action-group.xy-action-stack { grid-auto-flow: row; }
+.xy-dialog .xy-action-group > button {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+}
 .xy-dialog button:disabled { opacity: .55; }
 .xy-dialog :focus-visible { outline: 2px solid var(--xy-accent); outline-offset: -2px; }
 

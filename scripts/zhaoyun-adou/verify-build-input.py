@@ -56,6 +56,8 @@ def validate(root):
         if report is content:
             relevant.update({'ThirdParty/WebGameUI/dialogs.css', 'ThirdParty/WebGameUI/dialogs.js',
                              'Assets/Resources/DialogSheetMotion.json', 'scripts/web_dialog_assets.py'})
+        else:
+            relevant.add('Assets/Plugins/Android/WebGameAlertDialog.java')
         require(relevant <= sources, 'Unfingerprinted source files: ' + ', '.join(sorted(relevant-sources)))
     require(sha(content_path.read_bytes()) == runtime['contentBuildSha256'], 'Content report changed after AAR build')
     files = content['files']
@@ -88,6 +90,8 @@ def validate(root):
         require('uses-permission' not in manifest, 'Offline runtime must not introduce permissions')
         with zipfile.ZipFile(io.BytesIO(archive.read('classes.jar'))) as classes:
             require('com/xanaduyonder/zhaoyunadou/ZhaoyunAdouBridge.class' in classes.namelist(), 'Native bridge missing')
+            require(all(path.startswith('com/xanaduyonder/zhaoyunadou/') for path in classes.namelist()),
+                    'Runtime AAR must ship only its own host classes')
     return digest
 
 

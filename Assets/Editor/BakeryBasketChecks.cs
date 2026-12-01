@@ -314,7 +314,8 @@ namespace XanaduYonder.EditorTools
                     Require(modal.GetComponentsInChildren<Button>().Length > 0 &&
                         (modal.GetComponentInChildren<DialogSheetLayout>() != null) == (method != "ShowBakeryHelp"),
                         "Bakery routes use their shared dialog or bottom sheet.");
-                    if (method == "OpenBakerySettings")
+                    if (method == "ShowBakeryHelp") DialogTypographyChecks.CheckReadingCard(modal.transform);
+                    else
                     {
                         var layout = modal.GetComponentInChildren<DialogSheetLayout>();
                         Require(layout.Content.Find("Section 数量显示") && layout.Content.Find("Section 3D 主题") &&

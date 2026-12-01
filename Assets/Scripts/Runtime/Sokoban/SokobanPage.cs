@@ -96,7 +96,7 @@ namespace XanaduYonder.Runtime.Sokoban
         }
         private void SetupBoard()
         {
-            LayoutNow(); viewport=new SokobanViewport(session.Game.Level.Width,session.Game.Level.Height,Math.Max(1,surface.rect.width),Math.Max(1,surface.rect.height),12*Scale);
+            LayoutNow(); viewport=new SokobanViewport(session.Game.Level.Width,session.Game.Level.Height,Math.Max(1,surface.rect.width),Math.Max(1,surface.rect.height),boardPadding);
             pointer.Initialize(surface,viewport,directionRects,directionValues,()=>ViewAllowed,HandleGesture);
             board.Render(session.Game,viewport,facing); RenderView();
         }

@@ -514,6 +514,7 @@ namespace XanaduYonder.EditorTools
                 f.Capture(prefix + "-waiting");
                 var results=g.Page.GetComponent<ResultPresentation>();results.Advance(0);results.Advance(.81f);
                 Require(g.Dialog != null && HasText(g.Dialog, title), "Result dialog names the actual terminal result");
+                DialogTypographyChecks.CheckCompactText(g.Dialog.transform, "本局共 ");
                 f.Capture(prefix + "-result");
                 g.Click("查看棋盘"); results.Advance(0);
                 Require(g.Dialog == null && ResultPresentation.IsInspecting(g.Page), "Inspect leaves the terminal Gomoku board visible");

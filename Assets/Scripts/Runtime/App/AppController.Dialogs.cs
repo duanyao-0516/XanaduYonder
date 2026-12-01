@@ -76,21 +76,11 @@ namespace XanaduYonder.Runtime
             }
             panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, footer + footerHeight);
             Action confirm = () => { CloseModal(); primaryAction?.Invoke(); };
-            if (secondary == null)
-                DialogUi.ActionButton(panel, primary, 32, footer, width, 88, confirm, true, destructive: destructive);
-            else
-            {
-                if (stack)
-                {
-                    DialogUi.ActionButton(panel, secondary, 32, footer + 98, width, 88, cancel);
-                    DialogUi.ActionButton(panel, primary, 32, footer, width, 88, confirm, true, destructive: destructive);
-                }
-                else
-                {
-                    DialogUi.ActionButton(panel, secondary, 32, footer, 258, 88, cancel);
-                    DialogUi.ActionButton(panel, primary, 306, footer, 258, 88, confirm, true, destructive: destructive);
-                }
-            }
+            int columns = secondary != null && !stack ? 2 : 1;
+            var actions = new DialogActionGroup(panel, 32, footer, width, 88, stack ? 10 : 16, columns);
+            if (secondary != null && !stack) actions.Add(secondary, cancel);
+            actions.Add(primary, confirm, true, destructive);
+            if (stack) actions.Add(secondary, cancel);
             dismissModal = cancel;
             modalBackReturnsToLobby = secondaryAction == (Action)ShowLobby;
         }

@@ -730,7 +730,28 @@ namespace XanaduYonder.EditorTools
                         Get<RectTransform>(Page, "view").Find("Gold Miner recovery background") != null &&
                         Get<GoldMinerInputRouter>(Page, "input") == null && Get<GoldMinerSceneView>(Page, "scene") == null,
                         "A partially built restored mine is replaced with independent recovery controls");
+                    CheckPeerActions("返回模式", "重试");
                     Capture(mode.ToString().ToLowerInvariant() + "-restored-run-art-error");
+                    var errorPanel = Get<RectTransform>(Page, "modal").Find("Dialog panel");
+                    var reading = (RectTransform)errorPanel.Find("Reading area");
+                    var retry = Button("重试");
+                    float gap = -((RectTransform)retry.transform).anchoredPosition.y +
+                        reading.anchoredPosition.y - reading.rect.height;
+                    Require(gap >= 16 && gap <= 24 && reading.GetComponent<ScrollRect>() == null,
+                        "A one-line recovery reason fits directly above the retry and return buttons.");
+                    var originalRetry = retry.onClick;
+                    string longReason = string.Concat(System.Linq.Enumerable.Repeat("读取矿场资源失败，仍可重试。\n", 24)) + "进度已保留。";
+                    Invoke(Page, "ShowOperationError", (Action)originalRetry.Invoke, false, longReason);
+                    yield return null;
+                    errorPanel = Get<RectTransform>(Page, "modal").Find("Dialog panel");
+                    var scroll = errorPanel.GetComponentInChildren<ScrollRect>();
+                    Require(scroll != null && scroll.vertical && scroll.content.rect.height > scroll.viewport.rect.height,
+                        "A long recovery reason scrolls while the retry and return buttons remain visible.");
+                    scroll.verticalNormalizedPosition = 0;
+                    Canvas.ForceUpdateCanvases();
+                    Require(Mathf.Abs(ScreenRect(scroll.content).yMin - ScreenRect(scroll.viewport).yMin) < 2,
+                        "The last recovery line is reachable at the bottom of the reading area.");
+                    CheckButtonsInsideSafeArea();
                     missing = false;
                     if (mode == GoldMinerMode.Solo)
                     {
@@ -1271,6 +1292,7 @@ namespace XanaduYonder.EditorTools
 
             public void CheckReadyArtwork(GoldMinerMode mode)
             {
+                CheckPeerActions("开始采矿", "返回模式");
                 var view = Get<RectTransform>(Page, "view");
                 Require(Get<RectTransform>(Page, "modal").GetComponent<Image>().color == DialogUi.Scrim,
                     "Illustrated ready screen uses the same scrim as the result and pause pages");
@@ -1290,6 +1312,19 @@ namespace XanaduYonder.EditorTools
                     using (var driver = new LobbyInputTestDriver(events)) driver.Tap(point);
                     Require(Get<RectTransform>(Page, "modal") == modal, "Tapping the miner above the panel leaves Ready open");
                 }
+            }
+
+            private void CheckPeerActions(string first, string second)
+            {
+                var modal = Get<RectTransform>(Page, "modal");
+                var left = Button(first, modal);
+                var right = Button(second, modal);
+                var firstRect = ScreenRect((RectTransform)left.transform);
+                var secondRect = ScreenRect((RectTransform)right.transform);
+                Require((firstRect.size - secondRect.size).magnitude <= 1 &&
+                    !firstRect.Overlaps(secondRect) && left.GetComponentInChildren<Text>().alignment == TextAnchor.MiddleCenter &&
+                    right.GetComponentInChildren<Text>().alignment == TextAnchor.MiddleCenter,
+                    first + " and " + second + " have equal independent hit targets and centered labels.");
             }
 
             public void CheckFailureArtGeometry()
@@ -1321,6 +1356,19 @@ namespace XanaduYonder.EditorTools
                 {
                     var image = panel.Find(Get<GoldMinerSession>(Page, "session").ActiveMode == GoldMinerMode.Coop ? "Ready miners" : "Ready miner").GetComponent<Image>();
                     CheckArtworkInsideSafeArea(image);
+                    var target = panel.Find("Ready amounts/Ready target");
+                    var funds = panel.Find("Ready amounts/Ready funds");
+                    foreach (string column in new[] { "Metric label", "Metric value" })
+                    {
+                        var first = target.Find(column).GetComponent<Text>();
+                        var second = funds.Find(column).GetComponent<Text>();
+                        var bounds = ScreenRect(first.rectTransform);
+                        var other = ScreenRect(second.rectTransform);
+                        Require(Mathf.Abs(bounds.xMin - other.xMin) < 1 && Mathf.Abs(bounds.xMax - other.xMax) < 1 &&
+                            first.alignment == second.alignment && first.color == second.color && first.fontStyle == second.fontStyle &&
+                            first.cachedTextGenerator.fontSizeUsedForBestFit == second.cachedTextGenerator.fontSizeUsedForBestFit,
+                            "Ready target and funds share the same painted column and type: " + column);
+                    }
                 }
                 else
                 {

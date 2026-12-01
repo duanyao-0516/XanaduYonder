@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using XanaduYonder.Core.BoardGames;
@@ -104,8 +105,7 @@ namespace XanaduYonder.Runtime.BoardGames
             dragSurface.color = Color.clear;
             dragSurface.raycastTarget = true;
             var content = UiFactory.Rect(viewport, "Board rules content", 0, 0, textWidth, 0);
-            float contentHeight = DrawRuleSections(content, textWidth, RulesFor(game), game == BoardGameId.Xiangqi);
-            content.sizeDelta = new Vector2(textWidth, Mathf.Max(areaHeight, contentHeight));
+            var rows = DrawRuleSections(content, textWidth, RulesFor(game), game == BoardGameId.Xiangqi);
 
             var scroll = scrollArea.gameObject.AddComponent<ScrollRect>();
             scroll.viewport = viewport;
@@ -114,8 +114,21 @@ namespace XanaduYonder.Runtime.BoardGames
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 46;
-            if (contentHeight > areaHeight)
-                scroll.verticalScrollbar = DrawRulesScrollbar(scrollArea, textWidth + 13, areaHeight);
+            sheet.GetComponentInParent<DialogTypography>().FitContent(() =>
+            {
+                float y = 0;
+                foreach (var row in rows)
+                {
+                    row.rect.anchoredPosition = new Vector2(row.rect.anchoredPosition.x, -y);
+                    if (row.label != null)
+                        row.rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Ceil(row.label.preferredHeight) + 3);
+                    y += row.rect.rect.height + row.gap;
+                }
+                content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Max(areaHeight, y));
+                if (y > areaHeight && scroll.verticalScrollbar == null)
+                    scroll.verticalScrollbar = DrawRulesScrollbar(scrollArea, textWidth + 13, areaHeight);
+                if (scroll.verticalScrollbar != null) scroll.verticalScrollbar.gameObject.SetActive(y > areaHeight);
+            });
             scroll.verticalNormalizedPosition = 1;
 
             DialogUi.ActionButton(sheet, "返回", 26, height - 105, width - 52, 79, ClosePanel);
@@ -132,34 +145,43 @@ namespace XanaduYonder.Runtime.BoardGames
             }
         }
 
-        private static float DrawRuleSections(Transform content, float width, RulesSection[] sections, bool showCoordinatesDiagram)
+        private static List<(RectTransform rect, Text label, float gap)> DrawRuleSections(Transform content, float width,
+            RulesSection[] sections, bool showCoordinatesDiagram)
         {
-            float y = 0;
+            var rows = new List<(RectTransform rect, Text label, float gap)>();
+            void AddText(string text, int size, Color ink, FontStyle style, float gap)
+            {
+                var label = UiFactory.Label(content, text, 0, 0, width, 1, size, ink, TextAnchor.UpperLeft, style);
+                label.supportRichText = false;
+                label.lineSpacing = 1.12f;
+                rows.Add((label.rectTransform, label, gap));
+            }
+
             foreach (var section in sections)
             {
-                if (y > 0)
+                if (rows.Count > 0)
                 {
-                    UiFactory.Panel(content, "Rules section divider", 0, y, width, 1, PaperLine, false);
-                    y += 23;
+                    var divider = UiFactory.Panel(content, "Rules section divider", 0, 0, width, 1, PaperLine, false);
+                    rows.Add((divider.rectTransform, null, 22));
                 }
                 if (!string.IsNullOrEmpty(section.Heading))
-                    y += RulesLabel(content, section.Heading, y, width, RulesHeadingSize, UiFactory.Accent, FontStyle.Bold) + 10;
+                    AddText(section.Heading, RulesHeadingSize, UiFactory.Accent, FontStyle.Bold, 10);
                 foreach (string paragraph in section.Paragraphs)
-                    y += RulesLabel(content, paragraph, y, width, RulesBodySize, UiFactory.Ink, FontStyle.Normal) + 17;
+                    AddText(paragraph, RulesBodySize, UiFactory.Ink, FontStyle.Normal, 17);
                 if (showCoordinatesDiagram && ReferenceEquals(section, XiangqiRules[1]))
-                    y += DrawXiangqiCoordinates(content, width, y) + 17;
+                    rows.Add((DrawXiangqiCoordinates(content, width), null, 17));
             }
-            return y;
+            return rows;
         }
 
-        private static float DrawXiangqiCoordinates(Transform content, float width, float y)
+        private static RectTransform DrawXiangqiCoordinates(Transform content, float width)
         {
             const float height = 194;
             const float pitch = 70;
             const float firstFile = 105;
             const float firstRank = 63;
             const float rankPitch = 47;
-            var card = UiFactory.Panel(content, "Xiangqi coordinate diagram", 0, y, width, height, MutedCard).transform;
+            var card = UiFactory.Panel(content, "Xiangqi coordinate diagram", 0, 0, width, height, MutedCard).rectTransform;
             for (int index = 0; index < 3; index++)
             {
                 float x = firstFile + index * pitch;
@@ -172,17 +194,7 @@ namespace XanaduYonder.Runtime.BoardGames
             UiFactory.CirclePanel(card, "Coordinate example point", firstFile + pitch - 9, firstRank + rankPitch - 9, 18, UiFactory.Accent);
             UiFactory.Label(card, BoardCatalog.Coordinate(BoardGameId.Xiangqi, 10), 279, firstRank + rankPitch - 22,
                 width - 293, 44, 27, UiFactory.Accent, TextAnchor.MiddleLeft, FontStyle.Bold);
-            return height;
-        }
-
-        private static float RulesLabel(Transform content, string text, float y, float width, int fontSize, Color color, FontStyle style)
-        {
-            var label = UiFactory.Label(content, text, 0, y, width, 1, fontSize, color, TextAnchor.UpperLeft, style);
-            label.supportRichText = false;
-            label.lineSpacing = 1.12f;
-            float height = Mathf.Ceil(Mathf.Max(fontSize * 1.45f, label.preferredHeight)) + 3;
-            label.rectTransform.sizeDelta = new Vector2(width, height);
-            return height;
+            return card;
         }
 
         private static Scrollbar DrawRulesScrollbar(Transform parent, float x, float height)

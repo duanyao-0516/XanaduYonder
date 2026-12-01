@@ -58,15 +58,17 @@ namespace XanaduYonder.Runtime.Sheep
                 void SavedActions(SheepMode mode, ModeDetails replacement)
                 {
                     rows.Body("已有进行中的对局。");
-                    rows.Action(mode == SheepMode.Challenge ? "继续第二关" : "继续无尽", AfterMenu(panel, () => Resume(mode)), true);
-                    rows.Action("另开新局", () => Draw(replacement));
+                    var actions = rows.ActionGroup(2);
+                    actions.Add(mode == SheepMode.Challenge ? "继续第二关" : "继续无尽", AfterMenu(panel, () => Resume(mode)), true);
+                    actions.Add("另开新局", () => Draw(replacement));
                 }
                 void ConfirmReplacement(ModeDetails saved, Action replace)
                 {
                     rows.Heading("开始新的一局？");
                     rows.Body("将替换这个模式的当前进度，其他模式的对局会保留。");
-                    rows.Action("取消", () => Draw(saved));
-                    rows.Action("开始新局", replace, true);
+                    var actions = rows.ActionGroup(2);
+                    actions.Add("取消", () => Draw(saved));
+                    actions.Add("开始新局", replace, true);
                 }
 
                 bool challengeExpanded = details == ModeDetails.ChallengeSave || details == ModeDetails.ReplaceChallenge || details == ModeDetails.Difficulty;
@@ -104,7 +106,7 @@ namespace XanaduYonder.Runtime.Sheep
                     expandedRow = (RectTransform)preferences.transform;
                     DrawSettings(panel, rows, Collapse, inline: true);
                 }
-                rows.Action("返回大厅", AfterMenu(panel, returnLobby));
+                rows.ActionGroup(1).Add("返回大厅", AfterMenu(panel, returnLobby));
                 rows.Finish();
                 var layout = panel.GetComponentInParent<DialogSheetLayout>();
                 layout.NormalizedPosition = 1;
@@ -136,12 +138,13 @@ namespace XanaduYonder.Runtime.Sheep
             }, sections.Inset);
             bool remember = false;
             sections.Switch("下次直接使用此难度", false, value => remember = value);
-            sections.Action("开始挑战", AfterMenu(panel, () =>
+            var actions = sections.ActionGroup(2);
+            actions.Add("开始挑战", AfterMenu(panel, () =>
             {
                 Suspend(); session.StartChallenge(selected, remember, NewSeed()); Save(); Refresh();
                 setStatus(warning ?? "第 2 关 · " + DifficultyName(selected) + " · 挑战开始");
             }), true);
-            sections.Action(cancelLabel, cancel);
+            actions.Add(cancelLabel, cancel);
         }
 
         private void OpenSettings()
@@ -186,9 +189,9 @@ namespace XanaduYonder.Runtime.Sheep
                 shuffle.Set(draft.ShuffleLimit);
             });
             float top = sections.Reserve(88);
-            float half = (sections.Width - 12) / 2;
-            DialogUi.ActionButton(panel, "取消修改", sections.Inset, top, half, 88, AfterEditing(finish));
-            DialogUi.ActionButton(panel, "保存玩法设置", sections.Inset + half + 12, top, half, 88, AfterEditing(() =>
+            var actions = new DialogActionGroup(panel, sections.Inset, top, sections.Width, 88, 12, columns: 2);
+            actions.Add("取消修改", AfterEditing(finish));
+            actions.Add("保存玩法设置", AfterEditing(() =>
             {
                 session.SetPreferences(draft); Save(); finish();
             }), true);

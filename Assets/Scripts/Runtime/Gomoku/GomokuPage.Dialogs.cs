@@ -47,13 +47,15 @@ namespace XanaduYonder.Runtime.Gomoku
         private void ShowDialog(string title, string body, string primary, Action action, string secondary = null,
             Action cancel = null, string tertiary = null, Action third = null)
         {
-            float height = tertiary != null ? 670 : secondary != null ? 570 : 490;
-            var panel = Overlay(title, height);
-            UiFactory.Label(panel, body, 36, 112, 524, 200, 24, UiFactory.Muted, TextAnchor.MiddleCenter).supportRichText = false;
+            var panel = Overlay(title, 400, reading: true);
+            var message = UiFactory.Label(panel, body, 32, 110, 532, 1, 24, UiFactory.Muted, TextAnchor.MiddleLeft);
+            message.supportRichText = false;
             Action<Action> finish = callback => { CloseDialog(); callback?.Invoke(); Refresh(); EnsureSearch(); };
-            DialogUi.ActionButton(panel, primary, 32, 330, 532, 70, () => finish(action), true);
-            if (secondary != null) DialogUi.ActionButton(panel, secondary, 32, 414, 532, 64, () => finish(cancel));
-            if (tertiary != null) DialogUi.ActionButton(panel, tertiary, 32, 498, 532, 64, () => finish(third));
+            var actions = new DialogActionGroup(panel, 32, 0, 532);
+            actions.Add(primary, () => finish(action), true);
+            if (secondary != null) actions.Add(secondary, () => finish(cancel));
+            if (tertiary != null) actions.Add(tertiary, () => finish(third));
+            DialogCompactTextLayout.Fit(panel, new[] { message }, actions);
             dismissDialog = () => finish(cancel);
             dialogBackLeavesGame = cancel != null && cancel == returnLobby;
         }
@@ -93,8 +95,9 @@ namespace XanaduYonder.Runtime.Gomoku
             });
             if (!ai) UiFactory.Label(panel, "两位玩家轮流使用同一台设备。\n悔棋需另一位玩家确认；再来一局默认换边。\n玩家身份保持不变，黑白执子随新局调整。", 32, 362, 532, 106, 23, UiFactory.Muted, TextAnchor.MiddleLeft);
             float startY = ai ? 560 : 480;
-            DialogUi.ActionButton(panel, "确认开始", 32, startY, 532, 72, DialogSheetLayout.AfterClose(panel, () => StartGame(mode, difficulty, human, blackPlayer)), true);
-            DialogUi.ActionButton(panel, "取消", 32, startY + 84, 532, 62, dismissDialog);
+            var actions = new DialogActionGroup(panel, 32, startY, 532);
+            actions.Add("确认开始", DialogSheetLayout.AfterClose(panel, () => StartGame(mode, difficulty, human, blackPlayer)), true);
+            actions.Add("取消", dismissDialog);
         }
         private string ResultTitle()
         {
@@ -120,9 +123,12 @@ namespace XanaduYonder.Runtime.Gomoku
         {
             if (!Allowed) return;
             var panel = Overlay("五子棋玩法", 820, reading: true);
-            DialogUi.ScrollText(panel, "黑棋先手，双方轮流在交叉点落子。\n横、竖、斜方向连续五子或更多即获胜。\n采用自由规则，无禁手；满盘未分胜负为和棋。\n\n点击预选，再按确认；落子前可取消或换点。\n坐标从左到右 A–O，从下到上 1–15。\n\n人机悔棋撤回你上一回合；双人需对方同意。\n两种模式分别保存一局，恢复后点击继续。", 32, 114, 532, 524, 24);
+            var rules = DialogUi.ScrollText(panel, "黑棋先手，双方轮流在交叉点落子。\n横、竖、斜方向连续五子或更多即获胜。\n采用自由规则，无禁手；满盘未分胜负为和棋。\n\n点击预选，再按确认；落子前可取消或换点。\n坐标从左到右 A–O，从下到上 1–15。\n\n人机悔棋撤回你上一回合；双人需对方同意。\n两种模式分别保存一局，恢复后点击继续。", 32, 114, 532, 524, 24, fitHeight: true);
             Action finish = () => { CloseDialog(); Refresh(); EnsureSearch(); };
-            DialogUi.ActionButton(panel, "知道了", 32, 690, 532, 74, finish, true);
+            float top = 114 + ((RectTransform)rules.transform.parent).rect.height + 24;
+            var actions = new DialogActionGroup(panel, 32, top, 532, 74);
+            actions.Add("知道了", finish, true);
+            panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, actions.Bottom + 28);
             dismissDialog = finish;
         }
     }

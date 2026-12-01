@@ -459,6 +459,7 @@
     });
     const close=document.createElement('button');close.type='button';close.className='xy-secondary';close.textContent='返回游戏';close.addEventListener('click',()=>panel.remove());
     XanaduDialogs.bindBackdrop(panel,()=>panel.remove());
-    box.append(title,description,reward,message,close);panel.append(box);document.body.append(panel);
+    const actions=document.createElement('div');actions.className='xy-action-group xy-action-stack';
+    actions.append(reward,message,close);box.append(title,description,actions);panel.append(box);document.body.append(panel);
   }
 })();

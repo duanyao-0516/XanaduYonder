@@ -159,17 +159,27 @@ namespace XanaduYonder.Runtime.AircraftFire
             if (profile.Record(game.Mode == AircraftMode.Level, game.Crazy, game.Score, game.Stage))
             { dirty = true; Changed?.Invoke(); }
         }
-        private void RetrySave() { dirty = true; Save(); }
+        private bool AwaitingNewRecord => store != null && store.ProtectsUnreadableRecords && profile.BestScore == 0;
+
+        private void RetrySave()
+        {
+            if (store == null) return;
+            profile.Merge(store.Load(out loadWarning));
+            if (AwaitingNewRecord) { saveError = null; RefreshWarning(); return; }
+            dirty = true;
+            Save();
+        }
         public void Save()
         {
             if (profile == null) return;
             Record(); sinceSave = 0;
-            if (!dirty || store == null) return;
+            if (!dirty || store == null || AwaitingNewRecord) return;
             if (store.TrySave(profile, out var reason))
             { dirty = false; saveError = null; loadWarning = null; }
             else
             {
-                saveError = "纪录暂未保存，请检查设备空间；可在暂停页重试。";
+                if (AwaitingNewRecord) { loadWarning = AircraftFireSaveStore.UnreadableRecords; saveError = null; }
+                else saveError = "纪录暂未保存，请在历史成绩中重试。";
                 Debug.LogWarning("Aircraft Fire save failed: " + reason);
             }
             RefreshWarning(); Changed?.Invoke();

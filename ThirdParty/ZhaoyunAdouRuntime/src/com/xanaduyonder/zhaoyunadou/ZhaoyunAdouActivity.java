@@ -1,7 +1,6 @@
 package com.xanaduyonder.zhaoyunadou;
 
 import android.app.Activity;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -40,6 +39,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import com.xanaduyonder.webgames.WebGameAlertDialog;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
@@ -483,9 +483,12 @@ public final class ZhaoyunAdouActivity extends Activity {
         detail.setText(message); detail.setTextSize(14); detail.setTextColor(Color.rgb(65, 85, 74));
         detail.setPadding(0, dp(8), 0, dp(14));
         content.addView(detail, new LinearLayout.LayoutParams(-1, -2));
-        addButton(content, "重试", true, retry);
-        if (mayStay && web != null) addButton(content, "留在游戏", false, this::retrySaveAndResume);
-        if (mayReturnWithoutSave) addButton(content, "返回大厅（未确认本次保存）", false, () -> {
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        content.addView(actions, -1, -2);
+        addButton(actions, "重试", true, retry);
+        if (mayStay && web != null) addButton(actions, "留在游戏", false, this::retrySaveAndResume);
+        if (mayReturnWithoutSave) addButton(actions, "返回大厅（未确认本次保存）", false, () -> {
             // The visible error and explicit button already disclose the unconfirmed save.
             // Preserve the diagnostic without making the hall mislabel this choice as a launch failure.
             Log.e("ZhaoyunAdou", "User returned without confirmed save: " + lastFailure);
@@ -515,20 +518,19 @@ public final class ZhaoyunAdouActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
     private void addButton(LinearLayout parent, String text, boolean primary, Runnable action) {
-        Button button = new Button(this); button.setText(text); button.setAllCaps(false); button.setTextSize(14);
-        button.setMinHeight(dp(48));
-        button.setTextColor(primary ? Color.WHITE : Color.rgb(23, 61, 53));
-        button.setBackgroundTintList(ColorStateList.valueOf(primary ? Color.rgb(39, 102, 83) : Color.rgb(231, 237, 229)));
+        Button button = WebGameAlertDialog.action(this, text, primary);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        if (parent.getChildCount() > 0) params.topMargin = WebGameAlertDialog.actionGap(this);
         button.setOnClickListener(view -> action.run());
-        parent.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(button, params);
     }
     // An unconfirmed save may already have ended the battle. Keep it paused until an explicit choice.
     private void collapseFailure() {
         if (failurePanel == null || failureSummary != null) return;
         failurePanel.setVisibility(View.GONE);
-        Button summary = new Button(this);
-        summary.setText("游戏已暂停 · 查看处理选项");
+        Button summary = WebGameAlertDialog.action(this, "游戏已暂停 · 查看处理选项", false);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        params.leftMargin = params.rightMargin = dp(16);
         if (web != null) web.setVisibility(View.INVISIBLE);
         root.addView(summary, params);
         failureSummary = summary;

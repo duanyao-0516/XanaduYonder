@@ -849,6 +849,21 @@ async function dates(browser, first) {
     await closeEditor(panel);
     await touchMain(page,'rankBtn');
     const claim = page.getByRole('button',{name:/领取每日段位奖励/});
+    const rankActions = page.locator('#xanadu-personal-rank .xy-action-group.xy-action-stack > button');
+    const metrics = await rankActions.evaluateAll(buttons => buttons.map(button => {
+      const rect = button.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const ink = text.getBoundingClientRect();
+      return {x:rect.x,y:rect.y,w:rect.width,h:rect.height,dx:(ink.left+ink.right-rect.left-rect.right)/2,
+        dy:(ink.top+ink.bottom-rect.top-rect.bottom)/2};
+    }));
+    assert.equal(metrics.length,2,'rank rewards and return share one action group');
+    const [reward,back] = metrics;
+    assert(Math.abs(reward.x-back.x)<=1 && Math.abs(reward.w-back.w)<=1 && Math.abs(reward.h-back.h)<=1,
+      'rank actions use equal leading edges and visible bounds: '+JSON.stringify(metrics));
+    assert(reward.y+reward.h<back.y && metrics.every(item=>item.h>=44 && Math.abs(item.dx)<=1 && Math.abs(item.dy)<=2),
+      'rank actions have separate hit targets and centered captions: '+JSON.stringify(metrics));
     await page.screenshot({path:path.join(evidence,'rank-reward.png')});
     const untouched=await disk(page);
     await page.touchscreen.tap(3,3);
@@ -881,8 +896,8 @@ async function dates(browser, first) {
   } finally { await expired.context.close(); }
 }
 
-async function rackState(page) {
-  return page.evaluate(() => {
+function readRackInPage(grantButton) {
+  const snapshot = () => {
     const i = window.__XanaduZhaoyunInternals, d = i.DataMgr.instance(), c = i.ContainersMgr.instance();
     const rack = side => Array.from({length:d.map.Ya}, (_, index) => {
       const u = c.bP(3,side).getItem(index);
@@ -891,8 +906,13 @@ async function rackState(page) {
     return {player:rack(true),ai:rack(false),personalRank:d.rank.iL.id,aiRank:d.Qf.Ks.id,
       recruitment:d.player._data._xanaduManualRecruitIds.slice(),unlocked:d.player.unlockedSpecialGenerals.slice(),
       realGroup:i.SpecialGeneralMgr.instance().Jd,gold:d.Qf.gold,price:d.Qf.Gs};
-  });
+  };
+  if (!grantButton) return snapshot();
+  // This listener runs after the real grant handler, before gameplay resumes after the exit animation.
+  grantButton.addEventListener('click', () => { grantButton.grantedRack = snapshot(); }, {once:true});
 }
+
+const rackState = page => page.evaluate(readRackInPage);
 
 async function openAid(page,id) {
   await touchScene(page,'BattleScene','offlineGeneralAidButton');
@@ -1001,9 +1021,12 @@ async function battleAid(browser) {
     await page.touchscreen.tap(3,3);
     assert(await panel.isVisible(),'continuing restores the open aid panel');
     const paused = await rackState(page);
-    await button(panel,'发放姓名字').tap();
+    const grant = await button(panel,'发放姓名字').elementHandle();
+    await grant.evaluate(readRackInPage);
+    await grant.tap();
+    const after = await grant.evaluate(element => element.grantedRack);
+    await grant.dispose();
     await panel.waitFor({state:'hidden'});
-    const after = await rackState(page);
     assert.equal(await page.evaluate(()=>window.XanaduZhaoyun.status().paused),false,'successful aid closes and resumes');
     assert.deepEqual(after.player.filter(Boolean).map(u=>u.word),[...'孙尚香']);
     assert(after.player.filter(Boolean).every(u=>u.rendered));

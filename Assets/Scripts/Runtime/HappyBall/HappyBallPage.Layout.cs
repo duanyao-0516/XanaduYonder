@@ -44,10 +44,11 @@ namespace XanaduYonder.Runtime.HappyBall
             DialogOutsideTap.Bind(cover, () => { coverDismissed = true; RefreshOverlay(); });
             overlayTitle = UiFactory.Label(content, "", 0, 20, 480, 66, 40, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
             overlayDetail = UiFactory.Label(content, "", 0, 90, 480, 44, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
-            var resume = DialogUi.ActionButton(content, "开始游戏", 90, 152, 300, 72,
+            var actions = new DialogActionGroup(content, 90, 152, 300, gap: 20);
+            var resume = actions.Add("开始游戏",
                 () => { if (game.GameOver) Restart(); else Resume(); }, true);
             resumeText = resume.GetComponentInChildren<Text>();
-            DialogUi.ActionButton(content, "返回大厅", 90, 244, 300, 62, returnLobby);
+            actions.Add("返回大厅", returnLobby);
 
             var warning = UiFactory.Panel(root, "Save warning", 20, 0, 680, 50, UiFactory.Hex("FFF0CF"));
             warning.rectTransform.anchorMin = warning.rectTransform.anchorMax = new Vector2(.5f, 0);

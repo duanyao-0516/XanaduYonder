@@ -78,8 +78,9 @@ namespace XanaduYonder.Runtime.Feihualing
                     ? "还没有收藏。点开任意已答诗句的原诗，即可收藏整首。"
                     : "可以继续点开已答诗句查看原诗。";
                 var note = AddNotebookNote(panel, message, top, 24);
-                var close = DialogUi.ActionButton(panel, "关闭", ModalMargin, 0, ModalWidth, 58, CloseDialog, false, 22);
-                DialogCompactTextLayout.Fit(panel, new[] { warning, note }, true, close);
+                var actions = new DialogActionGroup(panel, ModalMargin, 0, ModalWidth, 58, fontSize: 22);
+                actions.Add("关闭", CloseDialog);
+                DialogCompactTextLayout.Fit(panel, new[] { warning, note }, actions);
                 return;
             }
             else

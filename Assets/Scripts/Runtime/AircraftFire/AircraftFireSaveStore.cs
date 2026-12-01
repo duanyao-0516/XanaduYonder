@@ -9,6 +9,8 @@ namespace XanaduYonder.Runtime.AircraftFire
         private readonly string directory;
         private readonly AircraftFireSaveData known = new AircraftFireSaveData();
         private bool requiresNewRecord;
+        internal bool ProtectsUnreadableRecords => requiresNewRecord;
+        internal const string UnreadableRecords = "纪录无法读取，原文件已保留。获得新的正分后可保存。";
         public string SavePath { get; private set; }
 
         public AircraftFireSaveStore(string directory)
@@ -25,6 +27,7 @@ namespace XanaduYonder.Runtime.AircraftFire
             var backupValid = TryRead(SavePath + ".bak", out var backup, out var backupError);
             if (primaryValid || backupValid)
             {
+                requiresNewRecord = false;
                 known.Merge(primary);
                 known.Merge(backup);
                 if (!primaryValid || !primary.Contains(known))
@@ -33,7 +36,7 @@ namespace XanaduYonder.Runtime.AircraftFire
             }
             requiresNewRecord |= primaryError != null || backupError != null;
             if (requiresNewRecord)
-                warning = "飞机大战纪录无法读取，暂显示已知成绩；获得新的正分纪录后才能保存。";
+                warning = UnreadableRecords;
             return known.Copy();
         }
 

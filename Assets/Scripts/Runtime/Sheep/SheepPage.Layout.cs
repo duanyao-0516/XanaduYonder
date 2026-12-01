@@ -55,10 +55,21 @@ namespace XanaduYonder.Runtime.Sheep
             float textWidth = panel.rectTransform.rect.width - 2 * ReadingInset;
             resultTitle = UiFactory.Label(panel.transform, "", ReadingInset, 20, textWidth, 64, 34, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
             resultMessage = UiFactory.Label(panel.transform, "", ReadingInset, 92, textWidth, 106, 22, UiFactory.Muted, TextAnchor.MiddleLeft);
-            resultPrimary = DialogUi.ActionButton(panel.transform, "", 32, 210, 480, 68, ResultAction, true);
+            var actions = new DialogActionGroup(panel.transform, 32, 0, 480, 76, 12, columns: 3);
+            resultPrimary = actions.Add("", ResultAction, true);
             resultPrimaryLabel = resultPrimary.GetComponentInChildren<Text>();
-            DialogUi.ActionButton(panel.transform, "重新开始", 32, 300, 232, 60, ConfirmRestart);
-            DialogUi.ActionButton(panel.transform, "返回大厅", 280, 300, 232, 60, returnLobby);
+            actions.Add("重新开始", ConfirmRestart);
+            actions.Add("返回大厅", returnLobby);
+            resultPanel.GetComponent<DialogTypography>().FitContent(() =>
+            {
+                float title = Mathf.Ceil(resultTitle.preferredHeight);
+                float body = Mathf.Ceil(resultMessage.preferredHeight);
+                resultTitle.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, title);
+                resultMessage.rectTransform.anchoredPosition = new Vector2(ReadingInset, -(20 + title + 12));
+                resultMessage.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, body);
+                float end = actions.Layout(20 + title + 12 + body + 20);
+                panel.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, end + 24);
+            });
         }
     }
 }

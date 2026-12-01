@@ -71,6 +71,14 @@ namespace XanaduYonder.Runtime
             return button;
         }
 
+        public DialogActionGroup ActionGroup(int rows)
+        {
+            if (rows < 1) throw new ArgumentOutOfRangeException(nameof(rows));
+            float top = Reserve(rows * rowHeight + (rows - 1) * gap);
+            return new DialogActionGroup(content, Inset, top, Width, rowHeight, gap,
+                fontSize: Mathf.RoundToInt(23 * unit));
+        }
+
         public void Finish(float bottomPadding = 28) => DialogSheetLayout.SetContentHeight(content, Top - gap + bottomPadding);
     }
 }

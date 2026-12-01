@@ -19,6 +19,7 @@ namespace XanaduYonder.Runtime
         private readonly Vector3[] corners = new Vector3[4];
         private AccessibilityHierarchy hierarchy;
         private Component focused;
+        private Selectable pendingFocus;
         private float nextRefresh;
         private bool IsCurrent => open.Count > 0 && open[open.Count - 1] == this;
 
@@ -47,6 +48,7 @@ namespace XanaduYonder.Runtime
             previous.Clear();
             nodes.Clear();
             hierarchy = null;
+            pendingFocus = null;
             if (wasCurrent && open.Count > 0) open[open.Count - 1].nextRefresh = 0;
         }
 
@@ -140,14 +142,27 @@ namespace XanaduYonder.Runtime
                     }
                 }
             }
-            if (AssistiveSupport.activeHierarchy != hierarchy)
+            bool publishing = AssistiveSupport.activeHierarchy != hierarchy;
+            if (publishing) AssistiveSupport.activeHierarchy = hierarchy;
+            if (publishing || pendingFocus != null)
             {
-                AssistiveSupport.activeHierarchy = hierarchy;
-                int source = previous.IndexOf(focused);
+                int source = previous.IndexOf(pendingFocus != null ? pendingFocus : focused);
                 if (source >= 0 && nodes[source].isActive)
+                {
+                    focused = previous[source];
+                    pendingFocus = null;
                     AssistiveSupport.notificationDispatcher.SendScreenChanged(nodes[source]);
+                }
             }
             else if (moved) AssistiveSupport.notificationDispatcher.SendLayoutChanged(null);
+        }
+
+        internal void RestoreFocus(Selectable control)
+        {
+            if (control == null || !AssistiveSupport.isScreenReaderEnabled) return;
+            pendingFocus = control;
+            nextRefresh = 0;
+            Refresh();
         }
 
         private static string Plain(Text text) => text.supportRichText ? Markup.Replace(text.text, "") : text.text;
@@ -157,6 +172,7 @@ namespace XanaduYonder.Runtime
             if (!IsCurrent || control == null || !control.isActiveAndEnabled || !control.IsInteractable() ||
                 !control.transform.IsChildOf(transform) || hierarchy == null || AssistiveSupport.activeHierarchy != hierarchy) return false;
             focused = control;
+            pendingFocus = null;
             var events = EventSystem.current;
             if (events != null && !events.alreadySelecting) events.SetSelectedGameObject(control.gameObject);
             if (control is Button button) button.onClick.Invoke();

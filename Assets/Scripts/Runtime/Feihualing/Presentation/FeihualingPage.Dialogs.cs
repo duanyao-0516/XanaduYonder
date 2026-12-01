@@ -107,14 +107,15 @@ namespace XanaduYonder.Runtime.Feihualing
             var panel = OpenDialog(title, 398);
             var message = IdiomUi.Label(panel, description, ModalMargin, 110, ModalWidth, 1,
                 DialogTypography.FitSize(panel, 24, DialogTypography.Note), UiFactory.Muted, TextAnchor.MiddleCenter);
-            var primary = DialogUi.ActionButton(panel, caption, ModalMargin, 0, ModalWidth, 70, () =>
+            var actions = new DialogActionGroup(panel, ModalMargin, 0, ModalWidth);
+            actions.Add(caption, () =>
             {
                 if (!modalOpen) return;
                 CloseDialog();
                 if (CanInteract) confirm();
-            }, true, 25, destructive);
-            var cancel = DialogUi.ActionButton(panel, "取消", ModalMargin, 0, ModalWidth, 63, CloseDialog, false, 23);
-            DialogCompactTextLayout.Fit(panel, new[] { message }, true, primary, cancel);
+            }, true, destructive);
+            actions.Add("取消", CloseDialog);
+            DialogCompactTextLayout.Fit(panel, new[] { message }, actions);
         }
 
         private void StartupAction()
@@ -215,8 +216,9 @@ namespace XanaduYonder.Runtime.Feihualing
             hintScroll = IdiomUi.Scroll(panel, "Scrollable Hint Accordion", out hintViewport, out hintContent);
             var bottom = panel.rect.height - 82;
             IdiomUi.Place(hintViewport, ModalMargin, 159, ModalWidth, bottom - 171);
-            hintRefresh = DialogUi.ActionButton(panel, Competition ? "换一条" : "换一批", ModalMargin, bottom, 258, 58, RefreshHints, false, 22);
-            DialogUi.ActionButton(panel, "关闭", ModalMargin + 274, bottom, 258, 58, CloseDialog, false, 22);
+            var actions = new DialogActionGroup(panel, ModalMargin, bottom, ModalWidth, 58, 16, 2, 22);
+            hintRefresh = actions.Add(Competition ? "换一条" : "换一批", RefreshHints);
+            actions.Add("关闭", CloseDialog);
             var restoreAnchor = match == anchoredHintMatch && match.History.Count == anchoredHintTurn;
             if (restoreAnchor) expandedLine = anchoredHintLine;
             RenderHints(offset: restoreAnchor ? anchoredHintOffset : (float?)null);

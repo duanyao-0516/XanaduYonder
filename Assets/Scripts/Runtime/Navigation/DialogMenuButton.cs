@@ -9,6 +9,7 @@ namespace XanaduYonder.Runtime
         private static EventSystem navigationSystem;
         private bool touchHover;
         internal string ReaderName { get; set; }
+        internal DialogActionGroup ActionGroup { get; set; }
         internal bool? Chosen { get; set; }
 
         // A game can open a shared dialog through its own control or a physical Submit key.

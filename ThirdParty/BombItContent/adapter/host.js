@@ -184,6 +184,7 @@
     for(const text of paragraphs){const p=document.createElement('p');p.textContent=text;copy.append(p);}
     if(kind==='help')window.renderBombItGuide(copy);
     cancel.hidden=!['exit','mode','continue'].includes(kind);cancel.textContent='取消';cancel.onclick=closeModal;
+    cancel.parentElement.classList.toggle('xy-action-group',!cancel.hidden);
     confirm.textContent=kind==='exit'?'保存并返回':kind==='mode'?'切换并重开':kind==='continue'?'从本关开局继续':(kind==='settings')?'完成':'知道了';
     confirm.onclick=()=>{
       if(kind==='mode'){modalKind=null;modal.hidden=true;startPlayer(target);}

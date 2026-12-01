@@ -736,7 +736,7 @@ namespace XanaduYonder.EditorTools
                 Invoke(p.Page, "CheckEndState");
                 CompleteResultDelay(p);
                 string text = TextFingerprint(Get<GameObject>(p.Page, "dialog").transform);
-                Require(text.Contains("关卡通关") && text.Contains("得分 80") && text.Contains("果实 8") && text.Contains("00:30") && text.Contains("环游起步"),
+                Require(text.Contains("关卡通关") && HasMetric(p, "得分", "80") && HasMetric(p, "果实", "8") && text.Contains("00:30") && text.Contains("环游起步"),
                     "Target result shows real level, score, collected food and time");
                 Require(p.Session.ResultRecorded && profile.GetCampaignRecord(0).Wins == 1 && profile.UnlockedLevel == 1,
                     "Campaign UI records the win and unlocks exactly the next level");
@@ -1008,6 +1008,7 @@ namespace XanaduYonder.EditorTools
                 p.CompleteCountdown();
                 string sessionId = p.Session.SessionId;
                 f.Click(Icon(Find(p.Root, "Snake navigation"), UiIconKind.Book).GetComponent<RectTransform>());
+                DialogTypographyChecks.CheckReadingCard(Get<GameObject>(p.Page, "dialog").transform);
                 p.ClickDialog("知道了");
                 CheckImmediateCountdown(p, false, "Help acknowledgement from play");
                 p.CompleteCountdown();
@@ -1247,6 +1248,12 @@ namespace XanaduYonder.EditorTools
                 allCanceled &= canceled;
             }
             Require(allCanceled, "Canceled and multi-touch frames clear queued turns before the same frame advances the snake");
+        }
+
+        private static bool HasMetric(PageFixture page, string caption, string value)
+        {
+            return Get<GameObject>(page.Page, "dialog").GetComponentsInChildren<DialogMetricRow>()
+                .Any(row => row.Label.text == caption && row.Value.text == value);
         }
 
         private static string TextFingerprint(Transform root)

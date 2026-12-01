@@ -886,7 +886,22 @@ namespace XanaduYonder.EditorTools
                     foreach (var text in button.GetComponentsInChildren<Text>())
                         if (text.text == chosen.Word) choose = button;
                     Require(choose != null, "Hint result retains actual selectable word row");
-                    fixture.Click(Center((RectTransform)choose.transform));
+                    var definition = choose.transform.parent.Find("释义").GetComponent<Button>();
+                    var wordBounds = WorldRect((RectTransform)choose.transform);
+                    var meaningBounds = WorldRect((RectTransform)definition.transform);
+                    Require(wordBounds.xMax < meaningBounds.xMin && Mathf.Abs(wordBounds.center.y - meaningBounds.center.y) < .1f,
+                        "Selecting and reading have separate hit targets on the same row: " + wordBounds + " / " + meaningBounds);
+                    if (turn == 0)
+                    {
+                        var originalDraft = Get<InputField>(page, "input").text;
+                        fixture.Click(new Vector2(meaningBounds.xMin + meaningBounds.width * .05f, meaningBounds.center.y));
+                        Require(Get<GameObject>(shell, "modal") != modal && Get<InputField>(page, "input").text == originalDraft,
+                            "Reading the selected word leaves the draft intact.");
+                        Invoke(page, "ReturnFromDialog");
+                        choose = FindButton(Get<GameObject>(shell, "modal"), chosen.Word);
+                    }
+                    wordBounds = WorldRect((RectTransform)choose.transform);
+                    fixture.Click(new Vector2(wordBounds.xMax - wordBounds.width * .02f, wordBounds.center.y));
                     Require(Get<GameObject>(shell, "modal") == null && Get<InputField>(page, "input").text == chosen.Word,
                         "Hint row fills the draft without ending the turn");
                     var count = game.HintCountFor(game.NextActor);
@@ -907,6 +922,16 @@ namespace XanaduYonder.EditorTools
                 var summary = Get<GameObject>(shell, "modal");
                 DialogScreenshotAudit.CaptureCurrent(summary.transform);
                 Require(summary != null && FindButton(summary, "再来一局") != null, "Surrender opens a round summary");
+                var restartRect = (RectTransform)FindButton(summary, "再来一局").transform;
+                foreach (var caption in new[] { "生词本", "回看本轮" })
+                {
+                    var peer = FindButton(summary, caption);
+                    var rect = (RectTransform)peer.transform;
+                    Near(rect.rect.size, restartRect.rect.size, "All round-summary actions use the same footprint.");
+                    Near(rect.anchoredPosition.y, restartRect.anchoredPosition.y, "Summary actions occupy a single row.");
+                    Require(peer.GetComponentInChildren<Text>().alignment == TextAnchor.MiddleCenter,
+                        "Each summary action centers its caption.");
+                }
                 var explained = false;
                 foreach (var text in summary.GetComponentsInChildren<Text>()) if (text.text.Contains("选择认输")) explained = true;
                 Require(explained, "Summary names the actual surrender reason");
@@ -1034,8 +1059,11 @@ namespace XanaduYonder.EditorTools
                 fixture.Flush();
                 var shortText = modal.GetComponentInChildren<ScrollRect>();
                 var shortPanel = (RectTransform)shortText.transform.parent;
-                Require(shortPanel.rect.height < 550 && !shortText.vertical &&
-                    Mathf.Abs(shortText.viewport.rect.height - LayoutUtility.GetPreferredHeight(shortText.content)) < 2,
+                var retry = (RectTransform)FindButton(modal, "重新读取资料").transform;
+                var lastAction = (RectTransform)FindButton(modal, "移出生词本").transform;
+                Require(!shortText.vertical && Mathf.Abs(shortText.viewport.rect.height - LayoutUtility.GetPreferredHeight(shortText.content)) < 2 &&
+                    Mathf.Abs(-retry.anchoredPosition.y + shortText.viewport.anchoredPosition.y - shortText.viewport.rect.height - 20) < 2 &&
+                    Mathf.Abs(shortPanel.rect.height + lastAction.anchoredPosition.y - lastAction.rect.height - 62) < 2,
                     "The two-line explanation fits its actual paragraphs and leaves the retry and notebook actions visible.");
                 DialogScreenshotAudit.CaptureCurrent(modal.transform);
             }
@@ -1059,11 +1087,14 @@ namespace XanaduYonder.EditorTools
                 Require(segment.preferredHeight <= segment.rectTransform.rect.height + .5f, "Every segment fits its measured height: " + segment.preferredHeight + " in " + segment.rectTransform.rect);
             }
             Require(actual.ToString() == expectedText, "Rendered Text segments exactly reproduce formatter output");
+            var primary = (RectTransform)FindButton(modal, "加入生词本").transform;
             foreach (var button in modal.GetComponentsInChildren<Button>())
             {
                 var caption = button.GetComponentInChildren<Text>();
                 if (caption == null || string.IsNullOrEmpty(caption.text)) continue;
                 var rect = (RectTransform)button.transform;
+                Near(rect.rect.size, primary.rect.size, "All definition actions have the same dimensions: " + caption.text);
+                Near(rect.anchoredPosition.x, primary.anchoredPosition.x, "All definition actions share the same edge: " + caption.text);
                 Near(Center(caption.rectTransform), Center(rect), "Definition button label remains centered: " + caption.text);
                 Require(caption.alignment == TextAnchor.MiddleCenter && caption.preferredWidth <= caption.rectTransform.rect.width + .5f,
                     "Definition button text fits its centered bounds: " + caption.text);

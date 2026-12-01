@@ -81,7 +81,7 @@ namespace XanaduYonder.Runtime.Sokoban
         private void BuildEntry()
         {
             float s=Scale,w=349*s;
-            entryViewport=ScrollViewport(root,"Sokoban entry viewport",19.5f*s,EntryTop*s,w,1);
+            entryViewport=ScrollViewport(gameChrome,"Sokoban entry viewport",19.5f*s,EntryTop*s,w,1);
             entryContent=UiFactory.Rect(entryViewport,"Sokoban entry content",0,0,w,1);
             entryScroll=Scroll(entryViewport,entryContent,false);
             Label(entryContent,"把每一只箱子，推回它的位置。",0,0,w,21.59375f*s,12,UiFactory.Muted);
@@ -108,8 +108,8 @@ namespace XanaduYonder.Runtime.Sokoban
         }
         private void LayoutEntry(bool hasWarning)
         {
-            float s=Scale;
-            entryViewport.sizeDelta=new Vector2(349*s,Mathf.Max(1,root.rect.height-EntryTop*s-(hasWarning?26*s:0)));
+            float s=chromeAuthoringScale;
+            entryViewport.sizeDelta=new Vector2(349*s,Mathf.Max(1,root.rect.height/gameChrome.localScale.y-EntryTop*s-(hasWarning?26*s:0)));
         }
         private void RefreshEntry()
         {

@@ -9,11 +9,13 @@ import android.content.pm.ActivityInfo;
 import android.webkit.WebView;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.text.Layout;
 import android.view.InputDevice;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -139,6 +141,43 @@ public final class Runner extends Instrumentation {
         return count;
     }
 
+    private void collectButtons(View view, java.util.List<Button> buttons) {
+        if (view instanceof Button) {
+            buttons.add((Button)view);
+        } else if (view instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup)view;
+            for (int i = 0; i < parent.getChildCount(); i++) collectButtons(parent.getChildAt(i), buttons);
+        }
+    }
+
+    private void assertActionGeometry(View card) {
+        java.util.ArrayList<Button> actions = new java.util.ArrayList<>();
+        collectButtons(card, actions);
+        Button first = actions.get(0);
+        Button previous = null;
+        int radiusAndGap = Math.round(8 * activity.getResources().getDisplayMetrics().density);
+        for (Button button : actions) {
+            if (Math.abs(button.getWidth() - first.getWidth()) > 1 || Math.abs(button.getHeight() - first.getHeight()) > 1 ||
+                    (button.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK) != Gravity.CENTER_HORIZONTAL ||
+                    (button.getGravity() & Gravity.VERTICAL_GRAVITY_MASK) != Gravity.CENTER_VERTICAL)
+                throw new AssertionError(game + " mismatched recovery action bounds or alignment: " + button.getText());
+            if (!(button.getBackground() instanceof RippleDrawable))
+                throw new AssertionError(game + " recovery action has no ripple: " + button.getText());
+            RippleDrawable ripple = (RippleDrawable) button.getBackground();
+            if (!(ripple.getDrawable(0) instanceof GradientDrawable) ||
+                    Math.abs(((GradientDrawable) ripple.getDrawable(0)).getCornerRadius() - radiusAndGap) > 1)
+                throw new AssertionError(game + " expected 8dp action corners: " + button.getText());
+            if (previous != null) {
+                int dx = Math.max(button.getLeft() - previous.getRight(), previous.getLeft() - button.getRight());
+                int dy = Math.max(button.getTop() - previous.getBottom(), previous.getTop() - button.getBottom());
+                if (Math.abs(Math.max(dx, dy) - radiusAndGap) > 1)
+                    throw new AssertionError(game + " expected 8dp between actions: " + button.getText());
+            }
+            previous = button;
+        }
+        check(true, "recovery actions have equal bounds, centered labels, an 8dp gap and rounded ripple surfaces");
+    }
+
     private float readingEdge;
     private int checkTextSizes(View view, int seen) {
         if (view instanceof TextView) {
@@ -177,6 +216,7 @@ public final class Runner extends Instrumentation {
         ScrollView card = paper(dialog.getWindow().getDecorView());
         GradientDrawable background = card == null ? null : (GradientDrawable) card.getBackground();
         check(card != null && checkTextSizes(card, 0) == 2 + actionCount, name + " uses 16sp title and 14sp copy and actions");
+        assertActionGeometry(card);
         int radius = Math.round(16 * activity.getResources().getDisplayMetrics().density);
         int color = background == null ? 0 : background.getColor().getDefaultColor();
         float corners = background == null ? 0 : background.getCornerRadius();
@@ -218,6 +258,7 @@ public final class Runner extends Instrumentation {
         SystemClock.sleep(500);
         check(field("failurePanel") != null, "save failure is shown");
         check(checkTextSizes((View) field("failurePanel"), 0) >= 4, "recovery uses 16sp title and 14sp copy and actions");
+        assertActionGeometry((View)field("failurePanel"));
         screenshot("save-failure");
         tapBackdrop();
         check(field("failureSummary") != null && !activity.isFinishing() && retries.get() == 0,

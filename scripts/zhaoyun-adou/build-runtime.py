@@ -97,6 +97,7 @@ def main():
     if '<uses-permission' in source_manifest: raise ValueError('The game host must not request permissions')
     java_files = sorted((SOURCE / 'src').rglob('*.java'))
     if not java_files: raise ValueError('Java host sources are missing')
+    java_files.append(ROOT / 'Assets/Plugins/Android/WebGameAlertDialog.java')
     inputs = sorted([manifest, Path(__file__).resolve(), *java_files])
     input_bytes = {path: path.read_bytes() for path in inputs}
     source_rows = [{'path': str(path.relative_to(ROOT)), 'sha256': hashlib.sha256(input_bytes[path]).hexdigest()} for path in inputs]
@@ -106,13 +107,14 @@ def main():
         classes = stage / 'classes'; classes.mkdir()
         snapshots = []
         for path in java_files:
-            snapshot = stage / 'java' / path.relative_to(SOURCE / 'src')
+            snapshot = stage / 'java' / path.relative_to(ROOT)
             snapshot.parent.mkdir(parents=True, exist_ok=True)
             snapshot.write_bytes(input_bytes[path]); snapshots.append(snapshot)
         subprocess.run([str(java / 'javac'), '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-Xlint:-options',
                         '-classpath', str(android_jar), '-d', str(classes), *map(str, snapshots)], check=True)
         classes_jar = stage / 'classes.jar'
-        archive(classes_jar, {str(path.relative_to(classes)): path for path in classes.rglob('*.class')})
+        host_classes = classes / 'com/xanaduyonder/zhaoyunadou'
+        archive(classes_jar, {path.relative_to(classes).as_posix(): path for path in host_classes.rglob('*.class')})
         entries = {'AndroidManifest.xml': input_bytes[manifest], 'classes.jar': classes_jar,
                    'proguard.txt': b'-keep class com.xanaduyonder.zhaoyunadou.** { *; }\n',
                    'assets/zhaoyun-adou-host/asset-index.json': asset_index}

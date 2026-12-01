@@ -231,7 +231,7 @@ namespace XanaduYonder.Runtime.Jump
         public void CheckEndState()
         {
             if (!visible || animating || reviewResult.gameObject.activeSelf || !shellAcceptsInput() || !game.GetSnapshot().IsGameOver) return;
-            showDialog("下一次，再远一点。", "本局得分  " + game.GetSnapshot().Score + "\n最高纪录  " + data.BestScore,
+            showDialog("下一次，再远一点。", "本局得到 " + game.GetSnapshot().Score + " 分，最高纪录为 " + data.BestScore + " 分。",
                 "再来一局", Restart, "返回大厅", returnLobby, () =>
                 {
                     hint.text = "本局已结束";
