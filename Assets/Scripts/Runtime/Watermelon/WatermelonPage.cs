@@ -33,7 +33,7 @@ namespace XanaduYonder.Runtime.Watermelon
         private Func<bool> acceptsInput, soundEnabled, hapticsEnabled;
         private Action lobby;
         private Action<string> status;
-        private Action<string, string, string, Action, string, Action> dialog;
+        private Action<string, string, string, Action, string, Action> dialog, showInformation;
         private Func<string, float, Action, RectTransform> openModal;
         private Action closeModal;
         private GameFeedback feedback;
@@ -47,10 +47,11 @@ namespace XanaduYonder.Runtime.Watermelon
         public void Initialize(RectTransform root, Action goLobby, Action settings, Func<bool> accepts,
             Func<bool> sound, Func<bool> haptics, GameFeedback sharedFeedback, Action<string> setStatus,
             Action<string, string, string, Action, string, Action> showDialog,
-            Func<string, float, Action, RectTransform> createModal, Action dismissModal, WatermelonSaveStore initialStore = null)
+            Func<string, float, Action, RectTransform> createModal, Action dismissModal, Action<string, string, string, Action, string, Action> information,
+            WatermelonSaveStore initialStore = null)
         {
             lobby = goLobby; acceptsInput = accepts; soundEnabled = sound; hapticsEnabled = haptics;
-            feedback = sharedFeedback; status = setStatus; dialog = showDialog; openModal = createModal; closeModal = dismissModal;
+            feedback = sharedFeedback; status = setStatus; dialog = showDialog; showInformation = information; openModal = createModal; closeModal = dismissModal;
             store = initialStore ?? new WatermelonSaveStore(Application.persistentDataPath);
             string warning;
             data = store.Load(out warning) ?? new WatermelonSaveData { Game = new WatermelonGame(NewSeed()).GetSnapshot() };
@@ -73,20 +74,22 @@ namespace XanaduYonder.Runtime.Watermelon
         private void Build(RectTransform root, Action settings)
         {
             var navigation = UiFactory.Band(root, "Watermelon navigation", 0, 94, 0);
+            var column = GameContentColumn.Standard;
+            var slots = column.Navigation();
             ResultPresentation.For(this, root).SetReopenSlot(
                 UiFactory.Rect(navigation, "Result review slot", 244, 34, 232, 58));
-            UiFactory.NavigationButton(navigation, UiIconKind.Home, lobby);
-            UiFactory.NavigationButton(navigation, UiIconKind.Book, ShowHelp);
-            UiFactory.NavigationButton(navigation, UiIconKind.Settings, () => { Suspend(); Save(); settings(); });
+            UiFactory.NavigationButton(navigation, UiIconKind.Home, lobby, slots);
+            UiFactory.NavigationButton(navigation, UiIconKind.Book, ShowHelp, slots);
+            UiFactory.NavigationButton(navigation, UiIconKind.Settings, () => { Suspend(); Save(); settings(); }, slots);
             var heading = UiFactory.Band(root, "Watermelon title", 108, 76, 0);
-            UiFactory.Label(heading, "合成大西瓜", 56, 0, 500, 76, 48, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Label(heading, "合成大西瓜", column.Inset, 0, 500, 76, 48, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiFactory.Label(heading, "04", 582, 8, 82, 58, 30, UiFactory.Accent, TextAnchor.MiddleRight);
             var themeBand = UiFactory.Band(root, "Watermelon themes", 204, 48, .08f);
             themes = new Button[3];
             for (int i = 0; i < 3; i++)
             {
                 int theme = i;
-                themes[i] = DialogUi.ActionButton(themeBand, WatermelonArtwork.ThemeNames[i], 56 + i * 208, 0, 192, 48, () => SetTheme(theme));
+                themes[i] = DialogUi.ActionButton(themeBand, WatermelonArtwork.ThemeNames[i], column.Inset + i * 208, 0, 192, 48, () => SetTheme(theme));
             }
             var statistics = UiFactory.Band(root, "Watermelon scores", 268, 74, .14f);
             score = Stat(statistics, "本局得分", 56);
@@ -94,7 +97,7 @@ namespace XanaduYonder.Runtime.Watermelon
             UiFactory.Label(statistics, "下一颗", 488, 0, 176, 28, 18, UiFactory.Muted, TextAnchor.MiddleCenter);
             next = artwork.Icon(statistics, "Next ball", 576, 55, 48, data.Theme, 0);
             var boardBand = UiFactory.Band(root, "Watermelon board band", 364, BoardHeight + 32, .5f);
-            UiFactory.Panel(boardBand, "Bowl rim", 56, 0, 608, BoardHeight + 32, UiFactory.Hex("D9C9A5"));
+            UiFactory.Panel(boardBand, "Bowl rim", column.Inset, 0, column.Width, BoardHeight + 32, UiFactory.Hex("D9C9A5"));
             var bowl = UiFactory.Panel(boardBand, "Bowl", 64, 8, 592, BoardHeight + 16, UiFactory.Hex("FFF9E9"));
             board = UiFactory.Rect(bowl.transform, "Drop area", 10, 8, BoardWidth, BoardHeight);
             var surface = board.gameObject.AddComponent<Image>();
@@ -333,13 +336,13 @@ namespace XanaduYonder.Runtime.Watermelon
             resultShown = true;
             if (snapshot.GameOver)
             {
-                dialog("这一局，很丰盛。", "小球持续越过警戒线，本局结束。\n本局得分  " + snapshot.Score + "  ·  最高纪录  " + data.BestScore,
+                showInformation("这一局，很丰盛。", "小球持续越过警戒线，本局结束。\n本局得分  " + snapshot.Score + "  ·  最高纪录  " + data.BestScore,
                     "再来一局", Restart, "查看最终局面", ()=>results.Inspect(closeModal));
                 Play(loseSound);
             }
             else
             {
-                dialog(data.Theme == 0 ? "大西瓜，合成了！" : "第 11 级，达成！", "本局得分  " + snapshot.Score + "\n你可以继续合成，挑战更高的纪录。",
+                showInformation(data.Theme == 0 ? "大西瓜，合成了！" : "第 11 级，达成！", "本局得分  " + snapshot.Score + "\n你可以继续合成，挑战更高的纪录。",
                     "继续挑战", () => { ResultPresentation.Clear(this); data.GoalAcknowledged = true; resultShown = false; dirty = true; Save(); }, "查看最终局面", ()=>results.Inspect(closeModal));
                 Play(winSound);
             }
@@ -352,7 +355,8 @@ namespace XanaduYonder.Runtime.Watermelon
             Action close = () => { closeModal(); CheckEndState(); };
             var panel = openModal("合成图鉴 · " + WatermelonArtwork.ThemeNames[data.Theme], 870, close);
             DialogUi.AlignReadingTitle(panel);
-            UiFactory.Label(panel, "拖动选位置，松手投放；点击也能投放。\n同级碰撞升一级，加合并前的等级分。\n初始随机 1–5 级，合到 11 级达成目标。", 32, 108, 532, 100, 22, UiFactory.Muted, TextAnchor.MiddleLeft);
+            var instructions = UiFactory.Label(panel, "拖动选位置，松手投放；点击也能投放。\n同级碰撞升一级，加合并前的等级分。\n初始随机 1–5 级，合到 11 级达成目标。", 32, 108, 532, 100, 22, UiFactory.Muted, TextAnchor.MiddleLeft);
+            DialogReadingHeader.Attach(panel, instructions);
             UiFactory.Label(panel, "左右越界仍然可以投放，上下越界不可投放", 32, 214, 532, 38, 21, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
             for (int i = 0; i < 11; i++)
             {

@@ -1,10 +1,10 @@
 # 文档导航
 
-本轮手机验收从[逐游戏测试手册](testing-project-optimization.md)开始。实测设备、模拟器数据、审查修复和截图入口见[本轮验证记录](verification-project-optimization.md)。
+原六项目标的交付状态与下一批优先级见[项目优化路线](project-optimization.md)。本轮用户确认的弹窗结果见[阅读与设置验收](verification-reading-sheets.md)。本轮新增反馈分别见[系统返回与大厅导航](verification-system-back.md)、[玩法说明标题规范](dialogs.md)和[游戏页面左右边线](game-page-layout.md)。需要重走历史路径时可查[逐游戏测试手册](testing-project-optimization.md)和[历史测量](verification-project-optimization.md)。
 
 ## 当前源码与开发入口
 
-Android 和 iOS 共用 **29 个大厅入口**，包括 25 个 Unity 原生玩法和 4 个离线网页玩法。源码构建号为 **0.9.8 / build 17**。下载已发布的 APK 或 IPA 时，请按下方发布记录核对该包包含的玩法。
+Android 和 iOS 共用 **29 个大厅入口**，包括 25 个 Unity 原生玩法和 4 个离线网页玩法。源码版本为 **1.0.0 / build 18**。下载已发布的 APK 或 IPA 时，请按下方发布记录核对该包包含的玩法。
 
 | 要做的事 | 从哪里开始 |
 | --- | --- |
@@ -26,11 +26,13 @@ Android 和 iOS 共用 **29 个大厅入口**，包括 25 个 Unity 原生玩法
 | 四个离线网页玩法 | [赵云与阿斗](verification-zhaoyun-adou.md)、[割绳子固定来源包](../ThirdParty/CutTheRopeContent/README.md)、[只有一道门内容构建](../ThirdParty/LevelDevil/README.md)、[泡泡堂宿主与续关](bomb-it.md) |
 | 公共图标、字体与原始资料 | [Unity 随包资源](../Assets/Resources/)、[大厅图标](design/lobby-v2/README.md)、[数据输入](../Data/)、[第三方许可](../THIRD_PARTY_NOTICES.md) |
 
+本次覆盖安装后，按[最终包手机测试清单](testing-final-optimization.md)检查旧档、返回、触控和读屏。
+
 ## 历史验证与发布
 
 | 记录 | 适用范围 |
 | --- | --- |
-| [Android v0.9.8-r2](releases/v0.9.8-r2.md)、[Android v0.9.8](releases/v0.9.8.md)、[Android v0.9.7](releases/v0.9.7.md)、[Android 与 iOS v0.9.6](releases/v0.9.6.md)、[全部发布](releases/) | 对应版本的附件、变更与验收，最近一次 iOS 公开附件为 v0.9.6 的未签名 IPA |
+| [Android v1.0.0](releases/v1.0.0.md)、[Android v0.9.8-r2](releases/v0.9.8-r2.md)、[Android v0.9.8](releases/v0.9.8.md)、[Android v0.9.7](releases/v0.9.7.md)、[Android 与 iOS v0.9.6](releases/v0.9.6.md)、[全部发布](releases/) | 对应版本的附件、变更与验收，最近一次 iOS 公开附件为 v0.9.6 的未签名 IPA |
 | [双平台入口整合](verification-platform-integration.md)、[游戏精简与 iOS 网页适配](verification-ios-web-games.md)、[iOS 原生构建与设备记录](verification-ios-native.md) | 各次提交的构建环境、产物、实测设备和仍待验证项目 |
 | [体验调整](gameplay-polish.md)、[结算回看](result-review-audit.md)、[首版设备存档工具](device-testing.md) | 阶段性专项验收。首版设备工具依赖可调试包的 `run-as` 权限 |
 | [飞花令早期交互稿](feihualing-research-2026-11-22-draft.md)、[研究资料](research/)、[交互原型](prototypes/)、[设计规格](superpowers/specs/)、[实施计划](superpowers/plans/) | 调研和设计过程。飞花令早期稿保留 16 种组合，现行设计含竞速，共 24 种 |

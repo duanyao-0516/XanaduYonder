@@ -124,7 +124,7 @@ namespace XanaduYonder.Runtime.Feihualing
             var entry = notebookStore.Entries[index];
             var offset = notebookList.Offset;
             var work = new PoetryWork(entry.WorkId, entry.Author, entry.Title, entry.Body);
-            OpenPoemDetail(work, (parent, width) => AddPoem(parent, work.Title, work.Author, work.Body, 0, width),
+            OpenPoemDetail(work, (parent, width) => AddPoem(parent, work.Title, work.Author, work.Body, 0, width, flat: true),
                 () => ShowNotebook(offset));
         }
     }

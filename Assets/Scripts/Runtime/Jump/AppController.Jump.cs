@@ -18,7 +18,9 @@ namespace XanaduYonder.Runtime
                     () => activePage == Page.Jump && modal == null && !paused && focused,
                     () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus,
                     (title, message, primary, confirm, secondary, cancel, outside) =>
-                        ShowMessageDialog(title, message, primary, confirm, secondary, cancel, false, outside));
+                        ShowMessageDialog(title, message, primary, confirm, secondary, cancel, false, outside),
+                    (title, message, primary, confirm, secondary, cancel, outside) =>
+                        ShowMessageDialog(title, message, primary, confirm, secondary, cancel, false, outside, sheet: true), ShowRulesSheet);
                 page.Changed += RefreshJumpBest;
                 page.gameObject.SetActive(false);
                 jumpPage = page;

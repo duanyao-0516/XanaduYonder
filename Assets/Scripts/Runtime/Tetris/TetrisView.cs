@@ -26,11 +26,10 @@ namespace XanaduYonder.Runtime.Tetris
         private readonly TetrisBoardView board;
         private readonly BoardCountdownView countdown;
         private readonly Text brand, title, warningText, nextLabel, overlayTitle, overlayDetail, overlayBest, pauseTitle;
-        private readonly Text resultTitle, resultScoreCaption, resultScore, resultLines, resultBest;
+        private RectTransform resultSheet;
         private readonly Control homeControl, helpControl, settingsControl, pauseControl, primaryControl, secondaryControl, inspectControl;
         private readonly Control continueControl, restartControl;
-        private readonly DialogActionGroup pauseActions, resultActions, overlayActions;
-        private readonly Control resultRestartControl, resultInspectControl;
+        private readonly DialogActionGroup pauseActions, overlayActions;
         private readonly RectTransform[] statGroups = new RectTransform[3];
         private readonly Text[] statLabels = new Text[3], statValues = new Text[3];
         private readonly TetrisGraphic holdPreview;
@@ -40,22 +39,23 @@ namespace XanaduYonder.Runtime.Tetris
         private readonly List<float> fontSizes = new List<float>();
         private Vector2 lastSize;
         private string warning = "";
+        private bool canRetrySave;
         private bool layoutDirty = true, controlsEnabled, canHold, overlayVisible, pauseVisible, resultVisible, swapControls;
         private long? bestScore;
         private string BestLabel => bestScore.HasValue ? "最高纪录 " + bestScore.Value.ToString(CultureInfo.InvariantCulture) : "最高纪录暂不可读";
         private long lastScore = -1;
         private int lastLines = -1;
+        private RectTransform readyBody;
         private string lastOverlayTitle, lastOverlayDetail, lastPrimaryText, lastSecondaryText;
         private Action lastPrimaryAction, lastSecondaryAction, lastInspectAction;
         private Action lastContinueAction, lastRestartAction;
-        private Action lastResultRestartAction, lastResultInspectAction;
 
         public Dictionary<TetrisAction, RectTransform> ActionTargets { get; private set; }
         public RectTransform BoardRect { get { return board.rectTransform; } }
         public RectTransform CountdownRoot => countdown.Root;
         public RectTransform ArenaRect { get { return arenaBackground.rectTransform; } }
         public RectTransform PauseRoot { get; private set; }
-        public RectTransform ResultRoot { get; private set; }
+        public RectTransform ResultRoot => resultSheet;
         public RectTransform OverlayRoot { get; private set; }
         public TetrisLayout Layout { get; private set; }
         public bool HasClearFlash { get { return board.HasClearFlash; } }
@@ -68,7 +68,7 @@ namespace XanaduYonder.Runtime.Tetris
         public void HidePause() { SetPaused(false, null, null); }
         public void HideResult() { SetResult(false, null, null); }
 
-        public TetrisView(RectTransform root, Action home, Action help, Action settings, Action pause)
+        public TetrisView(RectTransform root, Action home, Action help, Action settings, Action pause, Action dismissOverlay)
         {
             if (root == null) throw new ArgumentNullException("root");
             this.root = root;
@@ -122,21 +122,6 @@ namespace XanaduYonder.Runtime.Tetris
             restartControl = MakeDialogControl(pauseActions, "Tetris restart", "重新开始", false);
             PauseRoot.gameObject.SetActive(false);
 
-            var resultDim = UiFactory.Panel(ArenaRect, "Tetris arena result", 0, 0, 1, 1,
-                DialogUi.Scrim, false);
-            ResultRoot = resultDim.rectTransform; UiFactory.Stretch(ResultRoot); resultDim.raycastTarget = true;
-            DialogOutsideTap.Bind(resultDim, () => lastResultInspectAction?.Invoke());
-            resultTitle = Label(ResultRoot, "Tetris result title", "本局结束", 22, Color.white, TextAnchor.MiddleCenter);
-            resultScoreCaption = Label(ResultRoot, "Tetris result score caption", "本局得分", 11, new Color(1, 1, 1, .8f), TextAnchor.MiddleCenter);
-            resultScore = Label(ResultRoot, "Tetris result score", "0", 42, Color.white, TextAnchor.MiddleCenter);
-            resultScore.fontStyle = FontStyle.Bold;
-            resultLines = Label(ResultRoot, "Tetris result lines", "消除 0 行", 13, new Color(1, 1, 1, .86f), TextAnchor.MiddleCenter);
-            resultBest = Label(ResultRoot, "Tetris result best", "最高纪录暂不可读", 12, new Color(1, 1, 1, .8f), TextAnchor.MiddleCenter);
-            resultActions = new DialogActionGroup(ResultRoot, 0, 0, 268, 44, 12, columns: 2, fontSize: 14, unitScale: .5f);
-            resultRestartControl = MakeDialogControl(resultActions, "Tetris result restart", "再来一局", true);
-            resultInspectControl = MakeDialogControl(resultActions, "Tetris result inspect", "查看棋盘", false);
-            ResultRoot.gameObject.SetActive(false);
-
             operations = UiFactory.Rect(root, "Tetris operations", 0, 0, 1, 1);
             AddAction(TetrisAction.Left, "", TetrisGraphicKind.Left);
             AddAction(TetrisAction.SoftDrop, "", TetrisGraphicKind.Down);
@@ -155,7 +140,7 @@ namespace XanaduYonder.Runtime.Tetris
             DialogBackdrop.CoverCanvas(dim);
             dialog = Shape(OverlayRoot, "Tetris dialog", TetrisGraphicKind.Round, DialogUi.Surface).rectTransform;
             dialog.GetComponent<TetrisGraphic>().raycastTarget = true;
-            DialogOutsideTap.Bind(dim, home);
+            DialogOutsideTap.Bind(dim, dismissOverlay);
             overlayTitle = Label(dialog, "Tetris overlay title", "", 23, UiFactory.Ink);
             overlayDetail = Label(dialog, "Tetris overlay detail", "", 13, UiFactory.Muted);
             overlayDetail.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -168,7 +153,7 @@ namespace XanaduYonder.Runtime.Tetris
             inspectControl.Target.gameObject.SetActive(false);
             OverlayRoot.gameObject.SetActive(false);
             // Preparation/error cards retain their existing full-page blocker.
-            // Pause, countdown and result only cover the arena beneath navigation.
+            // Pause and countdown only cover the arena beneath navigation.
             navigation.SetAsLastSibling();
             RefreshLayout();
             ApplyControlStates();
@@ -184,16 +169,13 @@ namespace XanaduYonder.Runtime.Tetris
                 statValues[0].text = state.Score.ToString(CultureInfo.InvariantCulture);
                 statValues[1].text = state.Level.ToString(CultureInfo.InvariantCulture);
                 statValues[2].text = state.Lines.ToString(CultureInfo.InvariantCulture);
-                resultScore.text = statValues[0].text;
-                resultLines.text = "消除 " + statValues[2].text + " 行";
-                if (Layout != null) { LayoutStats(); if (resultVisible) LayoutResult(); }
+                if (Layout != null) LayoutStats();
             }
             if (this.bestScore != bestScore)
             {
                 this.bestScore = bestScore;
                 overlayBest.text = BestLabel;
-                resultBest.text = BestLabel;
-                if (Layout != null) { FitText(overlayBest, 12, 8); FitText(resultBest, 12, 8); }
+                if (Layout != null) FitText(overlayBest, 12, 8);
             }
             bool nextCanHold = state.CanHold && !state.GameOver;
             if (canHold != nextCanHold) { canHold = nextCanHold; ApplyControlStates(); }
@@ -208,8 +190,8 @@ namespace XanaduYonder.Runtime.Tetris
             controlsEnabled = enabled; ApplyControlStates();
         }
 
-        public void SetPauseLabel(bool running, bool ended = false)
-        { pauseControl.Label.text = ended ? "再来一局" : running ? "暂停" : "继续"; }
+        public void SetPauseLabel(bool running, bool ended, bool showSaveDetails)
+        { pauseControl.Label.text = showSaveDetails ? "存档详情" : ended ? "再来一局" : running ? "暂停" : "继续"; }
 
         public void SetSwapControls(bool value)
         { if (swapControls != value) { swapControls = value; layoutDirty = true; } }
@@ -224,19 +206,26 @@ namespace XanaduYonder.Runtime.Tetris
             ApplyControlStates();
         }
 
-        public void SetResult(bool visible, Action restart, Action inspect)
+        public void SetResult(bool visible, Action restart, Action inspect, Action retrySave = null)
         {
-            if (resultVisible == visible && lastResultRestartAction == restart && lastResultInspectAction == inspect) return;
-            resultVisible = visible; lastResultRestartAction = restart; lastResultInspectAction = inspect;
-            ConfigureOverlayControl(resultRestartControl, "再来一局", restart);
-            ConfigureOverlayControl(resultInspectControl, "查看棋盘", inspect);
-            ResultRoot.gameObject.SetActive(visible);
-            if (visible && Layout != null) LayoutResult();
+            if (resultVisible == visible) return;
+            resultVisible = visible;
+            if (visible)
+            {
+                resultSheet = DialogScoreSheet.Open(root, "Tetris result sheet", "本局结束", inspect, retrySave, metrics =>
+                {
+                    metrics.Add("本局得分", lastScore.ToString(CultureInfo.InvariantCulture));
+                    metrics.Add("消除行数", lastLines.ToString(CultureInfo.InvariantCulture));
+                    metrics.Add("最高纪录", bestScore?.ToString(CultureInfo.InvariantCulture) ?? "暂不可读");
+                }, ("再来一局", restart), ("查看棋盘", inspect));
+                resultSheet.GetComponent<DialogScoreSheet>().SetWarning(warning, canRetrySave);
+            }
+            else DialogScoreSheet.Close(ref resultSheet);
             ApplyControlStates();
         }
 
         public void SetOverlay(string title, string detail, string primaryText, Action primary,
-            string secondaryText, Action secondary, bool visible, Action inspect = null)
+            string secondaryText, Action secondary, bool visible, Action inspect = null, bool ready = false)
         {
             if (lastOverlayTitle == title && lastOverlayDetail == detail && lastPrimaryText == primaryText &&
                 lastSecondaryText == secondaryText && lastPrimaryAction == primary && lastSecondaryAction == secondary &&
@@ -253,13 +242,37 @@ namespace XanaduYonder.Runtime.Tetris
             OverlayRoot.gameObject.SetActive(visible);
             pauseControl.Button.interactable = !visible;
             ApplyControlStates();
+            if (readyBody != null)
+            {
+                var sheet = readyBody.GetComponentInParent<DialogSheetLayout>(true).gameObject;
+                sheet.SetActive(false);
+                sheet.transform.SetParent(null, false);
+                UnityEngine.Object.Destroy(sheet);
+                readyBody = null;
+                // This backdrop also hosts later storage errors after the ready sheet has exited.
+                OverlayRoot.GetComponent<Image>().color = DialogUi.Scrim;
+                if (OverlayRoot.TryGetComponent<CanvasGroup>(out var group)) group.interactable = true;
+            }
+            dialog.gameObject.SetActive(!ready);
+            if (ready && visible)
+            {
+                readyBody = UiFactory.Rect(OverlayRoot, "Ready instructions", 0, 0, 596, 328);
+                DialogSheetLayout.Present(readyBody);
+                UiFactory.Label(readyBody, title, 32, 24, 532, 60, 32, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+                UiFactory.Label(readyBody, detail, 32, 94, 532, 52, 26, UiFactory.Ink);
+                UiFactory.Label(readyBody, BestLabel, 32, 156, 532, 48, 23, DialogUi.NoteInk);
+                new DialogActionGroup(readyBody, 32, 224, 532, 76).Add(primaryText,
+                    () => DialogSheetLayout.Dismiss(OverlayRoot.gameObject, primary), true);
+            }
             if (Layout != null) LayoutOverlay();
         }
 
-        public void SetWarning(string message)
+        public void SetWarning(string message, bool canRetry)
         {
             message = message ?? "";
-            if (warning == message) return;
+            if (warning == message && canRetrySave == canRetry) return;
+            if (resultSheet != null) resultSheet.GetComponent<DialogScoreSheet>().SetWarning(message, canRetry);
+            canRetrySave = canRetry;
             warning = message; warningText.text = message;
             warningBand.gameObject.SetActive(message.Length > 0);
             layoutDirty = true;
@@ -275,24 +288,23 @@ namespace XanaduYonder.Runtime.Tetris
             float s = (float)Layout.Scale, width = size.x, content = (float)Layout.ContentWidth;
             for (int i = 0; i < labels.Count; i++) labels[i].fontSize = Mathf.Max(1, Mathf.RoundToInt(fontSizes[i] * s));
             Place(navigation, 0, 0, width, 56 * s);
-            var navigationLayout = new GameNavigationLayout(width, 11.5f * s, 4 * s, 48 * s, 0);
-            LayoutNavigation(homeControl, navigationLayout.Bounds(UiIconKind.Home), s);
-            LayoutNavigation(helpControl, navigationLayout.Bounds(UiIconKind.Book), s);
-            LayoutNavigation(settingsControl, navigationLayout.Bounds(UiIconKind.Settings), s);
+            var navigationLayout = new GameContentColumn(width, (float)Layout.Inset).Navigation(4 * s, 48 * s, 0, hitPadding: 8 * s);
+            LayoutNavigation(homeControl, UiIconKind.Home, navigationLayout, s);
+            LayoutNavigation(helpControl, UiIconKind.Book, navigationLayout, s);
+            LayoutNavigation(settingsControl, UiIconKind.Settings, navigationLayout, s);
             Place(brand.rectTransform, 108 * s, 12 * s, 172 * s, 32 * s);
             Place(ReviewSlot, 128 * s, 6 * s, 132 * s, 44 * s);
-            Place(title.rectTransform, 19.5f * s, 56 * s, 264 * s, 44 * s);
-            Place(pauseControl.Target, width - 83.5f * s, 54 * s, 64 * s, 48 * s);
+            Place(title.rectTransform, (float)Layout.Inset, 56 * s, 264 * s, 44 * s);
+            Place(pauseControl.Target, width - (float)Layout.Inset - 64 * s, 54 * s, 64 * s, 48 * s);
             Place(pauseControl.Background.rectTransform, 0, 6 * s, 64 * s, 36 * s);
             pauseControl.Background.Radius = 10 * s;
             Place(pauseControl.Label.rectTransform, 0, 0, 64 * s, 48 * s);
-            Place(information, 19.5f * s, 100 * s, content, 36 * s);
+            Place(information, (float)Layout.Inset, 100 * s, content, 36 * s);
             information.Find("Information divider").GetComponent<RectTransform>().sizeDelta = new Vector2(0, s);
             LayoutStats();
             Place(ArenaRect, (float)Layout.Inset, (float)Layout.ArenaTop, content, (float)Layout.ArenaHeight);
             arenaBackground.Radius = 15 * s;
             LayoutPause();
-            LayoutResult();
             Place(BoardRect, (float)Layout.BoardLeft, (float)Layout.BoardTop, (float)Layout.BoardWidth, (float)Layout.BoardHeight);
             Control hold = controls[TetrisAction.Hold];
             // Four extra pixels use arena padding; the right edge stops at the board.
@@ -388,26 +400,6 @@ namespace XanaduYonder.Runtime.Tetris
                 DialogCorners.Apply(control.Button.image, DialogCorners.Action * .5f * scale);
         }
 
-        private void LayoutResult()
-        {
-            float s = (float)Layout.Scale, width = 268 * s;
-            float left = ((float)Layout.ContentWidth - width) / 2;
-            // Font sizes round to whole pixels while the design boxes scale by
-            // fractions. Keep the measured line inside its box without shrinking it.
-            float titleHeight = Mathf.Max(32 * s, Mathf.Ceil(resultTitle.preferredHeight));
-            float titleExtra = titleHeight - 32 * s;
-            float top = ((float)Layout.ArenaHeight - 242 * s - titleExtra) / 2;
-            Place(resultTitle.rectTransform, left, top, width, titleHeight);
-            top += titleExtra;
-            Place(resultScoreCaption.rectTransform, left, top + 40 * s, width, 18 * s);
-            Place(resultScore.rectTransform, left, top + 60 * s, width, 66 * s);
-            Place(resultLines.rectTransform, left, top + 130 * s, width, 22 * s);
-            Place(resultBest.rectTransform, left, top + 156 * s, width, 22 * s);
-            FitText(resultScore, 42, 18); FitText(resultLines, 13, 10); FitText(resultBest, 12, 8);
-            resultActions.Reflow(left, top + 198 * s, width, 44 * s, 12 * s);
-            ApplyActionCorners(s, resultRestartControl, resultInspectControl);
-        }
-
         private void FitText(Text text, float nominal, float minimum)
         {
             float s = (float)Layout.Scale;
@@ -454,12 +446,14 @@ namespace XanaduYonder.Runtime.Tetris
             return control;
         }
 
-        private static void LayoutNavigation(Control control, Rect bounds, float s)
+        private static void LayoutNavigation(Control control, UiIconKind kind, GameNavigationLayout layout, float s)
         {
+            Rect bounds = layout.Bounds(kind);
             Place(control.Target, bounds.x, bounds.y, bounds.width, bounds.height);
             Place(control.Background.rectTransform, 8 * s, 8 * s, 32 * s, 32 * s);
             control.Background.Radius = 10 * s;
             Place((RectTransform)control.Target.Find("Navigation icon"), 14 * s, 14 * s, 20 * s, 20 * s);
+            GameNavigationTarget.Bind(control.Button, kind, layout);
         }
 
         private Control MakeDialogControl(DialogActionGroup actions, string name, string title, bool primary)

@@ -86,6 +86,9 @@ namespace XanaduYonder.EditorTools
                 Check("selection cards and start button stay within the lower reach area", SelectionReach);
                 Check("short selection windows scroll both cards without covering fixed actions", ShortSelectionScroll);
                 Check("game Back returns to selection before the lobby", ReturnHierarchy);
+                foreach (var size in new[] { new Vector2Int(720, 1320), new Vector2Int(1320, 720) })
+                    Check("return saves before leaving and can retry at " + size, f => ReturnSaveRetry(f, size));
+                Check("terminal, ready and direction selection protect a pending save", ReturnSaveOrigins);
                 Check("portrait and landscape controls stay low and expose pause", ControlsReach);
                 Check("help dialog retains readable content and bottom spacing", HelpSpacing);
                 Check("birthday entry uses the local lunar date without blocking selection", BirthdayEntry);
@@ -115,9 +118,8 @@ namespace XanaduYonder.EditorTools
             f.Click(Get<Button>(f.Page, "pauseButton"));
             Require(f.HasText("准备出发"), "Pausing before the first jump opens the ready menu");
             var readyMenu = Get<RectTransform>(f.Page, "overlay");
-            Require(readyMenu.GetComponent<DialogOutsideTap>().Dismiss() && f.Page.CurrentPhase == "Ready" &&
-                ReferenceEquals(f.Game, readyGame) && !readyGame.IsStarted,
-                "Dismissing the ready menu preserves the unstarted run without a countdown");
+            f.Outside(readyMenu, "保留未开始的跑道", () => Get<RectTransform>(f.Page, "overlay") == null &&
+                f.Page.CurrentPhase == "Ready" && ReferenceEquals(f.Game, readyGame) && !readyGame.IsStarted);
             f.PressJump();
             DinoGame game = f.Game;
             for (int i = 0; i < 9; i++) game.Step();
@@ -126,12 +128,22 @@ namespace XanaduYonder.EditorTools
             Require(f.Page.CurrentPhase == "Paused" && f.HasText("已暂停"), "Pause opens pause menu");
             Require(!Get<DinoActionOwners>(f.Page, "owners").JumpHeld, "Physical jump ownership clears on suspend");
             Require(game.PlayerY == y && game.PlayerVelocity == velocity, "Suspend retains current jump trajectory");
+            Invoke(f.Page, "ShowPauseOptions");
+            f.Outside(Get<RectTransform>(f.Page, "overlay"), "返回暂停菜单，计时保持冻结",
+                () => f.HasText("已暂停") && ReferenceEquals(game, f.Game) && game.Tick == tick);
+            Invoke(f.Page, "ConfirmChange");
+            f.Outside(Get<RectTransform>(f.Page, "overlay"), "保留方向与已暂停的对局",
+                () => f.HasText("已暂停") && ReferenceEquals(game, f.Game) && game.Tick == tick);
+            Invoke(f.Page, "ConfirmRestart");
+            f.Outside(Get<RectTransform>(f.Page, "overlay"), "取消重开并保留进度",
+                () => f.HasText("已暂停") && ReferenceEquals(game, f.Game) && game.Tick == tick);
             f.Page.Back();
             Require(f.HasText("结束本局并返回选择？"), "Back from pause asks to end the current run and return to selection");
             Require(f.HomeCalls == 0 && ReferenceEquals(game, f.Game) && game.Tick == tick, "Confirmation does not leave or advance");
-            f.Page.Back();
-            Require(f.HasText("已暂停"), "Back cancels exit confirmation to pause");
-            Invoke(f.Page, "Continue");
+            f.Outside(Get<RectTransform>(f.Page, "overlay"), "取消结束，返回冻结中的暂停菜单",
+                () => f.HasText("已暂停") && ReferenceEquals(game, f.Game) && game.Tick == tick);
+            f.Outside(Get<RectTransform>(f.Page, "overlay"), "同一跑道进入恢复倒计时",
+                () => f.Page.CurrentPhase == "Countdown" && ReferenceEquals(game, f.Game) && game.Tick == tick);
             Require(f.Page.CurrentPhase == "Countdown" && game.Tick == tick, "Resume begins countdown with frozen tick");
             f.Page.Suspend();
             Require(f.Page.CurrentPhase == "Paused" && game.Tick == tick, "Countdown can be suspended without simulation");
@@ -303,9 +315,11 @@ namespace XanaduYonder.EditorTools
             Require(f.HasText("结束本局并返回大厅？"), "The waiting screen confirms leaving for the lobby separately from returning to selection");
             f.Capture("blocked-window-exit-lobby");
             var confirmation = Get<RectTransform>(f.Page, "overlay");
-            Require(confirmation.GetComponent<DialogOutsideTap>().Dismiss() && f.HasText("等待恢复游戏窗口") &&
-                ReferenceEquals(original, f.Game) && original.Tick == tick && f.HomeCalls == 0,
-                "Tapping outside the lobby confirmation keeps the exact run and restores the blocked-window actions");
+            f.Outside(confirmation, "返回窗口恢复，保留冻结的跑道",
+                () => f.HasText("等待恢复游戏窗口") && ReferenceEquals(original, f.Game) && original.Tick == tick && f.HomeCalls == 0);
+            f.Outside(Get<RectTransform>(f.Page, "overlay"), "打开离开确认并保留冻结局面",
+                () => f.HasText("结束本局并返回选择？") && ReferenceEquals(original, f.Game) && original.Tick == tick);
+            f.Page.Back();
             // Return to a legible, sufficiently tall window. This validates the real recheck and Continue
             // methods separately from platform-specific Screen/rotation delivery.
             float restoredWidth = (float)(original.Rules.ViewportWidth * 1.2 + 64);
@@ -338,11 +352,15 @@ namespace XanaduYonder.EditorTools
 
         private static void ResultAndRecords(Fixture f)
         {
-            f.Ready(); f.PressJump();
+            const int width = 720, height = 1320;
+            f.EnableRendering(width, height);
+            f.ReadyAt(width, height);
+            f.PrepareRenderViewport(width, height);
+            f.PressJump();
             for (int i = 0; i < 2400 && !f.Game.IsGameOver; i++) f.Game.Step();
             Require(f.Game.IsGameOver && f.Game.Score > 0, "Real collision produces a scored terminal run");
             long score = f.Game.Score;
-            Invoke(f.Page, "UpdateRecord"); Invoke(f.Page, "EndRun");
+            Invoke(f.Page, "UpdateRecord"); Invoke(f.Page, "RefreshScore"); Invoke(f.Page, "EndRun");
             var result = f.Page.GetComponent<ResultPresentation>();
             Require(f.Page.CurrentPhase == "Finished" && Get<RectTransform>(f.Page, "overlay") == null, "Terminal track stays visible before result delay");
             result.Advance(0); result.Advance(.79f);
@@ -397,7 +415,9 @@ namespace XanaduYonder.EditorTools
             results.Advance(.02f);
             Require(f.HasText(newRecord?"新纪录！":"这一局，很精彩"),"Correct terminal result title at "+size);
             f.Capture(name+"-result");long tick=f.Game.Tick,score=f.Game.Score;var ended=f.Game;
-            f.Click(FindText(Get<RectTransform>(f.Page,"overlay"),"查看最终局面").GetComponentInParent<Button>());
+            f.Outside(Get<RectTransform>(f.Page, "overlay"), "回看原跑道和终局得分",
+                () => Get<RectTransform>(f.Page, "overlay") == null && ResultPresentation.IsInspecting(f.Page) &&
+                    ReferenceEquals(ended, f.Game) && ended.Tick == tick && ended.Score == score);
             results.Advance(0);
             Require(Get<RectTransform>(f.Page,"overlay")==null&&ResultPresentation.IsInspecting(f.Page),"Terminal inspection exposes the actual track at "+size);
             var reopen=FindText(f.Page.transform,"查看结算").GetComponentInParent<Button>();
@@ -506,6 +526,9 @@ namespace XanaduYonder.EditorTools
             Invoke(f.Page, "StartNewGame");
             Require(f.Page.CurrentPhase == "Unavailable" && f.Game == null && f.HasText("请调整游戏窗口"), "Wrong orientation cannot create a run");
             f.CheckWindowCard("window-adjust-portrait");
+            f.Outside(Get<RectTransform>(f.Page, "overlay"), "返回方向选择，未创建对局",
+                () => f.Page.CurrentPhase == "Turning" && f.Game == null && f.HomeCalls == 0);
+            f.FinishPortraitTurn();
             var profile = Get<DinoSaveData>(f.Page, "profile");
             Require(profile.PreferredOrientation == "portrait", "Failed entry does not commit the requested preference");
 
@@ -591,8 +614,11 @@ namespace XanaduYonder.EditorTools
             var title = FindText(content, "Dino");
             Require(title != null && title.fontSize == 63 && title.fontStyle == FontStyle.Bold && title.color == UiFactory.Ink,
                 "Portrait title uses Jump's 63-point bold Ink style");
-            Require(Math.Abs(title.rectTransform.anchoredPosition.x - 56) < .01,
-                "Portrait title retains the shared text inset");
+            var track = (RectTransform)content.Find("Dino track card");
+            Require(Math.Abs(title.rectTransform.anchoredPosition.x - track.anchoredPosition.x) < .01,
+                "The title starts on the running track's visible left edge");
+            GamePageColumnChecks.Aligned(content.Find("Dino navigation/Back button"), track,
+                content.Find("Dino navigation/Settings button"));
             var brand = FindText(content, "XANADU / YONDER");
             Require(brand != null && brand.fontSize == 19 && brand.color == UiFactory.Muted,
                 "Navigation uses the shared 19-point muted brand");
@@ -760,6 +786,98 @@ namespace XanaduYonder.EditorTools
             Require(f.HomeCalls == 1, "Only Back from the selection page leaves for the lobby");
         }
 
+        private static void ReturnSaveRetry(Fixture f, Vector2Int size)
+        {
+            f.EnableRendering(size.x, size.y);
+            f.ReadyAt(size.x, size.y);
+            f.PrepareRenderViewport(size.x, size.y);
+            f.PressJump();
+            var game = f.Game;
+            for (int i = 0; i < 60; i++) game.Step();
+            Require(game.Score > 0 && !game.IsGameOver, "An active run holds an actual score");
+            string blocked = f.Store.SavePath + ".tmp";
+            Directory.CreateDirectory(blocked);
+            f.Page.HandleSystemBack(() => true);
+            var source = Get<RectTransform>(f.Page, "overlay");
+            Require(f.HasText("结束本局并返回大厅？"), "System Back asks to leave the active run");
+            long tick = game.Tick;
+            void Confirm() => FindText(source, "返回大厅").GetComponentInParent<Button>().onClick.Invoke();
+            Confirm();
+            var error = Get<RectTransform>(f.Page, "overlay");
+            Require(f.HasText("离开前保存失败") && !source.gameObject.activeSelf && f.HomeCalls == 0 &&
+                f.Page.NeedsCheckpointRetry, "Persistent store failure shows only the blocking error and retains its source");
+            f.CheckWindowCard("return-save-failure-" + size.x);
+            var retry = FindText(error, "重试保存").GetComponentInParent<Button>();
+            f.Click(retry);
+            Require(error == Get<RectTransform>(f.Page, "overlay") && game.Tick == tick && f.HomeCalls == 0,
+                "Failed retry stays on the same error without discarding or advancing the run");
+            f.Outside(error, "保留同一局和原离开确认", () => Get<RectTransform>(f.Page, "overlay") == source &&
+                source.gameObject.activeSelf && f.Game == game && game.Tick == tick && f.HomeCalls == 0);
+            Confirm();
+            Directory.Delete(blocked);
+            f.Click(FindText(Get<RectTransform>(f.Page, "overlay"), "重试保存").GetComponentInParent<Button>());
+            Require(f.Page.CurrentPhase == "Turning" && !f.Page.NeedsCheckpointRetry &&
+                f.Store.Load(out _).GetBest(size.x > size.y) == game.Score,
+                "Successful retry persists the correct orientation's record before turning");
+            f.FinishPortraitTurn();
+            Require(f.HomeCalls == 1, "The successful retry navigates to the original lobby destination once");
+        }
+
+        private static void ReturnSaveOrigins(Fixture f)
+        {
+            f.EnableRendering(720, 1320);
+            f.ReadyAt(720, 1320);
+            string blocked = f.Store.SavePath + ".tmp";
+            Directory.CreateDirectory(blocked);
+            Set(f.Page, "dirty", true);
+            f.Page.Back();
+            Require(f.HasText("离开前保存失败") && f.Page.CurrentPhase == "Ready", "Ready preserves a pending preference write");
+            f.Page.Back();
+            f.PressJump();
+            for (int i = 0; i < 2400 && !f.Game.IsGameOver; i++) f.Game.Step();
+            Invoke(f.Page, "EndRun");
+            var game = f.Game;
+            var result = f.Page.GetComponent<ResultPresentation>();
+            result.Advance(0); result.Advance(.81f);
+            var source = Get<RectTransform>(f.Page, "overlay");
+            Require(source != null, "Real terminal record reached result");
+            f.Page.Back();
+            Require(f.HasText("离开前保存失败") && f.Page.CurrentPhase == "Finished", "Result retains the uncommitted score");
+            f.Page.Back();
+            Require(source == Get<RectTransform>(f.Page, "overlay"), "Cancel restores the identical result");
+            f.Outside(source, "回看未保存的同一终局", () => f.Game == game && ResultPresentation.IsInspecting(f.Page));
+            f.Page.Back();
+            Require(f.HasText("离开前保存失败") && f.Game == game, "Terminal inspection cannot discard the run");
+            Directory.Delete(blocked);
+            FindText(Get<RectTransform>(f.Page, "overlay"), "重试保存").GetComponentInParent<Button>().onClick.Invoke();
+            f.FinishPortraitTurn();
+            Require(f.Page.CurrentPhase == "Selecting" && f.Store.Load(out _).BestPortraitScore == game.Score,
+                "Retry from inspection saves first and returns to the requested selection");
+            Directory.CreateDirectory(blocked);
+            Set(f.Page, "dirty", true);
+            f.Page.HandleSystemBack(() => true);
+            Require(f.HasText("离开前保存失败") && f.HomeCalls == 0, "Selecting cannot bypass a pending write");
+            f.Page.Back();
+            Require(f.Page.CurrentPhase == "Selecting" && Get<RectTransform>(f.Page, "overlay") == null,
+                "Cancel from selection restores its unobstructed page");
+            f.BeginTurn(true, "Game");
+            f.Page.Back();
+            Require(f.HasText("离开前保存失败") && f.Page.CurrentPhase == "Turning", "Cancelling orientation cannot abandon a pending write");
+            f.FakeViewport(1320, 720, true); f.CacheViewport();
+            Invoke(f.Page, "Update"); Invoke(f.Page, "Update");
+            Require(f.Page.CurrentPhase == "Turning" && f.HomeCalls == 0 && f.Game == null,
+                "An orientation update cannot commit the previous turn behind the save error");
+            f.Page.Back();
+            Require(f.Page.CurrentPhase == "Turning" && Get<RectTransform>(f.Page, "overlay") == null,
+                "Closing the save error resumes the original pending orientation");
+            Directory.Delete(blocked);
+            f.Page.Save();
+            f.BeginTurn(false, "Selection"); f.FinishPortraitTurn();
+            typeof(DinoPage).GetProperty(nameof(DinoPage.SaveError)).SetValue(f.Page, "旧存档读取警告");
+            f.Page.HandleSystemBack(() => true); f.FinishPortraitTurn();
+            Require(f.HomeCalls == 1, "A read warning without an outstanding write never traps a player");
+        }
+
         private static void ControlsReach(Fixture f)
         {
             foreach (var size in new[] { new Vector2(720, 1152), new Vector2(720, 1320), new Vector2(720, 1582), new Vector2(1515, 720), new Vector2(730, 720) })
@@ -799,12 +917,16 @@ namespace XanaduYonder.EditorTools
 
         private static void HelpSpacing(Fixture f)
         {
+            f.EnableRendering(720, 1320);
             foreach (var size in new[] { new Vector2(720, 1320), new Vector2(1515, 720), new Vector2(730, 720) })
             {
                 f.ReadyAt(size.x, size.y);
+                f.RenderWindow((int)size.x, (int)size.y);
                 ClickIcon(f.Page, UiIconKind.Book);
                 var overlay = Get<RectTransform>(f.Page, "overlay");
-                var panel = (RectTransform)overlay.Find("Dino dialog");
+                var sheet = overlay.GetComponentInChildren<DialogSheetLayout>();
+                Require(sheet != null, "Dino rules are presented in a bottom sheet.");
+                var panel = sheet.Content;
                 var done = FindText(panel, "知道了").GetComponentInParent<Button>().GetComponent<RectTransform>();
                 var license = FindText(panel, "素材与许可").GetComponentInParent<Button>().GetComponent<RectTransform>();
                 Rect doneArea = RelativeRect(panel, done), licenseArea = RelativeRect(panel, license);
@@ -813,8 +935,12 @@ namespace XanaduYonder.EditorTools
                 Require(licenseArea.yMin - doneArea.yMax >= 12 && !doneArea.Overlaps(licenseArea), "Help actions remain separated");
                 Require(panel.rect.height <= size.y - 32 && panel.rect.Contains(doneArea.min) && panel.rect.Contains(doneArea.max),
                     "Help primary action fits the dialog in either orientation");
-                done.GetComponent<Button>().onClick.Invoke();
-                Require(Get<RectTransform>(f.Page, "overlay") == null && f.Page.CurrentPhase == "Ready", "Help closes back to the prepared game");
+                var game = f.Game;
+                f.Click(license.GetComponent<Button>());
+                f.Outside(Get<RectTransform>(f.Page, "overlay"), "返回玩法说明", () =>
+                    f.HasText("Dino · 找到奔跑的节奏") && ReferenceEquals(f.Game, game));
+                f.Outside(Get<RectTransform>(f.Page, "overlay"), "返回同一条待开始的跑道", () =>
+                    Get<RectTransform>(f.Page, "overlay") == null && f.Page.CurrentPhase == "Ready" && ReferenceEquals(f.Game, game));
             }
         }
 
@@ -1071,6 +1197,8 @@ namespace XanaduYonder.EditorTools
             {value.gameObject.layer=5;foreach(Transform child in value)RenderLayer(child);}
             private void FlushRender()
             {
+                DialogSheetGeometryChecks.CompleteRetiredSheets(Canvas);
+                DialogSheetGeometryChecks.CompletePresentation(Canvas);
                 RenderLayer(root.transform);UnityEngine.Canvas.ForceUpdateCanvases();renderCamera.Render();UnityEngine.Canvas.ForceUpdateCanvases();
             }
             internal void Capture(string name)
@@ -1084,6 +1212,11 @@ namespace XanaduYonder.EditorTools
                     string path=Path.Combine(output,name+"-"+renderWidth+"x"+renderHeight+".png");File.WriteAllBytes(path,image.EncodeToPNG());Report.AppendLine("SCREENSHOT "+path);
                 }
                 finally{Object.DestroyImmediate(image);RenderTexture.active=previous;}
+            }
+            internal void Outside(RectTransform overlay, string destination, Func<bool> verify)
+            {
+                FlushRender();
+                DialogScreenshotAudit.TapBackdrop(overlay, destination, verify);
             }
             internal void Click(Button button)
             {

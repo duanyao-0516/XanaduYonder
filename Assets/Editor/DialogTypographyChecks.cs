@@ -17,6 +17,15 @@ namespace XanaduYonder.EditorTools
             var actions = panel.GetComponentsInChildren<Button>().Where(DialogActionGroup.Owns)
                 .Select(button => (RectTransform)button.transform).ToArray();
             var type = reader.GetComponentInParent<DialogTypography>();
+            var sheet = reader.GetComponentInParent<DialogSheetLayout>();
+            if (sheet != null)
+            {
+                // A synchronous fixture can open this reader in the same frame as the previous sheet's close.
+                DialogSheetGeometryChecks.CompleteRetiredSheets(owner);
+                DialogSheetGeometryChecks.CompletePresentation(sheet.transform);
+                Require(!sheet.IsPresenting && owner.GetComponentInParent<DialogOutsideTap>()?.WaitingForExit != true,
+                    "Geometry is measured after the previous sheet releases its backdrop and this reader has opened.");
+            }
             var canvas = (RectTransform)panel.GetComponentInParent<Canvas>().rootCanvas.transform;
             Vector2 originalSize = Vector2.zero;
             Rect[] originalActions = null;
@@ -32,8 +41,14 @@ namespace XanaduYonder.EditorTools
                     float lastBottom = actions.Max(rect => -rect.anchoredPosition.y + rect.rect.height);
                     float line = new TextGenerator().GetPreferredHeight("国", body.GetGenerationSettings(body.rectTransform.rect.size)) / body.pixelsPerUnit;
                     Require(viewport.rect.height + 1 >= line, "The reading viewport shows at least one complete line.");
-                    foreach (var rect in actions.Concat(new[] { panel }))
+                    var visibleSurface = sheet != null ? (RectTransform)sheet.transform : panel;
+                    foreach (var rect in actions.Concat(new[] { visibleSurface }))
                     {
+                        if (sheet != null && rect != visibleSurface)
+                        {
+                            sheet.Reveal(rect);
+                            Canvas.ForceUpdateCanvases();
+                        }
                         var corners = new Vector3[4];
                         rect.GetWorldCorners(corners);
                         foreach (var corner in corners)
@@ -41,7 +56,7 @@ namespace XanaduYonder.EditorTools
                             Vector2 point = canvas.InverseTransformPoint(corner);
                             Require(point.x >= canvas.rect.xMin - 1 && point.x <= canvas.rect.xMax + 1 &&
                                 point.y >= canvas.rect.yMin - 1 && point.y <= canvas.rect.yMax + 1,
-                                "The reading card and every action remain inside the visible canvas.");
+                                "The reading surface and each reachable action stay in the visible canvas: " + rect.name + " at " + point);
                         }
                     }
                     if (scale == 1)
@@ -107,9 +122,49 @@ namespace XanaduYonder.EditorTools
         internal static void Run()
         {
             CheckMenuContrast();
+            CheckDecisionReadingColumn();
             CheckWindow(new Vector2(720, 1320), 720);
             CheckWindow(new Vector2(540, 990), 540);
             CheckWindow(new Vector2(800, 360), 540);
+        }
+
+        private static void CheckDecisionReadingColumn()
+        {
+            var root = new GameObject("Decision text size check", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                var canvas = root.GetComponent<Canvas>();
+                canvas.renderMode = RenderMode.WorldSpace;
+                var bounds = (RectTransform)root.transform;
+                bounds.sizeDelta = new Vector2(720, 1280);
+                root.SetActive(false);
+                var shade = UiFactory.Panel(bounds, "Backdrop", 0, 0, 720, 1280, DialogUi.Scrim, false);
+                DialogTypography.Attach(shade);
+                var type = shade.GetComponent<DialogTypography>();
+                var panel = UiFactory.Panel(shade.transform, "Confirmation", 64, 390, 592, 370, DialogUi.Surface);
+                var title = UiFactory.Label(panel.transform, "重新开始？", 90, 24, 412, 66, 32, UiFactory.Ink,
+                    TextAnchor.MiddleCenter, FontStyle.Bold);
+                var body = UiFactory.Label(panel.transform, "重新开始会替换本局进度，最高纪录会保留。", 32, 112, 528, 156, 25,
+                    UiFactory.Muted, TextAnchor.MiddleCenter);
+                DialogTypography.AlignDecisionText(title, body);
+                root.SetActive(true);
+                foreach (float scale in new[] { 1f, 1.6f, 1f })
+                {
+                    type.SetTextScale(scale);
+                    Canvas.ForceUpdateCanvases();
+                    Canvas.ForceUpdateCanvases();
+                    bool wrapped = body.cachedTextGenerator.lineCount > 1;
+                    Require(wrapped == (scale > 1), "The actual explanation wraps only at large text.");
+                    Require(body.alignment == (wrapped ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter) &&
+                        title.alignment == body.alignment, "A short question keeps its original layout until the explanation wraps.");
+                    var rect = title.rectTransform;
+                    float first = rect.anchoredPosition.x;
+                    Require(Mathf.Abs(first - (wrapped ? body.rectTransform.anchoredPosition.x : 90)) < .5f &&
+                        Mathf.Abs(first + rect.rect.width - 502) < .5f,
+                        "Wrapped copy shares the heading's left edge and preserves the trailing close-button clearance.");
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
         }
 
         private static void CheckMenuContrast()

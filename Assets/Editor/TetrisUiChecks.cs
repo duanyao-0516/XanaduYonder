@@ -90,7 +90,7 @@ namespace XanaduYonder.EditorTools
                 string[] help = { TetrisPage.ControlsHelp, "单 / 双 / 三 / 四行：\n100 / 300 / 500 / 800 × 当前等级。\n软降每格 1 分，直落每格 2 分。\n不加算 T-spin、连击、B2B、全清分。" };
                 foreach (var body in help)
                 {
-                    Invoke(shell,"ShowDialog","俄罗斯方块",body,"知道了",(Action)(()=>{}),"返回",(Action)(()=>{}));
+                    Invoke(shell,"ShowRulesSheet","俄罗斯方块",body,"知道了",(Action)(()=>{}),"返回",(Action)(()=>{}));
                     var modal=(GameObject)Get(shell,"modal");
                     var text=modal.GetComponentsInChildren<Text>(true).Single(t=>t.text==body);
                     Require(text.preferredHeight<=text.rectTransform.rect.height+.1,"Host help body fits fixed dialog without overflow");
@@ -138,6 +138,7 @@ namespace XanaduYonder.EditorTools
             private readonly int height;
             private readonly float designHeight;
             private bool hostAcceptsInput = true;
+            private int lobbyReturns;
             public Fixture(int height)
             {
                 this.height=height; designHeight=height*720f/388;
@@ -160,14 +161,18 @@ namespace XanaduYonder.EditorTools
                 host = shell.AddComponent<AppController>();
                 typeof(AppController).GetField("frame", Flags).SetValue(host, frame);
                 typeof(AppController).GetField("canvasRoot", Flags).SetValue(host, rect);
-                page.Initialize(frame,()=>{},after=>after(),()=>hostAcceptsInput && (GameObject)Get(host, "modal") == null,()=>false,()=>false,null,_=>{},
+                page.Initialize(frame,()=>{ lobbyReturns++; page.Leave(); },after=>after(),()=>hostAcceptsInput && (GameObject)Get(host, "modal") == null,()=>false,()=>false,null,_=>{},
                     (title, body, yes, confirm, no, cancel) =>
                     {
                         Invoke(host, "ShowDialog", title, body, yes, confirm, no, cancel);
                         // The game hides its own overlays in the host modal's first LateUpdate, before rendering.
                         Invoke(page, "LateUpdate");
                     },
-                    new TetrisSaveStore(directory));
+                    (title, body, yes, confirm, no, cancel) =>
+                    {
+                        Invoke(host, "ShowRulesSheet", title, body, yes, confirm, no, cancel);
+                        Invoke(page, "LateUpdate");
+                    }, new TetrisSaveStore(directory));
                 SetLayer(canvasObject.transform);Canvas.ForceUpdateCanvases();page.Enter();
             }
             private static void SetLayer(Transform t){t.gameObject.layer=5;foreach(Transform child in t)SetLayer(child);}
@@ -202,13 +207,19 @@ namespace XanaduYonder.EditorTools
                 ExecuteEvents.Execute(coveredPause.gameObject,new BaseEventData(EventSystem.current),ExecuteEvents.submitHandler);
                 Require(!coveredPause.IsInteractable()&&page.Session.Phase==TetrisSessionPhase.Ready,
                     "The covered pause shortcut cannot start play behind the full-screen ready dialog");
+                DialogSheetGeometryChecks.CompletePresentation(page.View.OverlayRoot);
                 Capture("ready");
                 CheckCanvasScrim();
+                int returns = lobbyReturns;
+                DialogScreenshotAudit.TapBackdrop(page.View.OverlayRoot, "回到大厅且未开始新局", () =>
+                    lobbyReturns == returns+1 && !page.gameObject.activeSelf && page.Session.Phase == TetrisSessionPhase.Ready);
+                page.Enter();
             }
 
             private void CheckCanvasScrim()
             {
                 var overlay = page.View.OverlayRoot;
+                DialogSheetGeometryChecks.CompletePresentation(overlay);
                 var backdrop = overlay.GetComponentInChildren<DialogBackdrop>();
                 Require(backdrop != null && !overlay.GetComponent<Image>().enabled, "The ready dialog uses a single full-canvas scrim.");
                 var oldPivot = frame.pivot;
@@ -219,8 +230,8 @@ namespace XanaduYonder.EditorTools
                 frame.localRotation = Quaternion.Euler(0, 0, 23);
                 try
                 {
-                    var samples = new[] { new Vector2Int(7, height / 2), new Vector2Int(380, height / 2),
-                        new Vector2Int(194, 7), new Vector2Int(194, height - 8) };
+                    var samples = new[] { new Vector2Int(7, height - 8), new Vector2Int(380, height - 8),
+                        new Vector2Int(194, height - 16), new Vector2Int(194, height - 8) };
                     var shaded = ReadScrimPixels(samples);
                     foreach (var point in samples)
                     {
@@ -283,7 +294,11 @@ namespace XanaduYonder.EditorTools
             }
             public void CheckStatesAndPersistence()
             {
-                Invoke(page,"Begin");Require(page.Session.Phase==TetrisSessionPhase.Running,"Start runs only on explicit action");
+                var start = page.View.OverlayRoot.GetComponentsInChildren<Button>().Single(button =>
+                    button.GetComponentInChildren<Text>()?.text == "开始游戏");
+                Click(start);
+                DialogSheetGeometryChecks.CompleteDismissal(page.View.OverlayRoot);
+                Require(page.Session.Phase == TetrisSessionPhase.Running, "The reentered ready sheet starts only on explicit action");
                 var touch=(TetrisTouchInput)Get(page,"touch");
                 Canvas.ForceUpdateCanvases();camera.Render();
                 foreach(var pair in page.View.ActionTargets)
@@ -327,7 +342,9 @@ namespace XanaduYonder.EditorTools
                 hostAcceptsInput = true;
                 Invoke(page, "LateUpdate");
                 Require(page.View.PauseRoot.gameObject.activeSelf, "Returning from host settings restores the arena pause card.");
-                Click(page.View.PauseRoot.GetComponentsInChildren<Button>().Single(b=>b.GetComponentInChildren<Text>().text=="继续游戏"));
+                DialogScreenshotAudit.TapBackdrop(page.View.PauseRoot, "回到同局的三秒倒数", () =>
+                    page.Session.Phase == TetrisSessionPhase.Countdown && !page.View.PauseRoot.gameObject.activeSelf &&
+                    page.Session.Snapshot.ElapsedTicks == ticks);
                 Require(page.Session.Phase==TetrisSessionPhase.Countdown,"Continue button uses three-second countdown");
                 Require(!page.View.OverlayRoot.gameObject.activeSelf,"Countdown does not reuse the pause dialog");
                 Require(!page.View.PauseRoot.gameObject.activeSelf,"Countdown hides the pause actions");
@@ -353,13 +370,23 @@ namespace XanaduYonder.EditorTools
                 page.SetSwapControls(false);
                 Invoke(page, "OpenHelp");
                 Capture("controls-help");
+                var pausedSession = page.Session;
+                var stopped = JsonUtility.ToJson(pausedSession.Snapshot);
+                bool SamePausedGame() => page.Session == pausedSession && page.Session.Phase == TetrisSessionPhase.Paused &&
+                    JsonUtility.ToJson(page.Session.Snapshot) == stopped;
+                DialogScreenshotAudit.TapBackdrop(((GameObject)Get(host, "modal")).transform, "收起操作说明并保留暂停棋盘", () =>
+                    (GameObject)Get(host, "modal") == null && SamePausedGame());
+                Invoke(page, "OpenHelp");
                 Click(DialogAction("计分与续局"));
                 Capture("scoring-help");
-                Click(DialogAction("知道了"));
+                DialogScreenshotAudit.TapBackdrop(((GameObject)Get(host, "modal")).transform, "回到操作说明并保留暂停棋盘", () =>
+                    (GameObject)Get(host, "modal") != null && DialogAction("计分与续局") != null && SamePausedGame());
+                Click(DialogAction("返回游戏"));
                 var beforeRestart = page.Session;
                 Invoke(page, "NewRound");
                 Capture("restart-confirmation");
-                Click(DialogAction("保留本局"));
+                DialogScreenshotAudit.TapBackdrop(((GameObject)Get(host, "modal")).transform, "取消重开并保留暂停棋盘", () =>
+                    (GameObject)Get(host, "modal") == null && SamePausedGame());
                 Require(page.Session == beforeRestart, "Declining a new round keeps the paused session");
                 Invoke(page,"OpenSettings");Require(page.Session.Phase==TetrisSessionPhase.Paused,"Help/settings preserve pause");
                 page.SetHostSaveWarning("公共设置暂未保存，请检查剩余空间。");page.View.RefreshLayout();Invoke(page,"Refresh");Capture("warning");
@@ -385,7 +412,7 @@ namespace XanaduYonder.EditorTools
                 page.SetHostSaveWarning("公共设置暂未保存，请检查剩余空间。");page.View.RefreshLayout();
                 CheckTerminalPresentation(new TetrisGame(maximumTerminal),"terminal-max-score-warning");
                 page.SetHostSaveWarning(null);page.View.RefreshLayout();
-                page.Suspend();Require(!page.View.ResultRoot.gameObject.activeSelf&&!page.View.OverlayRoot.gameObject.activeSelf,"Suspending clears the presented result and starts no immediate reopen");
+                page.Suspend();Require(page.View.ResultRoot == null&&!page.View.OverlayRoot.gameObject.activeSelf,"Suspending clears the presented result and starts no immediate reopen");
                 Require(!ResultPresentation.IsInspecting(page)&&!page.GetComponentsInChildren<Button>().Any(button=>button.name=="Reopen result"),"Suspend clears stale terminal inspection controls");
                 page.Leave();Require(!page.gameObject.activeSelf,"Leave deactivates page");page.Enter();Require(page.Session.Phase==TetrisSessionPhase.Ended,"Reentry cannot resume terminal game");
                 string file=Path.Combine(directory,"tetris-v1.json");
@@ -395,8 +422,26 @@ namespace XanaduYonder.EditorTools
                 Require(page.View.OverlayRoot.GetComponentsInChildren<Text>(true).Any(t=>t.text=="最高纪录暂不可读"),"Unsupported save does not invent zero best score");
                 var errorLabel=frame.GetComponentsInChildren<Text>(true).Single(t=>t.name=="Tetris warning text");
                 Require(errorLabel.text==page.SaveError,"Load failure appears only once in persistent warning");
+                void CheckErrorBackdrop(string action)
+                {
+                    int returns = lobbyReturns;
+                    var original = page.Session;
+                    string contents = File.ReadAllText(file);
+                    var retry = frame.GetComponentsInChildren<Button>(true).Single(control=>control.name=="Tetris pause");
+                    DialogScreenshotAudit.TapBackdrop(page.View.OverlayRoot, "保留原档并在原页提供存档详情", () =>
+                        lobbyReturns == returns && page.Session == original && !page.View.OverlayRoot.gameObject.activeSelf &&
+                        retry.isActiveAndEnabled && retry.IsInteractable() && retry.GetComponentInChildren<Text>().text == "存档详情" &&
+                        File.ReadAllText(file) == contents);
+                    Click(retry);
+                    Require(page.View.OverlayRoot.GetComponent<Image>().color == DialogUi.Scrim, "Reopened storage error retains its shaded backdrop");
+                    Require(page.View.OverlayRoot.gameObject.activeSelf && page.View.OverlayRoot.GetComponentsInChildren<Button>()
+                        .Any(control=>control.IsInteractable() && control.GetComponentInChildren<Text>().text==action),
+                        "Reopening the original storage error restores its real action: " + action);
+                }
+                CheckErrorBackdrop("重新读取");
                 File.Delete(file+".bak");File.WriteAllText(file,"{");Invoke(page,"Load");page.Save();Capture("corrupt-save");
                 Require(File.ReadAllText(file)=="{","Corrupt save stays intact before explicit reset");
+                CheckErrorBackdrop("重置损坏存档");
                 Require(frame.GetComponentsInChildren<Text>(true).Any(t=>t.text=="重置损坏存档"),"Corrupt save exposes explicit reset action");
                 Invoke(page, "ConfirmReset");
                 Require(!page.View.OverlayRoot.gameObject.activeSelf, "Only the host reset confirmation is visible");
@@ -417,7 +462,9 @@ namespace XanaduYonder.EditorTools
                 EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = outside }, hits);
                 Require(hits.Count > 0 && hits[0].gameObject == confirmation &&
                     confirmation.TryGetComponent<DialogOutsideTap>(out _), "The host scrim receives the outside press above the corrupt-save page");
-                using (var driver = new LobbyInputTestDriver(EventSystem.current)) driver.Tap(outside);
+                DialogScreenshotAudit.TapBackdrop(confirmation.transform, "回到可重试的存档异常页且保留原文件", () =>
+                    (GameObject)Get(host, "modal") == null && reset.gameObject.activeInHierarchy && reset.IsInteractable() &&
+                    File.ReadAllText(file) == "{" && Directory.GetFiles(directory).OrderBy(path => path).SequenceEqual(filesBefore));
                 Require((GameObject)Get(host, "modal") == null && reset.gameObject.activeInHierarchy && reset.IsInteractable() &&
                     File.ReadAllText(file) == "{" && Directory.GetFiles(directory).OrderBy(path => path).SequenceEqual(filesBefore),
                     "A full outside tap returns to the original usable error action without archiving or replacing the file");
@@ -449,56 +496,84 @@ namespace XanaduYonder.EditorTools
             private void CheckTerminalPresentation(TetrisGame ended,string name)
             {
                 Invoke(page,"SetSession",ended,true);Invoke(page,"Refresh");Capture(name+"-delay");
-                Require(page.Session.Phase==TetrisSessionPhase.Ended&&!page.View.ResultRoot.gameObject.activeSelf&&!page.View.OverlayRoot.gameObject.activeSelf,"Terminal board is visible during delay: "+name);
+                Require(page.Session.Phase==TetrisSessionPhase.Ended&&page.View.ResultRoot == null&&!page.View.OverlayRoot.gameObject.activeSelf,"Terminal board is visible during delay: "+name);
                 var presentation=page.GetComponent<ResultPresentation>();presentation.Advance(0);presentation.Advance(.4f);
                 page.SetForeground(false);presentation.Advance(30f);
-                Require(!page.View.ResultRoot.gameObject.activeSelf,"Background cannot consume terminal delay: "+name);
+                Require(page.View.ResultRoot == null,"Background cannot consume terminal delay: "+name);
                 page.SetForeground(true);Invoke(page,"Refresh");presentation.Advance(0);presentation.Advance(.79f);
-                Require(!page.View.ResultRoot.gameObject.activeSelf,"Result remains hidden before 0.8 fresh foreground seconds: "+name);
-                presentation.Advance(.02f);Capture(name+"-result");
-                Require(page.View.ResultRoot.gameObject.activeSelf,"Result opens through the production delay: "+name);
-                CheckTerminalResultLayout();
+                Require(page.View.ResultRoot == null,"Result remains hidden before 0.8 fresh foreground seconds: "+name);
+                var expand = name == "terminal-lockout" ? DialogScoreSheetChecks.StartInShortWindow(frame) : null;
+                presentation.Advance(.02f);
+                DialogSheetGeometryChecks.CompleteRetiredSheets(frame);
+                DialogSheetGeometryChecks.CompletePresentation(page.View.ResultRoot);
+                Require(page.View.ResultRoot != null,"Result opens through the production delay: "+name);
+                if (name == "terminal-lockout")
+                {
+                    DialogScoreSheetChecks.CheckSaveRetry(directory, page.View.ResultRoot, () =>
+                    {
+                        page.GetType().GetField("dirty", Flags).SetValue(page, true);
+                        page.Save();
+                    }, () => page.SaveError, Click, () =>
+                    {
+                        Report.AppendLine(DialogScoreSheetChecks.ExpandWithSaveError(page.View.ResultRoot, expand,
+                            () => JsonUtility.ToJson(page.Session.Snapshot), page.SaveError));
+                        Capture(name + "-save-retry");
+                        Report.AppendLine(DialogScoreSheetChecks.CheckRaster(page.View.ResultRoot, camera,
+                            Path.Combine(output, name + "-resized-retry-1080-from-" + height + ".png")));
+                    });
+                    Report.AppendLine(DialogScoreSheetChecks.CheckRaster(page.View.ResultRoot, camera,
+                        Path.Combine(output, name + "-1080-from-" + height + ".png")));
+                }
+                Capture(name+"-result");CheckTerminalResultLayout();
+                if (name == "terminal-max-score-warning")
+                    Require(page.View.ResultRoot.GetComponentsInChildren<Text>().Any(t => t.text.Contains("公共设置暂未保存")),
+                        "Host save warning remains readable on the opaque score surface");
                 string terminal=JsonUtility.ToJson(page.Session.Snapshot);
-                Click(page.View.ResultRoot.GetComponentsInChildren<Button>().Single(button=>button.name=="Tetris result inspect"));
+                DialogScreenshotAudit.TapBackdrop(page.View.ResultRoot, "回看终盘并保持得分与方块不变", () =>
+                    page.View.ResultRoot == null && page.Session.Phase == TetrisSessionPhase.Ended &&
+                    JsonUtility.ToJson(page.Session.Snapshot) == terminal);
                 Invoke(page,"Refresh");presentation.Advance(0);
-                Require(!page.View.ResultRoot.gameObject.activeSelf&&!page.View.OverlayRoot.gameObject.activeSelf,"Inspect keeps the final board unobscured: "+name);
+                Require(page.View.ResultRoot == null&&!page.View.OverlayRoot.gameObject.activeSelf,"Inspect keeps the final board unobscured: "+name);
                 var reopen=page.GetComponentsInChildren<Button>().Single(button=>button.name=="Reopen result");
                 Capture(name+"-inspect");CheckInspectionBounds(reopen,name);
                 Require(page.View.ActionTargets.Values.All(t=>!t.GetComponent<Button>().interactable),"Final board disables gameplay: "+name);
                 presentation.Advance(2);page.Session.Advance(.2);
-                Require(!page.View.ResultRoot.gameObject.activeSelf&&JsonUtility.ToJson(page.Session.Snapshot)==terminal,"Inspection stays frozen without automatic reopen: "+name);
-                Click(reopen);Capture(name+"-reopen");
-                Require(page.View.ResultRoot.gameObject.activeSelf&&JsonUtility.ToJson(page.Session.Snapshot)==terminal,"Real result entry preserves terminal state: "+name);
+                Require(page.View.ResultRoot == null&&JsonUtility.ToJson(page.Session.Snapshot)==terminal,"Inspection stays frozen without automatic reopen: "+name);
+                Click(reopen); DialogSheetGeometryChecks.CompletePresentation(page.View.ResultRoot);Capture(name+"-reopen");
+                Require(page.View.ResultRoot != null&&JsonUtility.ToJson(page.Session.Snapshot)==terminal,"Real result entry preserves terminal state: "+name);
+                var result = page.View.ResultRoot;
+                Click(result.GetComponentsInChildren<Button>().Single(b => b.name == "查看棋盘"));
+                DialogSheetGeometryChecks.CompleteDismissal(result);
+                Require(page.View.ResultRoot == null && JsonUtility.ToJson(page.Session.Snapshot) == terminal,
+                    "Explicit inspection keeps the same board and score: " + name);
+                Click(page.GetComponentsInChildren<Button>().Single(b => b.name == "Reopen result"));
             }
             private void CheckTerminalResultLayout()
             {
                 var result=page.View.ResultRoot;
-                Require(!page.View.OverlayRoot.gameObject.activeSelf&&!page.View.PauseRoot.gameObject.activeSelf&&!page.View.CountdownRoot.gameObject.activeSelf,"Terminal presentation uses only its arena layer");
-                CheckArenaPresentation(result);
-                var texts=result.GetComponentsInChildren<Text>();
-                var metrics=texts.Select(text=>string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "Terminal text metrics 388x{0} {1}/{2}: text={3}; font={4}px; preferred={5:0.###}x{6:0.###}; rect={7:0.###}x{8:0.###}",
-                    height,text.transform.parent.name,text.name,text.text,text.fontSize,text.preferredWidth,text.preferredHeight,
-                    text.rectTransform.rect.width,text.rectTransform.rect.height)).ToArray();
-                foreach(string metric in metrics)Report.AppendLine(metric);
-                Require(texts.Any(t=>t.text=="本局结束")&&!texts.Any(t=>t.text.Contains("很不错")||t.text=="返回大厅"),"Result has a neutral title and no duplicate hall action");
-                var score=texts.Single(t=>t.name=="Tetris result score");
-                var best=texts.Single(t=>t.name=="Tetris result best");
-                Require(score.text==page.Session.Snapshot.Score.ToString(System.Globalization.CultureInfo.InvariantCulture)&&score.color==Color.white&&score.fontSize>best.fontSize,"Result emphasizes the actual score");
-                Require(texts.Any(t=>t.text=="消除 "+page.Session.Snapshot.Lines+" 行")&&best.text=="最高纪录 "+page.BestScore,"Result retains actual lines and best record");
-                var buttons=result.GetComponentsInChildren<Button>();
-                Require(buttons.Length==2&&buttons.Any(b=>b.GetComponentInChildren<Text>().text=="再来一局")&&buttons.Any(b=>b.GetComponentInChildren<Text>().text=="查看棋盘"),"Result offers exactly restart and board inspection");
-                var items=texts.Where(t=>t.transform.parent.GetComponent<Button>()==null).Select(t=>t.rectTransform).Concat(buttons.Select(b=>(RectTransform)b.transform)).ToArray();
-                Rect arena=Bounds(page.View.ArenaRect);
-                foreach(var item in items)
-                {
-                    Rect bounds=Bounds(item);
-                    Require(arena.Contains(bounds.min)&&arena.Contains(bounds.max),"Terminal content fits inside arena: "+item.name);
-                    foreach(var other in items)if(other!=item)Require(!bounds.Overlaps(Bounds(other)),"Terminal content does not overlap: "+item.name+" / "+other.name);
-                }
-                for(int i=0;i<texts.Length;i++)
-                    Require(texts[i].preferredWidth<=texts[i].rectTransform.rect.width+.5f&&texts[i].preferredHeight<=texts[i].rectTransform.rect.height+.5f,
-                        "Terminal text fits its bounds: "+metrics[i]);
+                var sheet = result.GetComponentInChildren<DialogSheetLayout>();
+                Require(sheet != null && !result.IsChildOf(page.View.ArenaRect) && !page.View.PauseRoot.gameObject.activeSelf,
+                    "Terminal score sheet is outside the arena and the pause overlay is hidden");
+                var surface = sheet.GetComponent<Image>();
+                Require(surface.color == DialogUi.Surface && Mathf.Abs(Bounds(surface.rectTransform).yMin - Bounds(frame).yMin) <= 1,
+                    "The opaque score surface extends to the bottom of the viewport");
+                var labels = sheet.Content.GetComponentsInChildren<Text>();
+                Require(labels.Any(t => t.text == "本局结束"), "The terminal sheet retains its heading");
+                var rows = sheet.Content.GetComponentsInChildren<DialogMetricRow>();
+                var scores = new[] { page.Session.Snapshot.Score.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    page.Session.Snapshot.Lines.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    page.BestScore.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+                Require(rows.Select(row => row.Label.text).SequenceEqual(new[] { "本局得分", "消除行数", "最高纪录" }) &&
+                    rows.Select(row => row.Value.text).SequenceEqual(scores), "All three metrics retain their actual values");
+                Require(rows.All(row => row.Label.color == UiFactory.Ink && row.Value.color == UiFactory.Ink
+                    && row.Label.alignment == TextAnchor.MiddleLeft && row.Value.alignment == TextAnchor.MiddleRight),
+                    "Metrics use dark ink and a shared pair of reading columns");
+                var buttons = sheet.Content.GetComponentsInChildren<DialogMenuButton>();
+                Require(buttons.Length == 2 && buttons[0].ActionGroup == buttons[1].ActionGroup &&
+                    buttons[0].name == "再来一局" && buttons[1].name == "查看棋盘", "Both terminal actions use the same group");
+                var clipped = labels.Where(t => t.preferredHeight > t.rectTransform.rect.height + 1)
+                    .Select(t => $"{t.text} ({t.preferredHeight:F1}/{t.rectTransform.rect.height:F1})").ToArray();
+                Require(clipped.Length == 0, "Terminal labels fit at the current viewport size. " + string.Join(", ", clipped));
             }
             private void CheckInspectionBounds(Button reopen,string context)
             {
@@ -521,8 +596,12 @@ namespace XanaduYonder.EditorTools
             }
             private void Click(Button button)
             {
+                var rect = (RectTransform)button.transform;
+                DialogSheetGeometryChecks.CompleteRetiredSheets(frame);
+                DialogSheetGeometryChecks.CompletePresentation(rect);
+                rect.GetComponentInParent<DialogSheetLayout>()?.Reveal(rect);
                 SetLayer(frame.parent);Canvas.ForceUpdateCanvases();camera.Render();Canvas.ForceUpdateCanvases();
-                var rect=button.GetComponent<RectTransform>();var data=new PointerEventData(EventSystem.current)
+                var data=new PointerEventData(EventSystem.current)
                 {position=RectTransformUtility.WorldToScreenPoint(camera,rect.TransformPoint(rect.rect.center)),button=PointerEventData.InputButton.Left};
                 var hits=new System.Collections.Generic.List<RaycastResult>();EventSystem.current.RaycastAll(data,hits);
                 Require(hits.Count>0&&(hits[0].gameObject==button.gameObject||hits[0].gameObject.transform.IsChildOf(button.transform)),

@@ -55,7 +55,7 @@ namespace XanaduYonder.EditorTools
                     CheckPage(pageType, catalog, size);
             }
             finally { UiFactory.Font = previousFont; }
-            Debug.Log("FEIHUALING_UI_CHECKS_PASS: responsive layout, shared clues, back navigation, Speed saves, and full-screen poem collection and stars");
+            Debug.Log("FEIHUALING_UI_CHECKS_PASS: responsive layout, shared clues, back navigation, Speed saves, and poem reading sheet, scroll restoration, collection and stars");
         }
 
         private static void CheckPage(Type pageType, PoetryCatalog catalog, Vector2 size)
@@ -129,6 +129,7 @@ namespace XanaduYonder.EditorTools
                 Require(Find<Button>(header, "Home button") != null && Find<Button>(header, "Back button") == null,
                     "Setup keeps the lobby Home action");
                 var settingsButton = Find<Button>(header, "Settings button");
+                GamePageColumnChecks.Aligned(Find<Button>(header, "Home button").transform, Find<ScrollRect>(root, "Feihualing setup").viewport, settingsButton.transform);
                 Require(settingsButton != null && settingsButton.IsInteractable(), "Settings remains beside Help");
                 settingsButton.onClick.Invoke();
                 Require(settingsRequests == 1, "The shared settings callback still opens");
@@ -137,9 +138,9 @@ namespace XanaduYonder.EditorTools
                     "The notebook opens from setup and explains the empty state");
                 DialogTypographyChecks.CheckCompactText(modal, "还没有收藏");
                 Require(modal.rect.height < 400, "The empty notebook follows the two-line explanation and action.");
-                Click(modal, "关闭");
+                Outside(modal, "从空收藏返回原开局页", () => modal == null && Find<Button>(header, "Notebook button") != null);
                 CheckRules(root, () => modal);
-                Require(page.HandleBack() && modal == null, "Back closes setup rules");
+                Outside(modal, "从玩法说明返回开局页", () => modal == null && Find<Button>(header, "Home button") != null);
                 Require(root.GetComponentsInChildren<Text>().Any(text => text.text == "月"), "The default opening card is 月");
                 Require(page.ShowsAutoCompanionSetting && !page.AutoCompanionEnabled, "Solo Learning preference defaults to off");
                 Click(root, "选题");
@@ -177,6 +178,9 @@ namespace XanaduYonder.EditorTools
                     profile.Drafts[selectionSlot] == "草稿" && Buttons(root, "选题").Length == 1 && lobbyVisits == 0,
                     "The actual scrim tap keeps the selected topic and its draft on the same setup screen.");
                 Click(root, "选题");
+                Outside(modal, "保留令题与草稿", () => modal == null && profile.SelectedSlot == selectionSlot &&
+                    profile.SelectedCards[selectionSlot] == selection && profile.Drafts[selectionSlot] == "草稿");
+                Click(root, "选题");
                 Click(modal, "月");
                 profile.Drafts[profile.SelectedSlot] = "旧草稿";
                 Click(root, "换一题");
@@ -200,7 +204,7 @@ namespace XanaduYonder.EditorTools
                 pageType.GetMethod("EndLearning", Private).Invoke(page, null);
                 Require(modal != null && modal.name == "结束这局学习？", "Learning can be ended or retained.");
                 DialogTypographyChecks.CheckCompactText(modal, "已答的句子会保留");
-                Click(modal, "取消");
+                Outside(modal, "保留正在作答的学习局", () => modal == null && Find<InputField>(root, "Poetry input") != null);
                 Click(root, "提示");
                 Require(modal != null, "Learning prompts mount one modal");
                 var hintModal = modal;
@@ -242,11 +246,28 @@ namespace XanaduYonder.EditorTools
                 Set(page, "store", damaged);
                 pageType.GetMethod("StartupAction", Private).Invoke(page, null);
                 Require(modal != null && modal.name == "处理本地进度？", "The recovery confirmation presents the protected history.");
-                Click(modal, "取消");
+                Outside(modal, "保留异常存档与恢复入口", () => modal == null && damaged.NeedsRecovery &&
+                    System.IO.File.ReadAllText(damaged.SavePath) == "unreadable-history");
                 Require(System.IO.File.ReadAllText(damaged.SavePath) == "unreadable-history", "Cancelling retains the original poetry file.");
                 Set(page, "store", store);
                 Require(lobbyVisits == 0 && page.HandleBack() && lobbyVisits == 1, "Only Back from setup opens the lobby");
+                // A failed write keeps the only unsaved profile alive until a background retry succeeds.
+                var pendingDirectory = store.SavePath + ".tmp";
+                System.IO.Directory.CreateDirectory(pendingDirectory);
+                profile.AutoCompanion = !profile.AutoCompanion;
+                Set(page, "dirty", true);
                 page.Leave();
+                Require(page.SaveError != null && ReferenceEquals(pageType.GetField("catalog", Private).GetValue(page), catalog),
+                    "Leaving after a failed write retains the catalog validator and progress.");
+                System.IO.Directory.Delete(pendingDirectory);
+                page.Save();
+                Require(page.SaveError == null && pageType.GetField("catalog", Private).GetValue(page) == null &&
+                    pageType.GetField("store", Private).GetValue(page) == null &&
+                    pageType.GetField("profile", Private).GetValue(page) == null,
+                    "A successful hidden retry drops the page references to the catalog.");
+                var reloaded = new FeihualingSaveStore(workingDirectory, catalog).LoadProfile(out _);
+                Require(reloaded != null && reloaded.AutoCompanion == profile.AutoCompanion,
+                    "The retained preference was persisted before releasing the catalog.");
             }
             finally
             {
@@ -300,10 +321,10 @@ namespace XanaduYonder.EditorTools
             Require(history != null && history.IsInteractable(), "Speed history opens a full original during play");
             Find<InputField>(root, "Poetry input").text = "明月";
             TapComputerLine(history);
-            RequireFullPoem(root);
-            Require(!Buttons(root, "继续").Single().IsInteractable(),
-                "Full-screen poem reading blocks the paused match action behind it");
-            Require(session.Phase == PoetryPhase.Paused && page.HandleBack(), "Opening an original pauses Speed and Back returns");
+            var speedPoem = RequirePoemSheet(root);
+            Require(!Buttons(root, "继续").Single().IsInteractable(), "The poem sheet blocks the paused match action");
+            Outside(speedPoem, "从原诗回到同一暂停竞速局并保留双方答句", () =>
+                modal() == null && session.Phase == PoetryPhase.Paused && session.History.Count == 1 && session.CurrentPlayer == 1);
             Click(root, "继续");
             Require(Find<InputField>(root, "Poetry input").text == "明月", "Returning from the original preserves the Speed draft");
             Click(root, "暂停");
@@ -317,6 +338,10 @@ namespace XanaduYonder.EditorTools
             Click(root, "接不上");
             Require(modal() != null && session.Phase == PoetryPhase.Active, "The Pass confirmation leaves the clock running");
             DialogTypographyChecks.CheckCompactText(modal(), "对方将赢得这一小局");
+            int priorRound = session.Round, priorPlayer = session.CurrentPlayer;
+            Outside(modal(), "保留当前小局和作答席位", () => modal() == null && session.Phase == PoetryPhase.Active &&
+                session.Round == priorRound && session.CurrentPlayer == priorPlayer);
+            Click(root, "接不上");
             Click(modal(), "确认接不上");
             Require(session.Phase == PoetryPhase.RoundOver && session.Wins(0) == 1, "Conceding credits one round to the other player");
             Click(root, "下一小局");
@@ -359,7 +384,8 @@ namespace XanaduYonder.EditorTools
             RequireHiddenTargets(modal(), catalog, session.Hints());
             var closeIcon = Find<Button>(modal(), "Close button");
             Require(closeIcon != null, "The modal close icon is present");
-            closeIcon.onClick.Invoke();
+            Outside(modal(), "回到同一回合并保留已用提示", () =>
+                modal() == null && session.CompetitionHintsRemaining == 2 && session.Hints().Count == 1);
             Click(root, "提示 2/3");
             Require(session.CompetitionHintsRemaining == 2 && Buttons(modal(), "收起原诗").Length == 1,
                 "Reopening the same turn preserves the clue and its expanded position");
@@ -389,14 +415,15 @@ namespace XanaduYonder.EditorTools
             Require(own != null && own.IsInteractable(), "A human Competition answer also opens its full poem");
             Find<InputField>(root, "Poetry input").text = "暂存草稿";
             TapComputerLine(own);
-            var ownPoem = RequireFullPoem(root);
+            var ownPoem = RequirePoemSheet(root);
             var ownWork = catalog.Works[catalog.Lines[session.History[0].LineId].WorkIndex];
             if (!notebookStore.Contains(ownWork.Id)) Click(ownPoem, "收藏整首");
             Require(Buttons(ownPoem, "已收藏").Single().interactable == false && notebookStore.Contains(ownWork.Id),
-                "The full-screen original saves the entire work directly");
-            Require(page.HandleBack() && Find<InputField>(root, "Poetry input").text == "暂存草稿",
-                "Back from a full-screen Competition original preserves the draft");
+                "The poem sheet saves the entire work directly");
+            Outside(ownPoem, "从已收藏的原诗回到原答题草稿", () => modal() == null &&
+                notebookStore.Contains(ownWork.Id) && Find<InputField>(root, "Poetry input").text == "暂存草稿");
             RequireSavedStar(HistoryButton(root, hintedAnswer), hintedAnswer);
+            CheckLongSavedPoem(root, page, catalog, notebookStore, modal);
             Click(root, "接不上");
             Click(modal(), "确认接不上");
             Require(session.Phase == PoetryPhase.Finished && session.Winner == 1, "Conceding finishes Solo Competition");
@@ -407,8 +434,10 @@ namespace XanaduYonder.EditorTools
             var reviewed = Find<Button>(root, "Poetry computer line");
             Require(reviewed != null && reviewed.IsInteractable(), "Review retains the computer poem action");
             TapComputerLine(reviewed);
-            RequireFullPoem(root);
-            Require(page.HandleBack(), "Back returns from the full-screen original to review");
+            var reviewedPoem = RequirePoemSheet(root);
+            reviewedPoem.GetComponentsInChildren<Button>().Single(button => button.name.Contains("Close")).onClick.Invoke();
+            reviewedPoem.GetComponentInParent<DialogSheetLayout>().AdvanceDismissal(1f);
+            Require(modal() == null && session.Phase == PoetryPhase.Finished, "The close button returns to match review");
             Find<Button>(root, "Back button").onClick.Invoke();
             Require(Find<Button>(root, "Home button") != null && Buttons(root, "查看回顾").Length == 1,
                 "The header arrow keeps the finished match available in setup");
@@ -421,19 +450,21 @@ namespace XanaduYonder.EditorTools
             Require(computerRow != null && computerRow.IsInteractable(), "The computer reply opens its original during Competition");
             var work = catalog.Works[catalog.Lines[session.History[1].LineId].WorkIndex];
             TapComputerLine(computerRow);
-            var full = RequireFullPoem(root);
+            var full = RequirePoemSheet(root);
             Require(full.GetComponentsInChildren<Text>().Any(text => text.text == "《" + work.Title + "》"),
                 "Tapped original includes the computer poem's title");
             Require(store.Entries.Count == 0 && Buttons(full, "收藏整首").Length == 1,
                 "A tap is read-only and exposes the collection action");
-            Require(page.HandleBack(), "System Back closes the full poem");
+            Require(page.HandleBack(), "System Back closes the poem sheet");
+            full.GetComponentInParent<DialogSheetLayout>().AdvanceDismissal(1f);
+            Require(modal() == null, "System Back restores the match after the poem sheet exit");
 
             var hold = computerRow.GetComponent<FeihualingComputerLinePress>();
             var drag = PressComputerLine(computerRow);
             drag.dragging = true;
             hold.Advance(Time.unscaledTimeAsDouble + 1);
             ReleaseComputerLine(computerRow, drag);
-            Require(store.Entries.Count == 0 && Find<RectTransform>(root, "Feihualing full poem") == null,
+            Require(store.Entries.Count == 0 && Find<RectTransform>(root, "Poem verses") == null,
                 "A drag neither saves nor opens a poem");
 
             var shifted = PressComputerLine(computerRow);
@@ -442,7 +473,7 @@ namespace XanaduYonder.EditorTools
             hold.Advance(Time.unscaledTimeAsDouble + 1);
             computerRow.transform.position = position;
             ReleaseComputerLine(computerRow, shifted);
-            Require(store.Entries.Count == 0 && Find<RectTransform>(root, "Feihualing full poem") == null,
+            Require(store.Entries.Count == 0 && Find<RectTransform>(root, "Poem verses") == null,
                 "A recycled viewport moving the row cancels the captured hold");
 
             var canceledByKeyboard = PressComputerLine(computerRow);
@@ -451,21 +482,21 @@ namespace XanaduYonder.EditorTools
             hold.Advance(Time.unscaledTimeAsDouble + 1);
             Set(keyboard, "<IsVisible>k__BackingField", false);
             ReleaseComputerLine(computerRow, canceledByKeyboard);
-            Require(store.Entries.Count == 0 && Find<RectTransform>(root, "Feihualing full poem") == null,
+            Require(store.Entries.Count == 0 && Find<RectTransform>(root, "Poem verses") == null,
                 "Opening the keyboard cancels a pending hold");
 
             var rebound = PressComputerLine(computerRow);
             page.GetType().GetMethod("Render", Private).Invoke(page, new object[] { false });
             hold.Advance(Time.unscaledTimeAsDouble + 1);
             ReleaseComputerLine(computerRow, rebound);
-            Require(store.Entries.Count == 0 && Find<RectTransform>(root, "Feihualing full poem") == null,
+            Require(store.Entries.Count == 0 && Find<RectTransform>(root, "Poem verses") == null,
                 "Rebinding a history row cancels its pending hold");
 
             var longPress = PressComputerLine(computerRow);
             hold.Advance(Time.unscaledTimeAsDouble + 1);
             hold.Advance(Time.unscaledTimeAsDouble + 2);
             ReleaseComputerLine(computerRow, longPress);
-            Require(Find<RectTransform>(root, "Feihualing full poem") == null &&
+            Require(Find<RectTransform>(root, "Poem verses") == null &&
                 store.Entries.Count == 1 && store.Entries[0].Body == work.Body,
                 "A long press saves the whole poem once without also opening it");
             var feedback = Find<Text>(root, "Poetry notebook feedback");
@@ -478,7 +509,7 @@ namespace XanaduYonder.EditorTools
             longPress = PressComputerLine(computerRow);
             Set(hold, "heldSince", Time.unscaledTimeAsDouble - .58);
             ReleaseComputerLine(computerRow, longPress);
-            Require(Find<RectTransform>(root, "Feihualing full poem") == null &&
+            Require(Find<RectTransform>(root, "Poem verses") == null &&
                 !longPress.eligibleForClick && store.Entries.Count == 1,
                 "Release across the hold threshold saves instead of also becoming a tap");
 
@@ -487,20 +518,62 @@ namespace XanaduYonder.EditorTools
             var list = modal();
             Require(list != null && list.name == "诗词收藏", "The game header opens the notebook");
             TapComputerLine(Buttons(list, "《" + work.Title + "》").Single());
-            Require(Buttons(RequireFullPoem(root), "已收藏").Length == 1, "Tapping a saved entry opens the full original");
-            Require(page.HandleBack() && modal() != null && modal().name == "诗词收藏",
-                "Back returns from a saved poem to the same notebook");
+            Require(Buttons(RequirePoemSheet(root), "已收藏").Length == 1, "Tapping a saved entry opens the full original");
+            Outside(modal(), "从已藏原诗回到收藏列表", () => modal() != null && modal().name == "诗词收藏" &&
+                Buttons(modal(), "《" + work.Title + "》").Length == 1);
             Click(modal(), "关闭");
         }
 
-        private static RectTransform RequireFullPoem(Transform root)
+        private static RectTransform RequirePoemSheet(Transform root)
         {
-            var full = Find<RectTransform>(root, "Feihualing full poem");
-            DialogScreenshotAudit.CaptureCurrent(full);
-            Require(full != null && (Vector2.Distance(full.rect.size, ((RectTransform)root).rect.size) < .5f),
-                "Poem detail covers the entire safe-area frame");
-            Require(Find<ScrollRect>(full, "Scrollable poem") != null, "The full original scrolls independently");
-            return full;
+            var verses = Find<RectTransform>(root, "Poem verses");
+            var sheet = verses == null ? null : verses.GetComponentInParent<DialogSheetLayout>();
+            Require(sheet != null && root.GetComponentsInChildren<DialogOutsideTap>().Length == 1,
+                "The original has one shared sheet and a single scrim");
+            DialogSheetGeometryChecks.CompletePresentation(verses);
+            Canvas.ForceUpdateCanvases();
+            var surface = (RectTransform)sheet.transform;
+            var bounds = (RectTransform)root;
+            var corners = new Vector3[4];
+            surface.GetWorldCorners(corners);
+            Require(Mathf.Abs(bounds.InverseTransformPoint(corners[0]).y - bounds.rect.yMin) < 1 &&
+                bounds.InverseTransformPoint(corners[1]).y < bounds.rect.yMax - 10,
+                "The poem sheet touches the lower edge and exposes a real backdrop above it");
+            DialogScreenshotAudit.CaptureCurrent(sheet.Content);
+            return sheet.Content;
+        }
+
+        private static void CheckLongSavedPoem(Transform root, FeihualingPage page, PoetryCatalog catalog,
+            FeihualingNotebookStore store, Func<RectTransform> modal)
+        {
+            var longPoem = catalog.Works.First(poem => poem.Body.Length > 1100 && poem.Body.Length < 2200 &&
+                poem.Title.Length < 20 && !store.Contains(poem.Id));
+            store.Add(longPoem, out _);
+            foreach (var extra in catalog.Works.Where(poem => poem.Body.Length < 100 && poem.Id != longPoem.Id).Take(14))
+                store.Add(extra, out _);
+            Find<Button>(root, "Notebook button").onClick.Invoke();
+            int index = store.Entries.ToList().FindIndex(entry => entry.WorkId == longPoem.Id);
+            IdiomVirtualList List() => (IdiomVirtualList)page.GetType().GetField("notebookList", Private).GetValue(page);
+            List().SetOffset(index * 108);
+            float offset = List().Offset;
+            Require(offset > 0, "The selected saved poem is below the notebook's first viewport");
+            TapComputerLine(Buttons(modal(), "《" + longPoem.Title + "》").Single());
+            var panel = RequirePoemSheet(root);
+            var layout = panel.GetComponentInParent<DialogSheetLayout>();
+            var scroll = layout.GetComponentInChildren<ScrollRect>();
+            Require(scroll.enabled && panel.rect.height > scroll.viewport.rect.height * 2,
+                "Long works use the sheet's own vertical viewport");
+            DialogScreenshotAudit.CaptureSection(panel, "长诗 · 开篇");
+            layout.NormalizedPosition = 0;
+            Canvas.ForceUpdateCanvases();
+            var collect = (RectTransform)Buttons(panel, "已收藏").Single().transform;
+            Require(scroll.viewport.rect.Contains(scroll.viewport.InverseTransformPoint(collect.TransformPoint(collect.rect.center))),
+                "The last stanza and collection action can be reached at the end of a long work");
+            DialogScreenshotAudit.CaptureSection(panel, "长诗 · 末段");
+            Outside(panel, "长诗滑到底后回到收藏原滚动位置", () => modal() != null && modal().name == "诗词收藏" &&
+                Mathf.Abs(List().Offset - offset) < 1 && store.Contains(longPoem.Id));
+            DialogScreenshotAudit.CaptureSection(modal(), "收藏 · 从原诗回到原位置");
+            Click(modal(), "关闭");
         }
 
         private static Button HistoryButton(Transform root, string answer) =>
@@ -576,7 +649,7 @@ namespace XanaduYonder.EditorTools
             Click(root, "开始新局");
             Require(modal() != null && Buttons(modal(), "开始新局").Single().targetGraphic.color == DialogUi.Destructive,
                 "Replacing an unfinished poetry slot requires an explicit destructive confirmation");
-            Click(modal(), "取消");
+            Outside(modal(), "保留原有对局存档", () => modal() == null && System.IO.File.ReadAllText(store.SavePath) == before);
             Require(modal() == null && System.IO.File.ReadAllText(store.SavePath) == before,
                 "Canceling replacement leaves the persisted poetry profile intact");
             Click(root, "继续上次");
@@ -607,7 +680,8 @@ namespace XanaduYonder.EditorTools
             var card = modal();
             Require(card != null && card.name == "结束整场" + goal + "？", "The gate opens the correct full-match confirmation");
             DialogScreenshotAudit.CaptureCurrent(card);
-            TapBackdropOverBook(card);
+            Outside(card, "取消结束比赛，保留回合、诗句和比分", () => modal() == null && session.Phase == phase &&
+                session.Outcome == PoetryOutcome.None && session.History.Count == history && session.Wins(0) == wins[0] && session.Wins(1) == wins[1]);
             Require(modal() == null && session.Phase == phase && session.Outcome == PoetryOutcome.None &&
                 session.History.Count == history && session.Wins(0) == wins[0] && session.Wins(1) == wins[1],
                 "The backdrop preserves the original gate, answers and round scores");
@@ -617,6 +691,9 @@ namespace XanaduYonder.EditorTools
                 session.History.Count == history && session.Wins(0) == wins[0] && session.Wins(1) == wins[1],
                 "Only confirmation abandons the whole match and preserves its recorded history");
         }
+
+        private static void Outside(RectTransform panel, string destination, Func<bool> verify) =>
+            DialogScreenshotAudit.TapBackdrop(panel.GetComponentInParent<DialogOutsideTap>().transform, destination, verify);
 
         private static void TapBackdropOverBook(RectTransform content)
         {
@@ -678,7 +755,7 @@ namespace XanaduYonder.EditorTools
             button.onClick.Invoke();
             var panel = currentModal();
             Require(panel != null && panel.name == "飞花令 · 玩法说明", "The shared modal presents the poetry rules");
-            var scroll = Find<ScrollRect>(panel, "Scrollable explanation");
+            var scroll = panel.GetComponentInChildren<DialogReadingArea>().GetComponent<ScrollRect>();
             Require(scroll != null && scroll.vertical && scroll.content.rect.height > scroll.viewport.rect.height,
                 "The rules can scroll independently of the page");
             var copy = string.Join("\n", scroll.content.GetComponentsInChildren<Text>().Select(label => label.text));

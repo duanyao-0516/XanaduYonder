@@ -293,6 +293,7 @@ async function editLegacyRank(page) {
   const rankPanel=page.locator('#xanadu-personal-rank');
   assert((await rankPanel.innerText()).includes('大帝 · 101星'));
   await rankPanel.getByRole('button',{name:'返回游戏'}).tap();
+  await rankPanel.waitFor({state:'hidden'});
   await page.reload();await activate(page);
   await checkRank(page,50,101);assert.deepEqual(immutable(await disk(page)),immutable(initial));
   note('legacy Emperor 103 stars maps to one of 51 original rank names; previews, promotion, demotion and atomic saves refresh the real menu and reload without changing gold, records or yesterday’s reward');
@@ -335,6 +336,7 @@ async function settleStarBattle(page, win, startChange, finalChange, suspend = f
     assert.equal((await disk(page))._curStar,startStars,'background save persists the protected rank');
     checkOk(await page.evaluate(()=>window.XanaduZhaoyun.setActive(true)));
     await page.getByRole('button',{name:'继续游戏',exact:true}).tap();
+    await page.locator('.xanadu-resume').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>window.XanaduZhaoyun.status().paused),false);
   }
   // Exercise the original death event and all settlement listeners. Set base HP to zero
@@ -635,7 +637,38 @@ async function watchAvatarMotion(page, opening) {
   };
 }
 
+async function checkSheetFrameClock(page) {
+  const trace = await page.evaluate(() => {
+    const requestFrame = window.requestAnimationFrame;
+    const cancelFrame = window.cancelAnimationFrame;
+    let nextFrame;
+    window.requestAnimationFrame = callback => { nextFrame = callback; return 1; };
+    window.cancelAnimationFrame = () => {};
+    try {
+      return [true, false].map(opening => {
+        const samples = [];
+        const start = performance.now();
+        const state = {
+          progress: opening ? 0 : 1,
+          closing: !opening,
+          paint(progress) { this.progress = progress; samples.push(progress); }
+        };
+        window.XanaduGameSettings.animateSheet(state, opening ? 1 : 0);
+        // An input handler can start after the browser has timestamped its next RAF batch.
+        nextFrame(start - 10);
+        nextFrame(start + 10000);
+        return samples;
+      });
+    } finally {
+      window.requestAnimationFrame = requestFrame;
+      window.cancelAnimationFrame = cancelFrame;
+    }
+  });
+  assert.deepEqual(trace, [[0, 0, 1], [1, 1, 0]], 'sheet motion must stay inside its endpoints when a RAF timestamp predates the input');
+}
+
 async function checkSettingsSheets(page) {
+  await checkSheetFrameClock(page);
   await touchMain(page, 'settingBtn');
   const settings = page.getByRole('dialog', {name:'游戏设置'});
   await settings.waitFor();
@@ -849,6 +882,9 @@ async function dates(browser, first) {
     await closeEditor(panel);
     await touchMain(page,'rankBtn');
     const claim = page.getByRole('button',{name:/领取每日段位奖励/});
+    const rankSurface = page.locator('#xanadu-personal-rank > section');
+    const rankExit = await sheetMotion(rankSurface);
+    await readingSheet(rankSurface,'p');
     const rankActions = page.locator('#xanadu-personal-rank .xy-action-group.xy-action-stack > button');
     const metrics = await rankActions.evaluateAll(buttons => buttons.map(button => {
       const rect = button.getBoundingClientRect();
@@ -867,6 +903,8 @@ async function dates(browser, first) {
     await page.screenshot({path:path.join(evidence,'rank-reward.png')});
     const untouched=await disk(page);
     await page.touchscreen.tap(3,3);
+    await rankSurface.waitFor({state:'hidden'});
+    await rankExit();
     await claim.waitFor({state:'hidden'});
     assert.equal((await disk(page))._gold,untouched._gold);
     assert.equal((await disk(page))._isGetLastRankReward,untouched._isGetLastRankReward);
@@ -876,6 +914,7 @@ async function dates(browser, first) {
     assert.equal(receipt._isGetLastRankReward,1); assert(receipt._gold>loaded._gold);
     assert(await page.getByRole('button',{name:'每日段位奖励已领取',exact:true}).isDisabled());
     await page.getByRole('button',{name:'返回游戏',exact:true}).tap();
+    await rankSurface.waitFor({state:'hidden'});
     await editLegacyRank(page);
     today = await disk(page);
     note('360×640 legacy load keeps dated and legacy skills, resets daily stats and permits exactly one real rank reward');
@@ -975,6 +1014,7 @@ async function aidFailureBoundaries(page) {
   });
   checkOk(suspension[0]); checkOk(suspension[1]); assert(suspension[2].awaitingContinue);
   await page.getByRole('button',{name:'继续游戏',exact:true}).tap();
+  await page.locator('.xanadu-resume').waitFor({state:'hidden'});
   assert(await page.evaluate(()=>window.XanaduZhaoyun.status().paused),'aid panel retains its game pause');
   const before = await page.evaluate(()=>{
     const i=window.__XanaduZhaoyunInternals, manager=i.SoldierMgr.instance();
@@ -1017,8 +1057,13 @@ async function battleAid(browser) {
     const resume = page.getByRole('dialog',{name:'对局已暂停'});
     assert(await resume.isVisible());
     assert(await panel.isHidden(),'host pause hides the open aid panel and its scrim');
+    const resumeSurface = resume.locator('section');
+    const resumeExit = await sheetMotion(resumeSurface);
+    await readingSheet(resumeSurface,'p');
     await page.screenshot({path:path.join(evidence,'resume-overlay.png')});
     await page.touchscreen.tap(3,3);
+    await resume.waitFor({state:'hidden'});
+    await resumeExit();
     assert(await panel.isVisible(),'continuing restores the open aid panel');
     const paused = await rackState(page);
     const grant = await button(panel,'发放姓名字').elementHandle();
@@ -1085,14 +1130,17 @@ async function canvasDialogs(browser) {
   try {
     const names = ['NoticeDialog','SmoothModeTipDialog','DeletePropsTipDialog','WeaponResetTipDialog',
       'RecycleWeaponDialog','NewWeaponDialog','NewSeasonDialog','RankRewardDialog','ReplacePropsTipDialog',
-      'DeckDialog','PauseDialog','WeaponIntroDialog','BossTipDialog'];
+      'WeaponIntroDialog','DeckDialog','PauseDialog','BossTipDialog'];
     for (const name of names) {
-      if (name === 'BossTipDialog') {
+      if (name === 'DeckDialog') {
         await touchMain(page,'playBtn');
         await page.waitForFunction(() => XanaduZhaoyun.status().battle &&
           __XanaduZhaoyunInternals.DataMgr.instance().enemy.Gi?.length > 0);
       }
-      await page.evaluate(async name=>{
+      if (name === 'NoticeDialog') {
+        await touchMain(page,'noticeBtn');
+        await page.locator('[data-owner=NoticeDialog]').waitFor();
+      } else await page.evaluate(async name=>{
         let data;
         const manager=window.__XanaduZhaoyunInternals.SceneMgr.instance();
         if (name === 'DeletePropsTipDialog') data=11;
@@ -1126,25 +1174,119 @@ async function canvasDialogs(browser) {
         const card = __XanaduZhaoyunInternals.SceneMgr.instance().ho.get(name);
         return Boolean(card?.parent && card.visible);
       }, name), name + ' must still be visible when captured');
-      if (name === 'NoticeDialog' || name === 'WeaponIntroDialog') {
-        const layout = await page.evaluate(name => {
-          const box = __XanaduZhaoyunInternals.SceneMgr.instance().ho.get(name).getChildByName('box');
-          const notice = name === 'NoticeDialog';
-          const heading = box.getChildByName(notice ? 'title' : 'weaponName');
-          const body = box.getChildByName(notice ? 'contentPanel' : 'weaponIntroTxt');
-          const close = box.getChildByName('xBtn');
-          return {align:heading.align, leading:heading.x, body:body.x,
-            trailing:heading.x + heading.width, closeLeft:close.x - close.width * close.anchorX};
-        },name);
-        assert.equal(layout.align,'left',name+' reading title');
-        assert.equal(layout.leading,layout.body,name+' reading column');
-        assert(layout.trailing < layout.closeLeft,name+' close target overlaps the title');
+      const reading = ['NoticeDialog','WeaponIntroDialog','WeaponResetTipDialog','RecycleWeaponDialog','PauseDialog','NewSeasonDialog','NewWeaponDialog','RankRewardDialog','SmoothModeTipDialog'].includes(name);
+      const illustrated = name === 'DeckDialog';
+      async function checkShape() {
+        if (reading) {
+          const panel = page.locator('.xanadu-reading[data-owner="'+name+'"] > section');
+          await readingSheet(panel,'p,dt,h3',{requireReadingHeader:['NoticeDialog','WeaponIntroDialog'].includes(name)});
+        } else if (illustrated) {
+          const geometry = await page.evaluate(name => {
+            const scene=__XanaduZhaoyunInternals.SceneMgr.instance().ho.get(name);
+            const paper=scene.parent.getChildByName('dialogSheetSurface');
+            const top=paper.localToGlobal(new Laya.Point(0,0));
+            const bottom=paper.localToGlobal(new Laya.Point(paper.width,paper.height));
+            return {top:top.y,bottom:bottom.y,left:top.x,right:bottom.x,width:Laya.stage.width,height:Laya.stage.height};
+          },name);
+          assert(geometry.top>=32 && Math.abs(geometry.bottom-geometry.height)<2 &&
+            Math.abs(geometry.left)<2 && Math.abs(geometry.right-geometry.width)<2, name+' '+JSON.stringify(geometry));
+        } else {
+          assert(await page.locator('[data-owner="'+name+'"]').count()===0,'decision has its original modal');
+        }
+      }
+      async function capture(destination) {
+        if (illustrated) {
+          await captureSheet(page.locator('[data-owner=DeckDialog]'),destination,[248,247,241]);
+          const clean = await page.evaluate(async data => {
+            const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'image/png'}));
+            const image=document.createElement('canvas'); image.width=bitmap.width; image.height=bitmap.height;
+            const context=image.getContext('2d'); context.drawImage(bitmap, 0, 0); bitmap.close();
+            const top=document.querySelector('[data-owner=DeckDialog]').getBoundingClientRect().bottom;
+            const ink=context.getImageData(20,Math.round(top+8),image.width-40,34).data;
+            // The battle coin label used to render through the neutral paper and green header.
+            for (let i=0; i<ink.length; i+=4) if (ink[i]>ink[i+1]+18 && ink[i]>ink[i+2]+50) return false;
+            return true;
+          },fs.readFileSync(destination).toString('base64'));
+          assert(clean,'underlying HUD drew over the deck title in '+destination);
+        }
+        else if (reading) await captureSheet(page.locator('.xanadu-reading > section'),destination);
+        else await page.screenshot({path:destination});
+      }
+      await checkShape();
+      if (illustrated) {
+        // Both illustrated tabs retain their real canvas hit targets.
+        for (const [field,active] of [['tab2','tab2Box'], ['tab1','tab1Box']]) {
+          const point=await page.evaluate(field=>{
+            const card=__XanaduZhaoyunInternals.SceneMgr.instance().ho.get('DeckDialog');
+            const tab=card[field], p=tab.localToGlobal(new Laya.Point(tab.width/2,tab.height/2));
+            const bounds=document.querySelector('canvas').getBoundingClientRect();
+            return {x:bounds.x+p.x*bounds.width/Laya.stage.width,y:bounds.y+p.y*bounds.height/Laya.stage.height};
+          },field);
+          await page.touchscreen.tap(point.x,point.y);
+          assert(await page.evaluate(active=>__XanaduZhaoyunInternals.SceneMgr.instance().ho.get('DeckDialog')[active].visible,active),
+            'visible tab responds to a real tap: '+field);
+        }
+      }
+      if (name === 'RecycleWeaponDialog') {
+        const select=page.locator('.xanadu-reading').getByRole('switch').first();
+        const previous=await select.isChecked();
+        await select.tap();
+        assert.equal(await page.evaluate(()=>__XanaduZhaoyunInternals.SceneMgr.instance().ho.get('RecycleWeaponDialog').selectBg0.getChildByName('yes').visible),!previous);
+        await select.tap();
+      }
+      if (reading || illustrated) {
+        await page.setViewportSize({width:568,height:280});
+        await page.waitForTimeout(350);
+        await checkShape();
+        await capture(path.join(shots,name+'-short.png'));
+        if (reading) {
+          const scroller=page.locator('.xanadu-reading .xanadu-setting-options');
+          const scrollState = () => scroller.evaluate(node=>{
+            const rect=node.getBoundingClientRect();
+            return {left:rect.left,top:rect.top,width:rect.width,height:rect.height,
+              max:node.scrollHeight-node.clientHeight,value:node.scrollTop};
+          });
+          let state=await scrollState();
+          if (state.max>1) {
+            for (let i=0;i<15 && state.value<state.max-1;i++) {
+              await swipeUp(page,state.left+state.width*.6,state.top+state.height*.85,state.height*.68);
+              state=await scrollState();
+            }
+            assert(state.value>=state.max-1,name+' last item is reachable on a short viewport: '+JSON.stringify(state));
+            await capture(path.join(shots,name+'-short-last.png'));
+          }
+        } else if (illustrated) {
+          const viewport = () => page.evaluate(() => {
+            const scene=__XanaduZhaoyunInternals.SceneMgr.instance().ho.get('DeckDialog');
+            const scroll=scene.parent.getChildByName('dialogSheetSurface').getChildAt(1);
+            const point=scroll.localToGlobal(new Laya.Point(scroll.width-3,scroll.height*.85));
+            const bounds=document.querySelector('canvas').getBoundingClientRect();
+            return {x:bounds.left+point.x*bounds.width/Laya.stage.width,
+              y:bounds.top+point.y*bounds.height/Laya.stage.height,travel:scroll.height*.65*bounds.height/Laya.stage.height,
+              value:scroll.vScrollBar.value,max:scroll.vScrollBar.max};
+          });
+          let position=await viewport();
+          assert(position.max>0,'short deck can scroll');
+          for (let i=0; i<15 && position.value<position.max-2; i++) {
+            await swipeUp(page,position.x,position.y,position.travel);
+            await page.waitForTimeout(130);
+            position=await viewport();
+          }
+          assert(position.value>=position.max-2,'deck last row is reachable by swiping: '+JSON.stringify(position));
+          await capture(path.join(shots,name+'-short-last.png'));
+        }
+        await page.setViewportSize({width:360,height:640});
+        await page.waitForTimeout(350);
+        await checkShape();
       }
       const before = await disk(page);
-      await page.screenshot({path:path.join(shots,name+'.png')});
+      const source = await page.evaluate(()=>XanaduZhaoyun.status().scene);
+      await capture(path.join(shots,name+'.png'));
       await page.touchscreen.tap(4,4);
       await page.waitForFunction(name=>!__XanaduZhaoyunInternals.SceneMgr.instance().ho.get(name)?.parent,name,{timeout:3500});
       const after = await disk(page);
+      assert.equal(await page.evaluate(()=>XanaduZhaoyun.status().scene),source,name+' returns to its original scene');
+      if (name === 'PauseDialog') assert.equal(await page.evaluate(()=>XanaduZhaoyun.status().paused),false);
       for (const key of ['_gold','_props','_curStar','_isGetLastRankReward','_setting','_equip'])
         assert.deepEqual(after[key],before[key],name+' backdrop modified '+key);
       note(name+' closed by outside touch with progression intact');

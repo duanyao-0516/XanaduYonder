@@ -45,18 +45,20 @@ namespace XanaduYonder.Runtime.Zuma
     }
 
     // Original three atlas states, including repeated center tiles for wide buttons.
-    internal sealed class ZumaSkinButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerEnterHandler, IPointerExitHandler
+    internal sealed class ZumaSkinButton : Button
     {
         private Texture texture;
         private Rect source;
-        private Action action;
         private readonly List<RawImage> pieces=new List<RawImage>();
         private readonly List<Rect> slices=new List<Rect>();
         private int owner;
         private bool pressed,hover,selected;
         public void Initialize(Texture tex,Rect rect,Action callback,bool threeSlice)
         {
-            texture=tex;source=rect;action=callback;
+            texture=tex;source=rect;
+            transition = Transition.None;
+            targetGraphic = GetComponent<Image>();
+            onClick.AddListener(() => callback?.Invoke());
             var own=(RectTransform)transform;
             if(!threeSlice) AddPiece(source,0,own.rect.width,own.rect.height);
             else
@@ -74,18 +76,22 @@ namespace XanaduYonder.Runtime.Zuma
         private void AddPiece(Rect slice,float x,float width,float height)
         { slices.Add(slice);pieces.Add(ZumaArt.Image(transform,"Button skin",texture,slice,x,0,width,height)); }
         public void Select(bool value) { selected=value; Refresh(); }
-        public void OnPointerEnter(PointerEventData e) { hover=true;Refresh(); }
-        public void OnPointerExit(PointerEventData e) { hover=false;Refresh(); }
-        public void OnPointerDown(PointerEventData e)
-        { if(e.button!=PointerEventData.InputButton.Left||pressed)return;pressed=true;owner=e.pointerId;Refresh(); }
-        public void OnPointerUp(PointerEventData e)
+        public override void OnPointerEnter(PointerEventData e) { base.OnPointerEnter(e);hover=true;Refresh(); }
+        public override void OnPointerExit(PointerEventData e) { base.OnPointerExit(e);hover=false;Refresh(); }
+        public override void OnPointerDown(PointerEventData e)
+        { if(!IsActive()||!IsInteractable()||e.button!=PointerEventData.InputButton.Left||pressed)return;
+            base.OnPointerDown(e);pressed=true;owner=e.pointerId;Refresh(); }
+        public override void OnPointerUp(PointerEventData e)
         {
             if(!pressed||e.pointerId!=owner)return;
-            pressed=false;Refresh();
+            base.OnPointerUp(e);pressed=false;Refresh();
+            if (!IsActive() || !IsInteractable()) return;
             for(var i=0;i<Input.touchCount;i++){var t=Input.GetTouch(i);if(t.fingerId==owner&&t.phase==TouchPhase.Canceled)return;}
-            if(RectTransformUtility.RectangleContainsScreenPoint((RectTransform)transform,e.position,e.pressEventCamera)) action?.Invoke();
+            if(RectTransformUtility.RectangleContainsScreenPoint((RectTransform)transform,e.position,e.pressEventCamera)) onClick.Invoke();
         }
-        private void OnDisable() { pressed=hover=false; Refresh(); }
+        // Release owns touch activation so canceled Android touches cannot click twice.
+        public override void OnPointerClick(PointerEventData e) { }
+        protected override void OnDisable() { pressed=hover=false; Refresh(); base.OnDisable(); }
         private void Refresh()
         {
             var state=(pressed||selected)?2:hover?1:0;

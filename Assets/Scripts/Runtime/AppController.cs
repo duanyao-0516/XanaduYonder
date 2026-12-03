@@ -140,7 +140,7 @@ namespace XanaduYonder.Runtime
 
         private RectTransform OpenGameModal(string title, float height, Action back)
         {
-            var panel = CreateModal(title, height);
+            var panel = CreateReadingModal(title, height);
             SetModalBack(back);
             return panel;
         }
@@ -161,15 +161,17 @@ namespace XanaduYonder.Runtime
             return TryInitializeGameRoot(root.gameObject, () =>
             {
                 var navigation = UiFactory.Band(root, "Game navigation", 0, 92, 0);
-                UiFactory.NavigationButton(navigation, UiIconKind.Home, ShowLobby);
+                var column = GameContentColumn.Standard;
+                var slots = column.Navigation();
+                UiFactory.NavigationButton(navigation, UiIconKind.Home, ShowLobby, slots);
                 var brand = UiFactory.Label(navigation, "XANADU / YONDER", 226, 34, 278, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
                 ResultPresentation.For(this, root).SetReopenSlot(
                     UiFactory.Rect(navigation, "Result review slot", 244, 34, 232, 58), brand);
-                UiFactory.NavigationButton(navigation, UiIconKind.Book, ShowHelp);
-                UiFactory.NavigationButton(navigation, UiIconKind.Settings, OpenSettings);
+                UiFactory.NavigationButton(navigation, UiIconKind.Book, ShowHelp, slots);
+                UiFactory.NavigationButton(navigation, UiIconKind.Settings, OpenSettings, slots);
                 var introduction = UiFactory.Band(root, "Game introduction", 116, 156, .16f);
-                UiFactory.Label(introduction, "2048", 56, 0, 608, 111, 86, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-                UiFactory.Label(introduction, "每一次相遇，都让数字更进一步。", 60, 114, 604, 42, 24, UiFactory.Muted);
+                UiFactory.Label(introduction, "2048", column.Inset, 0, column.Width, 111, 86, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+                UiFactory.Label(introduction, "每一次相遇，都让数字更进一步。", column.Inset, 114, column.Width, 42, 24, UiFactory.Muted);
                 var scores = UiFactory.Band(root, "Game scores", 294, 102, .32f);
                 var score = UiFactory.Panel(scores, "Current score", 56, 0, 296, 102, UiFactory.Hex("E7EDE4"));
                 UiFactory.Label(score.transform, "本局分数", 20, 10, 256, 30, 19, UiFactory.Muted);
@@ -181,7 +183,7 @@ namespace XanaduYonder.Runtime
                 currentScore.resizeTextMinSize = record.resizeTextMinSize = 14;
                 currentScore.resizeTextMaxSize = record.resizeTextMaxSize = 37;
                 var boardBand = UiFactory.Band(root, "Game board", 422, 608, .48f);
-                var boardImage = UiFactory.Panel(boardBand, "Swipe board", 56, 0, 608, 608, UiFactory.Hex("BBCBB6"));
+                var boardImage = UiFactory.Panel(boardBand, "Swipe board", column.Inset, 0, column.Width, column.Width, UiFactory.Hex("BBCBB6"));
                 boardImage.raycastTarget = true;
                 var boardView = boardImage.gameObject.AddComponent<BoardView>();
                 boardView.Initialize(Move, () => CanAcceptMove);
@@ -261,7 +263,7 @@ namespace XanaduYonder.Runtime
                     ()=>inGame&&modal==null&&!paused&&focused&&game==ended&&(game.IsGameOver||(game.HasWon&&!game.HasAcknowledgedWin)),CheckEndState))return;
             }
             if (game.HasWon && !game.HasAcknowledgedWin)
-                ShowDialog("你好，2048！", "你已经完成这次挑战。\n还可以继续，看看数字能走多远。", "继续挑战", () =>
+                ShowInformation("你好，2048！", "你已经完成这次挑战。\n还可以继续，看看数字能走多远。", "继续挑战", () =>
                 {
                     ResultPresentation.Clear(this);
                     game.AcknowledgeWin();
@@ -269,7 +271,7 @@ namespace XanaduYonder.Runtime
                     CheckEndState();
                 }, "查看最终局面", ()=>ResultPresentation.For(this,(RectTransform)gamePage.transform).Inspect(CloseModal));
             else if (game.IsGameOver)
-                ShowDialog("这一局，很精彩。", "暂时没有可以移动的方块了。\n本局得分  " + game.Score, "再来一局", Restart, "查看最终局面", ()=>ResultPresentation.For(this,(RectTransform)gamePage.transform).Inspect(CloseModal));
+                ShowInformation("这一局，很精彩。", "暂时没有可以移动的方块了。\n本局得分  " + game.Score, "再来一局", Restart, "查看最终局面", ()=>ResultPresentation.For(this,(RectTransform)gamePage.transform).Inspect(CloseModal));
         }
 
         private void ConfirmRestart()
@@ -289,7 +291,7 @@ namespace XanaduYonder.Runtime
 
         private void ShowHelp()
         {
-            ShowDialog("让相同的数字相遇", "滑动棋盘，相同方块相遇时合成两倍数字。\n每次有效移动后，会出现一个新方块。\n合成 2048 即可获胜，也能继续挑战。\n合并时有短触感；说明见大厅设置。", "知道了", CheckEndState);
+            ShowRulesSheet("让相同的数字相遇", "滑动棋盘，相同方块相遇时合成两倍数字。\n每次有效移动后，会出现一个新方块。\n合成 2048 即可获胜，也能继续挑战。\n合并时有短触感；说明见大厅设置。", "知道了", CheckEndState);
         }
 
         private void Refresh2048Scores()
@@ -388,6 +390,7 @@ namespace XanaduYonder.Runtime
                 HandleBack();
                 return;
             }
+            if (backExitConfirmation.IsPending && CompletedNonBackInput()) ResetBackExitConfirmation();
             if (Input.GetKeyDown(KeyCode.LeftArrow)) Move(Direction.Left);
             if (Input.GetKeyDown(KeyCode.RightArrow)) Move(Direction.Right);
             if (Input.GetKeyDown(KeyCode.UpArrow)) Move(Direction.Up);

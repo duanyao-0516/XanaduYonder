@@ -109,7 +109,8 @@ namespace XanaduYonder.Runtime.FlappyBird
             if(dialogKind==DialogKind.Help||dialogKind==DialogKind.Exit) { CloseDialog(); Refresh(); return; }
             if(dialogKind==DialogKind.Pause) { RequestSystemHome(confirmExit); return; }
             if(dialogKind==DialogKind.Result) { RequestSystemHome(confirmExit); return; }
-            if(session.Phase==FlappyPhase.Running||session.Phase==FlappyPhase.Countdown) { Suspend(); Save(); return; }
+            if (confirmExit == null && (session.Phase == FlappyPhase.Running || session.Phase == FlappyPhase.Countdown))
+            { Suspend(); Save(); return; }
             RequestSystemHome(confirmExit);
         }
         internal void TogglePause()

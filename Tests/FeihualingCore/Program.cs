@@ -465,9 +465,9 @@ internal static class Program
         };
         var variants = new[]
         {
-            new PoetryLine(0, 0, 6, 0, true, Array.Empty<string>()),
+            new PoetryLine(0, 0, 6, int.MaxValue, true, Array.Empty<string>()),
             new PoetryLine(0, 7, 5, 1, true, Array.Empty<string>()),
-            new PoetryLine(1, 0, 5, 0, false, new[] { "吉月照青山" }),
+            new PoetryLine(1, 0, 5, int.MaxValue, false, new[] { "吉月照青山" }),
             new PoetryLine(1, 6, 5, 2, true, Array.Empty<string>())
         };
         var moon = new PoetryCard("variant", PoetryRule.Character, "月", "月", "", 0, new[] { new[] { 0, 2 } }, null);

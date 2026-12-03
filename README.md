@@ -10,9 +10,9 @@ Q版泡泡堂初代以净化后的原版 SWF＋Ruffle 离线运行，保留人�
 
 ## 当前状态
 
-当前源码版本为 **0.9.8**（build **17**），Android 与 iOS 的源码目录均包含 **29 个大厅入口**，其中 25 个为 Unity 原生玩法，4 个为离线网页玩法。赵云与阿斗、割绳子、只有一道门、Q版泡泡堂分别由 Android WebView／iOS WKWebView 运行。Zuma、飞机大战、抓大鹅、四款新增棋类和飞花令使用 Unity 原生实现。经典黄金矿工独立版本、战争进化史、王国保卫战、切水果大师已从当前构建移除，经典关卡迁入原生黄金矿工。网页玩法的编译和设备结果见[迁移记录](docs/verification-ios-web-games.md)。
+当前源码版本为 **1.0.0**（build **18**），Android 与 iOS 的源码目录均包含 **29 个大厅入口**，其中 25 个为 Unity 原生玩法，4 个为离线网页玩法。赵云与阿斗、割绳子、只有一道门、Q版泡泡堂分别由 Android WebView／iOS WKWebView 运行。Zuma、飞机大战、抓大鹅、四款新增棋类和飞花令使用 Unity 原生实现。经典黄金矿工独立版本、战争进化史、王国保卫战、切水果大师已从当前构建移除，经典关卡迁入原生黄金矿工。网页玩法的编译和设备结果见[迁移记录](docs/verification-ios-web-games.md)。
 
-Android 当前公开附件为 **v0.9.8-r2**，应用版本 **0.9.8 / build 17**，正式包名为 `com.duanyao.xanaduyonder`。最近一次 iOS 公开附件为 v0.9.6 的未签名 IPA，安装需要自行签名。 [Android 下载与校验](docs/releases/v0.9.8-r2.md) · [iOS 附件](docs/releases/v0.9.6.md)
+Android 当前公开附件为 **v1.0.0**，应用版本 **1.0.0 / build 18**，正式包名为 `com.duanyao.xanaduyonder`。最近一次 iOS 公开附件为 v0.9.6 的未签名 IPA，安装需要自行签名。 [Android 下载与校验](docs/releases/v1.0.0.md) · [iOS 附件](docs/releases/v0.9.6.md)
 
 本轮源码改动和后续优先级见[项目优化路线](docs/project-optimization.md)。弹窗按游戏和标题登记在 [Unity 弹窗清单](docs/dialog-inventory.md)与[网页及平台宿主清单](docs/web-dialog-inventory.md)。
 
@@ -178,7 +178,7 @@ scripts/test-feihualing-storage.sh
 
 - Android 与 iOS 共用主干和原生玩法，平台专属容器与资源按构建目标选择；游戏内容可离线使用，开发签名仍受系统授权期限约束。
 - 使用 Unity + C#，优先考虑学习资料、工具生态和后续扩展，不自行维护引擎。
-- 暂不接入微信、抖音等小游戏平台，不为这些渠道预装 SDK 或增加构建目标。
+- 第三方小游戏平台及其渠道 SDK 暂未纳入构建目标。
 - 不引入登录、会员、广告、服务器或云存档。
 - 游戏通过独立模块接入合集，不预装 Python 或其他无实际需求的运行时。
 - 数独新版兼容本项目旧版单局存档；不导入第三方游戏存档。

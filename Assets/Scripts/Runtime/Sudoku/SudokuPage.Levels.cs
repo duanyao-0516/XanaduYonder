@@ -19,12 +19,13 @@ namespace XanaduYonder.Runtime.Sudoku
             var page = UiFactory.Rect(root, "Sudoku level selection", 0, 0, 720, 1320); UiFactory.Stretch(page); selectionRoot = page.gameObject;
             selectionInput = page.gameObject.AddComponent<CanvasGroup>();
             var nav = UiFactory.Band(page, "Selection navigation", 0, 92, 0);
-            UiFactory.NavigationButton(nav, UiIconKind.Home, () => { if (CanSelect) returnLobby(); });
+            var slots = ContentColumn.Navigation();
+            UiFactory.NavigationButton(nav, UiIconKind.Home, () => { if (CanSelect) returnLobby(); }, slots);
             UiFactory.Label(nav, "XANADU / YONDER", 210, 34, 300, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, () => { if (CanSelect) { difficultyDropdown.Hide(); openSettings(); } });
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, () => { if (CanSelect) { difficultyDropdown.HideIfExpanded(); openSettings(); } }, slots);
             var title = UiFactory.Band(page, "Selection heading", 108, 96, .05f);
-            UiFactory.Label(title, "数独", 36, 0, 260, 80, 52, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Label(title, "数独", ContentColumn.Inset, 0, 260, 80, 52, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiFactory.Label(title, "基础九宫 · 离线 2,000 关", 280, 20, 404, 50, 24, UiFactory.Muted, TextAnchor.MiddleRight);
             var controls = UiFactory.Band(page, "Difficulty and game action", 228, 76, .12f);
             difficultyDropdown = BuildDifficultyDropdown(controls);
@@ -104,7 +105,8 @@ namespace XanaduYonder.Runtime.Sudoku
         {
             ResultPresentation.Clear(this);
             CancelHint(); ClearFlash(); CloseDialog(); session.Pause(); choosing = true;
-            gameRoot.SetActive(false); selectionRoot.SetActive(true); Save(); RefreshSelection();
+            if (gameRoot != null) gameRoot.SetActive(false);
+            selectionRoot.SetActive(true); Save(); RefreshSelection();
         }
         private void ActivateSelection()
         {
@@ -118,7 +120,7 @@ namespace XanaduYonder.Runtime.Sudoku
             var slot = profile.GetSlot(selectedDifficulty);
             if (slot != null && slot.Game.Puzzle.Id == puzzle.Id) { ResumeSlot(slot); return; }
             if (SudokuLevelSelection.NeedsReplacement(slot, selectedDifficulty, level))
-                ShowDialog("替换这个难度的对局？", Difficulties[selectedDifficulty] + " · 第 " + slot.Game.Puzzle.Level + " 关尚未完成。\n\n每个难度最多保存 1 场对局，开始第 " + level + " 关将替换它。其他难度的对局和历史通关记录会保留。", "开始新关卡", () => StartLevel(puzzle, true), "取消", () => { });
+                ShowDialog("替换这个难度的对局？", Difficulties[selectedDifficulty] + " · 第 " + slot.Game.Puzzle.Level + " 关尚未完成。\n\n每个难度最多保存 1 场对局，开始第 " + level + " 关将替换它。其他难度的对局和历史通关记录会保留。", "开始新关卡", () => StartLevel(puzzle, true), "取消", () => { }, decision: true);
             else StartLevel(puzzle, true);
         }
         private void ResumeSlot(SudokuSaveData saved)
@@ -136,7 +138,8 @@ namespace XanaduYonder.Runtime.Sudoku
         }
         private void ShowBoard()
         {
-            difficultyDropdown.Hide(); choosing = false; resultDismissed = false; saveElapsed = 0; inspectionDigit = 0;
+            if (gameRoot == null) BuildGame();
+            difficultyDropdown.HideIfExpanded(); choosing = false; resultDismissed = false; saveElapsed = 0; inspectionDigit = 0;
             selectedDifficulty = session.Game.Puzzle.Difficulty; levelPage = (session.Game.Puzzle.Level - 1) / 50;
             selectionRoot.SetActive(false); gameRoot.SetActive(true);
         }

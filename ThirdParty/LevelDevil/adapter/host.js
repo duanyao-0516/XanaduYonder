@@ -113,7 +113,13 @@
       const unit = Math.min((right-left)/427, (bottom-top)/240);
       const x = left + (right-left-427*unit)/2, y = top + (bottom-top-240*unit)/2;
       releaseInput(); layoutKey = key;
-      layout = {width,height,left,top,right,bottom,unit,cssUnit:unit*rect.width/width,x,y};
+      const cssUnit = unit * rect.width / width;
+      // The canvas return button and the DOM toolbar use the same safe-area column.
+      const menuInset = 10;
+      layout = {width,height,left,top,right,bottom,unit,cssUnit,x,y,menuInset};
+      const viewportStyle = document.documentElement.style;
+      viewportStyle.setProperty('--ld-tools-right', (innerWidth - rect.left - right * rect.width / width + menuInset * cssUnit) + 'px');
+      viewportStyle.setProperty('--ld-tools-top', (rect.top + (top + menuInset * unit) * rect.height / height) + 'px');
       E.screenScaleX = E.screenScaleY = E.unzoomedScaleX = E.unzoomedScaleY = unit / E.SCALE;
       E.screenOffsetX = x; E.screenOffsetY = y;
       engine.root.set_scaleX(E.screenScaleX); engine.root.set_scaleY(E.screenScaleY);

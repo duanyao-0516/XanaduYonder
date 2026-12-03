@@ -48,8 +48,20 @@ namespace XanaduYonder.Runtime
             ShowMessageDialog(title, message, primary, primaryAction, secondary, secondaryAction, false);
         }
 
+        private void ShowInformation(string title, string message, string primary, Action primaryAction,
+            string secondary = null, Action secondaryAction = null)
+        {
+            ShowMessageDialog(title, message, primary, primaryAction, secondary, secondaryAction, false, sheet: true);
+        }
+
+        private void ShowRulesSheet(string title, string message, string primary, Action primaryAction,
+            string secondary = null, Action secondaryAction = null)
+        {
+            ShowMessageDialog(title, message, primary, primaryAction, secondary, secondaryAction, false, sheet: true, rules: true);
+        }
+
         private void ShowMessageDialog(string title, string message, string primary, Action primaryAction,
-            string secondary, Action secondaryAction, bool destructive, Action outsideAction = null)
+            string secondary, Action secondaryAction, bool destructive, Action outsideAction = null, bool sheet = false, bool rules = false)
         {
             Action cancel = () =>
             {
@@ -58,7 +70,10 @@ namespace XanaduYonder.Runtime
                 else CheckEndState();
             };
             bool hasMessage = !string.IsNullOrWhiteSpace(message);
-            var panel = CreateModal(title, outsideDismiss: outsideAction == null ? cancel : () => { CloseModal(); outsideAction(); });
+            var panel = CreateModal(title, rules ? float.MaxValue : 488,
+                outsideAction == null ? cancel : () => { CloseModal(); outsideAction(); });
+            DialogReadingArea rulesReader = null;
+            if (sheet) DialogSheetLayout.Present(panel);
             const float width = 532;
             bool stack = secondary != null && (primary.Length > 8 || secondary.Length > 8);
             float footerHeight = stack ? 214 : 116;
@@ -68,19 +83,24 @@ namespace XanaduYonder.Runtime
                 const float bodyTop = 112, gap = 24;
                 float maxHeight = panel.rect.height - bodyTop - gap - footerHeight;
                 var heading = panel.GetComponentInChildren<Text>();
-                // The message card has no trailing close icon. Its title and message share the entire text column.
                 heading.rectTransform.anchoredPosition = new Vector2(32, heading.rectTransform.anchoredPosition.y);
                 heading.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
                 var body = DialogUi.ScrollText(panel, message, 32, bodyTop, width, maxHeight, 24, fitHeight: true, heading: heading);
+                if (rules)
+                {
+                    rulesReader = body.GetComponentInParent<DialogReadingArea>();
+                    DialogReadingHeader.Attach(panel, body, heading);
+                }
                 footer = bodyTop + Mathf.Min(body.rectTransform.rect.height, maxHeight) + gap;
             }
-            panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, footer + footerHeight);
+            if (rulesReader == null) panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, footer + footerHeight);
             Action confirm = () => { CloseModal(); primaryAction?.Invoke(); };
             int columns = secondary != null && !stack ? 2 : 1;
             var actions = new DialogActionGroup(panel, 32, footer, width, 88, stack ? 10 : 16, columns);
             if (secondary != null && !stack) actions.Add(secondary, cancel);
             actions.Add(primary, confirm, true, destructive);
             if (stack) actions.Add(secondary, cancel);
+            rulesReader?.FitCard(actions, 24, 28);
             dismissModal = cancel;
             modalBackReturnsToLobby = secondaryAction == (Action)ShowLobby;
         }
@@ -101,7 +121,7 @@ namespace XanaduYonder.Runtime
 
         private RectTransform CreateReadingModal(string title, float height, Action outsideDismiss = null)
         {
-            var panel = CreateModal(title, height, outsideDismiss);
+            var panel = DialogSheetLayout.Present(CreateModal(title, height, outsideDismiss));
             DialogUi.AlignReadingTitle(panel);
             return panel;
         }
@@ -159,8 +179,7 @@ namespace XanaduYonder.Runtime
             if (modal != null)
             {
                 DialogFocusScope.ObserveVisible(modal.transform);
-                modal.SetActive(false);
-                Destroy(modal);
+                DialogSheetLayout.Release(modal);
                 modal = null;
             }
             dismissModal = null;

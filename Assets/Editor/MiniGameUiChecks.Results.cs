@@ -105,6 +105,67 @@ namespace XanaduYonder.EditorTools
             sheet.AdvanceMotion(duration * .011f);
             Require(Get<GameObject>(host, "modal") == null && opener.IsInteractable(),
                 "Reversing halfway through opening travels only the remaining distance.");
+            fixture.Click((RectTransform)opener.transform);
+            DialogScreenshotAudit.TapBackdrop(Get<GameObject>(host, "modal").transform, "回到大厅，设置入口恢复可用",
+                () => Get<GameObject>(host, "modal") == null && opener.IsInteractable());
+
+            int confirmed = 0;
+            Action next = () => Invoke(host, "ShowDialog", "普通确认", null, "确认",
+                (Action)(() => confirmed++), "取消", null);
+            Invoke(host, "ShowInformation", "点击范围检查", "请查看本次操作。", "继续", next, null, null);
+            var firstLayer = Get<GameObject>(host, "modal");
+            fixture.Click((RectTransform)FindCaption(firstLayer.transform, "继续").transform);
+            var replacement = Get<GameObject>(host, "modal");
+            var submit = (RectTransform)FindCaption(replacement.transform, "确认").transform;
+            var retiring = firstLayer.GetComponentInChildren<DialogSheetLayout>();
+            Require(retiring.IsRetired && retiring.IsDismissing && replacement.GetComponent<DialogOutsideTap>().WaitingForExit,
+                "A replacement alert waits behind the outgoing sheet");
+            fixture.Click(submit, settleSheets: false);
+            Invoke(host, "HandleBack");
+            Require(confirmed == 0 && Get<GameObject>(host, "modal") == replacement,
+                "A second touch and system Back cannot activate the replacement while the previous sheet exits");
+            retiring.AdvanceDismissal(duration);
+            fixture.Click(submit);
+            Require(confirmed == 1 && Get<GameObject>(host, "modal") == null,
+                "The replacement accepts exactly one confirmation after the sheet finishes");
+
+            // The Sudoku builder creates the reading body before binding its scrim.
+            Invoke(host, "ShowInformation", "点击范围检查", "请查看本次操作。", "继续", null, null, null);
+            var outgoing = Get<GameObject>(host, "modal");
+            DialogSheetGeometryChecks.CompletePresentation(outgoing.transform);
+            Invoke(host, "CloseModal");
+            var replacementShade = UiFactory.Panel(content, "Late-bound scrim", 0, 0, 720, 1320, DialogUi.Scrim, false);
+            var replacementContent = UiFactory.Rect(replacementShade.transform, "Late-bound content", 0, 0, 596, 240);
+            UiFactory.Label(replacementContent, "点击范围检查", 32, 20, 532, 65, 32, UiFactory.Ink);
+            DialogSheetLayout.Present(replacementContent);
+            DialogOutsideTap.Bind(replacementShade, () => { });
+            var entering = replacementContent.GetComponentInParent<DialogSheetLayout>();
+            entering.AdvanceMotion(duration);
+            Require(entering.IsPresenting && Mathf.Approximately(replacementShade.color.a, 0),
+                "A sheet with a late-bound scrim retains its complete entrance while the previous sheet exits");
+            DialogSheetGeometryChecks.CompleteDismissal(outgoing.transform);
+            entering.AdvanceMotion(duration * .5f);
+            Require(entering.IsPresenting && replacementShade.color.a > 0 && replacementShade.color.a < DialogUi.Scrim.a,
+                "The incoming sheet renders its own halfway position after the outgoing sheet releases it");
+            entering.AdvanceMotion(duration);
+            Object.DestroyImmediate(replacementShade.gameObject);
+
+            void OpenReading() => Invoke(host, "ShowInformation", "点击范围检查", "请查看本次操作。", "继续", null, null, null);
+            OpenReading();
+            var visible = Get<GameObject>(host, "modal");
+            DialogSheetGeometryChecks.CompletePresentation(visible.transform);
+            OpenReading();
+            var superseded = Get<GameObject>(host, "modal");
+            OpenReading();
+            var last = Get<GameObject>(host, "modal");
+            Require(!superseded.activeSelf && last.GetComponent<DialogOutsideTap>().WaitingForExit && !opener.IsInteractable(),
+                "Replacing a hidden second sheet discards it and keeps the third sheet behind the visible first sheet");
+            DialogSheetGeometryChecks.CompleteDismissal(visible.transform);
+            Require(!last.GetComponent<DialogOutsideTap>().WaitingForExit && !DialogSheetLayout.BlocksNavigation,
+                "The third sheet can enter as soon as the first exits with no hidden sheet waiting on itself");
+            DialogSheetGeometryChecks.CompletePresentation(last.transform);
+            DialogScreenshotAudit.TapBackdrop(last.transform, "大厅操作恢复", () =>
+                Get<GameObject>(host, "modal") == null && opener.IsInteractable() && !DialogSheetLayout.BlocksNavigation);
         }
 
         // Edit mode allows a real AppController move without Awake opening player saves.
@@ -259,7 +320,8 @@ namespace XanaduYonder.EditorTools
                     {
                         Invoke(shell, "ConfirmRestart");
                         fixture.Capture("2048-restart-confirmation");
-                        Invoke(shell, "CloseModal");
+                        DialogScreenshotAudit.TapBackdrop(Get<GameObject>(shell, "modal").transform, "取消重开，保留棋盘",
+                            () => Get<GameObject>(shell, "modal") == null && game.Score == 20148);
                         CheckRulesNavigation(fixture, shell, pageRoot.Find("2048 page/Game navigation"), "让相同的数字相遇");
                     }
                     Invoke(shell, "CheckEndState");
@@ -304,7 +366,8 @@ namespace XanaduYonder.EditorTools
                 Set(page, "soundEnabled", (Func<bool>)(() => false)); Set(page, "hapticsEnabled", (Func<bool>)(() => false));
                 Set(page, "feedback", root.gameObject.AddComponent<GameFeedback>());
                 Set(page, "dialog", (Action<string, string, string, Action, string, Action>)((a,b,c,d,e,f) => Invoke(shell, "ShowDialog", a,b,c,d,e,f)));
-                Set(page, "openModal", (Func<string,float,Action,RectTransform>)((a,b,c) => (RectTransform)Invoke(shell, "CreateModal", a,b,c)));
+                Set(page, "showInformation", (Action<string, string, string, Action, string, Action>)((a,b,c,d,e,f) => Invoke(shell, "ShowInformation", a,b,c,d,e,f)));
+                Set(page, "openModal", (Func<string,float,Action,RectTransform>)((a,b,c) => (RectTransform)Invoke(shell, "OpenGameModal", a,b,c)));
                 Set(page, "closeModal", (Action)(() => Invoke(shell, "CloseModal")));
                 Set(page, "status", (Action<string>)(_ => {}));
                 Invoke(page, "Build", root, (Action)(() => {}));
@@ -321,14 +384,15 @@ namespace XanaduYonder.EditorTools
                         Require(shade.activeInHierarchy, "Watermelon pause covers the live board");
                         fixture.Capture("watermelon-pause");
                         int count = playing.BallCount;
-                        var outside = UiFactory.Rect(shade.transform, "Pause scrim touch point", 8, 8, 8, 8);
-                        fixture.Click(outside);
+                        DialogScreenshotAudit.TapBackdrop(shade.transform, "恢复原水果盘", () =>
+                            !shade.activeSelf && playing.BallCount == count);
                         Require(!shade.activeSelf && playing.BallCount == count, "Tapping the pause scrim resumes without dropping a fruit");
                         fixture.Click((RectTransform)FindCaption(root.Find("Watermelon actions"), "重新开始").transform);
                         var confirmRestart = Get<GameObject>(shell, "modal");
                         Require(confirmRestart != null, "Watermelon restart requests confirmation");
                         DialogScreenshotAudit.CaptureCurrent(confirmRestart.transform);
-                        fixture.Click(UiFactory.Rect(confirmRestart.transform, "Cancel on scrim", 6, 6, 8, 8));
+                        DialogScreenshotAudit.TapBackdrop(confirmRestart.transform, "取消重开并保留水果", () =>
+                            Get<GameObject>(shell, "modal") == null && playing.BallCount == count);
                         Require(Get<GameObject>(shell, "modal") == null && playing.BallCount == count,
                             "Cancelling the restart preserves the fruit and score");
                         Set(page, "game", game);
@@ -356,9 +420,9 @@ namespace XanaduYonder.EditorTools
                 navigation.name + " preserves the complete navigation touch targets");
             fixture.Click(rules);
             var modal = Get<GameObject>(shell, "modal");
-            Require(modal != null && modal.transform.Find("Dialog safe area/Dialog/" + rulesTitle) != null,
+            Require(modal != null && Array.Exists(modal.GetComponentsInChildren<Text>(), t => t.text == rulesTitle) && modal.GetComponentInChildren<DialogSheetLayout>() != null,
                 navigation.name + " opens its own game rules");
-            Invoke(shell, "CloseModal");
+            DialogScreenshotAudit.TapBackdrop(modal.transform, "回到同一玩法", () => Get<GameObject>(shell, "modal") == null);
         }
 
         private static void CaptureHostTerminal(Fixture fixture, AppController shell, MonoBehaviour page, RectTransform root, string name)
@@ -369,7 +433,8 @@ namespace XanaduYonder.EditorTools
             result.Advance(0); result.Advance(.81f);
             Require(Get<GameObject>(shell, "modal") != null, name + " presents a real host result dialog");
             fixture.Capture(name + "-result");
-            fixture.Click((RectTransform)FindCaption(root, "查看最终局面").transform);
+            DialogScreenshotAudit.TapBackdrop(Get<GameObject>(shell, "modal").transform, "回看可重开的原终局",
+                () => Get<GameObject>(shell, "modal") == null && FindCaption(root, "查看结算").interactable);
             fixture.Capture(name + "-inspect");
             fixture.CheckReviewLayout(root);
             fixture.Click((RectTransform)FindCaption(root, "查看结算").transform);

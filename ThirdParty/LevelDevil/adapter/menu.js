@@ -20,12 +20,13 @@
     const requestId=pending;timer=setTimeout(()=>{if(pending===requestId){pending=null;warning='设置保存尚未确认，请重试。';render();}},5000);
     runtime.send('feedback-settings',{token,requestId,...desired});
   }
-  function closeNow(){if(dom)XanaduDialogs.reset(dom.dialog);modal=null;if(runtime)runtime.modal(false);render();}
+  function closeNow(){if(dom){XanaduDialogs.reset(dom.dialog);dom.setReadingHeader(false);}modal=null;if(runtime)runtime.modal(false);render();}
   function close(){if(modal)XanaduDialogs.finishSheet(dom.dialog,closeNow);}
   function open(kind){
     if(!runtime||!runtime.status().menuAvailable)return;
     modal=kind;XanaduDialogs.reset(dom.dialog);dom.dialog.classList.add('xy-sheet');dom.dialog.dataset.kind=kind;runtime.modal(true);dom.title.textContent=kind==='settings'?'设置':'玩法说明';
     dom.settings.hidden=kind!=='settings';dom.guide.hidden=kind!=='help';render();dom.dialog.querySelector('.level-menu-scroll').scrollTop=0;
+    dom.setReadingHeader(kind==='help');
   }
   window.__levelDevilMenu=Object.freeze({
     attach(value){runtime=value;sync();render();},
@@ -48,6 +49,7 @@
     dom={tools:document.getElementById('level-menu-tools'),dialog:document.getElementById('level-menu-dialog'),title:document.getElementById('level-menu-title'),settings:document.getElementById('level-menu-settings'),guide:document.getElementById('level-menu-guide'),sound:document.getElementById('level-sound'),haptics:document.getElementById('level-haptics'),warning:document.getElementById('level-feedback-status'),retry:document.getElementById('level-feedback-retry')};
     document.getElementById('level-help').onclick=()=>open('help');document.getElementById('level-settings').onclick=()=>open('settings');
     document.getElementById('level-menu-close').onclick=close;document.getElementById('level-menu-done').onclick=close;
+    dom.setReadingHeader=XanaduDialogs.readingHeader(document.getElementById('level-menu-close'),dom.dialog.querySelector('.level-menu-scroll'));
     dom.sound.onclick=()=>request(!sound,haptics);dom.haptics.onclick=()=>request(sound,!haptics);
     dom.retry.onclick=()=>{if(desired)request(desired.soundEnabled,desired.hapticsEnabled,true);};
     XanaduDialogs.bindBackdrop(dom.dialog,close);

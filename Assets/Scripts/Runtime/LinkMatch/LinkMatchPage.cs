@@ -71,13 +71,13 @@ namespace XanaduYonder.Runtime.LinkMatch
             if(settingsBlocked) return;
             if(dialog!=null)
             {
-                if(dialogKind=="pause") return;
-                else if(dialogKind=="won"||dialogKind=="timeout") ShowEntry();
+                if (dialogKind == "pause" || dialogKind == "won" || dialogKind == "timeout")
+                    BackExitConfirmation.Navigate(confirmExit, Home, ShowEntry);
                 else if(isEntry) { CloseDialog();RefreshBoard(); }
                 else ShowPause();
                 return;
             }
-            if(isEntry) { if(confirmExit==null||confirmExit()) Home(); } else ShowEntry();
+            BackExitConfirmation.Navigate(confirmExit, Home, isEntry ? null : (Action)ShowEntry);
         }
         private void Home() { TickClock();Save();CancelTransient();returnLobby(); }
         internal void ShowEntry()

@@ -12,10 +12,10 @@ namespace XanaduYonder.Runtime.Idiom
 
         private RectTransform Dialog(string title, float height, Action back)
         {
-            return OpenDialog(title, height, back, false);
+            return DialogSheetLayout.Present(OpenDialog(title, height, back, false));
         }
 
-        private RectTransform OpenDialog(string title, float height, Action back, bool settings)
+        private RectTransform OpenDialog(string title, float height, Action back, bool settings, bool rules = false)
         {
             Save(); HideKeyboard(); Suspend();
             CloseDialog();
@@ -23,7 +23,7 @@ namespace XanaduYonder.Runtime.Idiom
             modalOpen = true; modalBack = back;
             dialogNotice = null;
             foreach (var text in panel.GetComponentsInChildren<Text>()) text.supportRichText = false;
-            if (!settings) UiFactory.CircleButton(panel, UiIconKind.Close, panel.rect.width - 72, 43, 48, ReturnFromDialog);
+            if (!settings && !rules) UiFactory.CircleButton(panel, UiIconKind.Close, panel.rect.width - 72, 43, 48, ReturnFromDialog);
             return panel;
         }
 
@@ -98,8 +98,14 @@ namespace XanaduYonder.Runtime.Idiom
             announcedResults.Add(Game);
             var candidate = Game.EndReason == IdiomEndReason.HintLimit ? Game.CurrentHint : null;
             var panel = Dialog("本轮回顾", candidate == null ? 490 : 478 + candidate.EntryIds.Count * 82, null);
-            IdiomUi.Label(panel, CompletedCount.ToString(), 32, 104, 532, 98, 70, UiFactory.Accent, TextAnchor.MiddleCenter, true);
-            IdiomUi.Label(panel, IsLocal ? "左方 " + Game.LeftCount + " 个 · 右方 " + Game.RightCount + " 个" : "个成语，由你接成", 32, 200, 532, 42, 26, UiFactory.Ink, TextAnchor.MiddleCenter);
+            DialogUi.AlignReadingTitle(panel);
+            var scores = new DialogMetricTable(panel, 32, 532);
+            scores.Add("接成成语", CompletedCount + " 个");
+            if (IsLocal)
+            {
+                scores.Add("左方", Game.LeftCount + " 个");
+                scores.Add("右方", Game.RightCount + " 个");
+            }
             var encouragement = CompletedCount == 0 ? "这次先认识几个新成语，下轮再试试。" :
                 "把新认识的词收进生词本，\n下次又能多接几个。";
             if (IsLocal && Game.EndReason == IdiomEndReason.HintLimit)
@@ -112,10 +118,11 @@ namespace XanaduYonder.Runtime.Idiom
                 encouragement = (IsLocal ? TurnName + "已没有可接的成语，" + (Game.NextActor == IdiomActor.Left ? "右方" : "左方") + "获胜。" :
                     Game.NextActor == IdiomActor.App ? "APP 已没有可接的成语，你赢了。" : "你已没有可接的成语，APP 获胜。") + "\n一起回顾学到的成语吧。";
             if (ActiveSave.NewBestInRun) encouragement = "新纪录！ " + encouragement;
-            IdiomUi.Label(panel, encouragement, 36, 250, 524, candidate == null ? 120 : 100, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
+            var note = IdiomUi.Label(panel, encouragement, 32, 0, 532, 80, 23, UiFactory.Muted);
+            RectTransform words = null;
             if (candidate != null)
             {
-                var words = UiFactory.Rect(panel, "Review words", 32, 364, 532, candidate.EntryIds.Count * 82);
+                words = UiFactory.Rect(panel, "Review words", 32, 0, 532, candidate.EntryIds.Count * 82);
                 for (var i = 0; i < candidate.EntryIds.Count; i++)
                 {
                     var id = candidate.EntryIds[i];
@@ -129,11 +136,11 @@ namespace XanaduYonder.Runtime.Idiom
                     IdiomUi.Label(row.transform, "释义 ›", 414, 14, 100, 42, 20, UiFactory.Accent, TextAnchor.MiddleRight);
                 }
             }
-            var bottom = panel.rect.height - 104;
-            var actions = new DialogActionGroup(panel, 32, bottom, 532, 76, columns: 3);
+            var actions = new DialogActionGroup(panel, 32, 0, 532, 76, columns: 3);
             actions.Add("再来一局", () => { CloseDialog(); Restart(); }, true);
             actions.Add("生词本", () => OpenNotebook(true));
             actions.Add("回看本轮", ReturnFromDialog);
+            scores.FitCard(110, actions, note, words);
         }
 
         private void ShowDefinition(string id, Action back, IdiomNotebookItem saved, bool expanded = false)
@@ -324,17 +331,19 @@ namespace XanaduYonder.Runtime.Idiom
 
         private void ShowHelp(Action back)
         {
-            var panel = Dialog("成语接龙 · 玩法", 750, back);
+            var panel = DialogSheetLayout.Present(OpenDialog("成语接龙 · 玩法", 750, back, false, rules: true));
             DialogUi.AlignReadingTitle(panel);
-            IdiomUi.ScrollText(panel, HelpText, 32, 116, 532, panel.rect.height - 218);
+            var body = DialogUi.ScrollText(panel, HelpText, 32, 116, 532, panel.rect.height - 218, 24);
+            DialogReadingHeader.Attach(panel, body);
             DialogUi.ActionButton(panel, "知道了", 32, panel.rect.height - 84, 532, 62, ReturnFromDialog, true);
         }
 
         private void Confirm(string title, string message, string action, Action confirmed, Action cancelled, bool destructive = false)
         {
-            var panel = Dialog(title, 340, cancelled);
+            var panel = OpenDialog(title, 340, cancelled, false);
             var body = IdiomUi.Label(panel, message, 32, 110, 532, 1,
                 DialogTypography.FitSize(panel, 25, DialogTypography.Note), UiFactory.Muted, TextAnchor.MiddleCenter);
+            DialogTypography.AlignDecisionText(panel.GetComponentInChildren<Text>(true), body);
             var actions = new DialogActionGroup(panel, 32, 0, 532, 70, 16, columns: 2);
             actions.Add("取消", ReturnFromDialog);
             actions.Add(action, () => { CloseDialog(); confirmed(); }, true, destructive: destructive);

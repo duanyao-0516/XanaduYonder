@@ -8,6 +8,7 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
     internal sealed partial class SlidingPuzzlePage
     {
         private const float ReferenceWidth = 390, ReferenceHeight = 820;
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(ReferenceWidth, 28);
         private static readonly Color Secondary = UiFactory.Hex("65786D"), Locked = UiFactory.Hex("A2AAA3");
         private RectTransform page, content, boardRect;
         private Text timeText, movesText, footer;
@@ -21,13 +22,13 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             if (page != null) { page.gameObject.SetActive(false); Destroy(page.gameObject); }
             float s = Scale;
             page = UiFactory.Rect(root, "SlidingPuzzle content", (root.rect.width - ReferenceWidth * s) / 2, 0, ReferenceWidth * s, root.rect.height);
-            var navigation = new GameNavigationLayout(ReferenceWidth * s, 28 * s, 25 * s,
+            var navigation = new GameContentColumn(ReferenceWidth * s, ContentColumn.Inset * s).Navigation(25 * s,
                 58 * s * ReferenceWidth / UiFactory.DesignWidth, 10 * s);
             UiFactory.NavigationButton(page, UiIconKind.Home, Home, navigation).name = "Home";
             UiFactory.NavigationButton(page, UiIconKind.Book, ShowRules, navigation).name = "Book";
             UiFactory.NavigationButton(page, UiIconKind.Settings, Settings, navigation).name = "Settings";
             Label(page,"SlidingPuzzle brand","XANADU / YONDER",105,25,180,31.42f,10,UiFactory.Muted,TextAnchor.MiddleCenter);
-            Label(page,"SlidingPuzzle title","数字华容道",28,89,334,41.25f,33,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
+            Label(page,"SlidingPuzzle title","数字华容道",ContentColumn.Inset,89,ContentColumn.Width,41.25f,33,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
             Label(page,"SlidingPuzzle subtitle","留一格空白，让数字慢慢归位。",28,140.25f,334,20.8f,13,Secondary);
             footer = Label(page,"SlidingPuzzle footer","",28,root.rect.height/s-37,334,20,11,Secondary,TextAnchor.MiddleCenter);
             footer.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -41,7 +42,7 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             if (content != null) { content.gameObject.SetActive(false); Destroy(content.gameObject); }
             content = UiFactory.Rect(page,"SlidingPuzzle state",0,0,ReferenceWidth*Scale,root.rect.height);
             board = null; pointer = null; timeText = movesText = null; undoButton = reviewButton = null;
-            var modes = Panel(content,"Mode selector",28,183.05f,334,46,UiFactory.Hex("E7EDE4"),10);
+            var modes = Panel(content,"Mode selector",ContentColumn.Inset,183.05f,ContentColumn.Width,46,UiFactory.Hex("E7EDE4"),10);
             var free = Button(modes.transform,"Free mode","自由拼图",4,4,161,38,()=>SelectMode(0),profile.SelectedMode==0,14);
             var campaign = Button(modes.transform,"Campaign mode","解锁闯关",169,4,161,38,()=>SelectMode(1),profile.SelectedMode==1,14);
             SlidingPuzzleBoardView.Round(free.image,7*Scale);SlidingPuzzleBoardView.Round(campaign.image,7*Scale);
@@ -73,7 +74,7 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             Label(moves.transform,"Moves label","步数",14,11,134,19.2f,12,Secondary);
             timeText=Label(time.transform,"SlidingPuzzle time","00:00",14,30.2f,134,35.1f,26,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
             movesText=Label(moves.transform,"SlidingPuzzle moves","0",14,30.2f,134,35.1f,26,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
-            var tray=Panel(content,"SlidingPuzzle board",28,384.35f,334,334,UiFactory.Hex("BBCBB6"),12); tray.raycastTarget=true;
+            var tray=Panel(content,"SlidingPuzzle board",ContentColumn.Inset,384.35f,ContentColumn.Width,ContentColumn.Width,UiFactory.Hex("BBCBB6"),12); tray.raycastTarget=true;
             boardRect=tray.rectTransform; board=new SlidingPuzzleBoardView(boardRect); board.Render(Session.Game,Scale);
             pointer=tray.gameObject.AddComponent<SlidingPuzzlePointer>(); pointer.Initialize(boardRect,board,()=>Session.Game,()=>CanMove,Move,Scale);
             undoButton=Button(content,"Undo","撤回",28,735.35f,163,42,Undo,false,13);

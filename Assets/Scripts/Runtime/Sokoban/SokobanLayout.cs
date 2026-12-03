@@ -5,6 +5,7 @@ namespace XanaduYonder.Runtime.Sokoban
     /// <summary>Approved 388 CSS-pixel usable content; platform safe bars are owned by the host.</summary>
     public sealed class SokobanLayout
     {
+        internal const float PageInset = 19.5f;
         public double Scale { get; private set; }
         public double Inset { get; private set; }
         public double BoardLeft { get; private set; }
@@ -20,7 +21,7 @@ namespace XanaduYonder.Runtime.Sokoban
             // In landscape the original 388-unit controls sit beside the board. Reserve
             // room vertically for the header, controls and an optional save warning.
             Scale=landscape?Math.Min(width/(388+240),height/352):width/388;
-            Inset=19.5*Scale;
+            Inset=PageInset*Scale;
             double status=warning?26*Scale:0;
             ControlsHeight=152*Scale;
             ControlsTop=height-ControlsHeight;

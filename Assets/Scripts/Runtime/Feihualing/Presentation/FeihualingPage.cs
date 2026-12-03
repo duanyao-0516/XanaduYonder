@@ -95,11 +95,27 @@ namespace XanaduYonder.Runtime.Feihualing
             if (!visible) return;
             PauseForBackground();
             match = null;
+            anchoredHintMatch = null;
+            foreach (var press in root.GetComponentsInChildren<FeihualingComputerLinePress>(true))
+                press.Bind(null, null);
             opponentDueAt = 0;
             inlineMessage = null;
             notebookToast.gameObject.SetActive(false);
             visible = false;
             gameObject.SetActive(false);
+            ReleaseSavedCatalog();
+        }
+
+        private void ReleaseSavedCatalog()
+        {
+            // A failed checkpoint must still own its validator and unsaved profile for retry.
+            if (visible || dirty || catalog == null) return;
+            catalog = null;
+            store = null;
+            profile = null;
+            initialWarning = null;
+            SaveError = null;
+            Resources.UnloadUnusedAssets();
         }
 
         public void PauseForBackground()
@@ -118,12 +134,13 @@ namespace XanaduYonder.Runtime.Feihualing
             var now = Now;
             if (visible) AdvanceClock(now);
             SaveAt(now);
+            ReleaseSavedCatalog();
         }
 
         public bool HandleBack()
         {
             if (!visible) return false;
-            if (modalOpen) { if (topicDismiss != null) topicDismiss(); else DismissDialog(); return true; }
+            if (modalOpen) { if (sheetDismiss != null) sheetDismiss(); else DismissDialog(); return true; }
             if (KeyboardVisible || input.isFocused) { HideKeyboard(); Save(); return true; }
             if (keyboard.JustClosed) return true;
             BackFromPage();
@@ -141,7 +158,6 @@ namespace XanaduYonder.Runtime.Feihualing
         private void Update()
         {
             if (!visible) return;
-            if (loading != null && loading.IsCompleted) FinishLoad();
             CheckEndState();
             var now = Now;
             var clockDue = match?.Phase == PoetryPhase.Active && Speed && now >= saveClockAt;
@@ -190,15 +206,18 @@ namespace XanaduYonder.Runtime.Feihualing
                 var compressed = asset.bytes;
                 Resources.UnloadAsset(asset);
                 loading = Task.Run(() => FeihualingCatalogReader.Read(compressed));
+                CompleteLoad(loading);
             }
             Render();
         }
 
-        private void FinishLoad()
+        private async void CompleteLoad(Task<PoetryCatalog> pending)
         {
             try
             {
-                var loadedCatalog = loading.GetAwaiter().GetResult();
+                var loadedCatalog = await pending;
+                // Continuation runs on the Unity thread even if this page was hidden during decoding.
+                if (this == null || !visible) return;
                 var loadedStore = new FeihualingSaveStore(Application.persistentDataPath, loadedCatalog);
                 var loadedProfile = loadedStore.LoadProfile(out initialWarning);
                 store = loadedStore;
@@ -211,7 +230,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 Debug.LogWarning("Feihualing load failed: " + exception);
             }
             finally { loading = null; }
-            Render();
+            if (this != null && visible) Render();
         }
 
         private void SaveAt(long now)

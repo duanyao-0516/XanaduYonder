@@ -73,7 +73,8 @@ namespace XanaduYonder.Runtime
             return rows.Count == 0 ? top : top - rowGap;
         }
 
-        internal void FitCard(float top, DialogActionGroup actions, Text note = null)
+        internal System.Action FitCard(float top, DialogActionGroup actions, Text note = null, RectTransform entries = null,
+            float unitScale = 1, bool visibleOnlyActions = false)
         {
             var typography = parent.GetComponentInParent<DialogTypography>();
             void Fit()
@@ -91,7 +92,7 @@ namespace XanaduYonder.Runtime
                     start = xMin - parent.rect.xMin;
                     span = xMax - xMin;
                 }
-                float y = Layout(top, start, span) + 8;
+                float y = Layout(top, start, span) + 8 * unitScale;
                 if (note != null)
                 {
                     note.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, span);
@@ -100,11 +101,18 @@ namespace XanaduYonder.Runtime
                     note.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
                     y += height;
                 }
-                parent.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, actions.FitCaptions(y + 12) + 28);
+                if (entries != null)
+                {
+                    y += 16 * unitScale;
+                    entries.anchoredPosition = new Vector2(entries.anchoredPosition.x, -y);
+                    y += entries.rect.height;
+                }
+                parent.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, actions.FitCaptions(y + 12 * unitScale, visibleOnlyActions) + 28 * unitScale);
             }
 
             if (typography != null) typography.FitContent(Fit);
             else Fit();
+            return Fit;
         }
 
         internal static bool Owns(Text text) => text != null && text.GetComponentInParent<DialogMetricRow>() != null;

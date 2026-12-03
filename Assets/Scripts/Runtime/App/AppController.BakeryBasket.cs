@@ -58,6 +58,7 @@ namespace XanaduYonder.Runtime
             var actions = new DialogActionGroup(panel, 32, 0, 532, 68);
             actions.Add("知道了", CloseModal, true);
             body.GetComponentInParent<DialogReadingArea>().FitCard(actions, 24, 28);
+            DialogReadingHeader.Attach(panel, body);
             dismissModal = CloseModal;
         }
 

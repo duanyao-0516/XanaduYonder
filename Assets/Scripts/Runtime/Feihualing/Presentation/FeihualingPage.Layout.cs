@@ -8,7 +8,8 @@ namespace XanaduYonder.Runtime.Feihualing
 {
     public sealed partial class FeihualingPage
     {
-        private const float BodyWidth = 656;
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 32);
+        private static float BodyWidth => ContentColumn.Width;
         private const float HistoryRowHeight = 148;
         private const string AnswerUnit = "一次写一句诗词，例如「床前明月光」。";
         private static readonly Color Sage = UiFactory.Hex("E4ECE0");
@@ -47,13 +48,14 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             column = UiFactory.Rect(root, "Feihualing centered column", 0, 0, 720, 1320);
             var header = UiFactory.Rect(column, "Feihualing header", 0, 0, 720, 104);
-            homeButton = UiFactory.NavigationButton(header, UiIconKind.Home, BackFromPage);
-            backButton = UiFactory.NavigationButton(header, UiIconKind.Back, BackFromPage);
+            var slots = ContentColumn.Navigation(headingWidth: 192);
+            homeButton = UiFactory.NavigationButton(header, UiIconKind.Home, BackFromPage, slots);
+            backButton = UiFactory.NavigationButton(header, UiIconKind.Back, BackFromPage, slots);
             var title = IdiomUi.Label(header, "飞花令", 264, 31, 192, 66, 35, UiFactory.Ink, TextAnchor.MiddleCenter, true);
             title.name = "Feihualing centered title";
-            UiFactory.NavigationButton(header, UiIconKind.Notebook, OpenNotebook);
-            UiFactory.NavigationButton(header, UiIconKind.Book, ShowRules);
-            UiFactory.NavigationButton(header, UiIconKind.Settings, OpenSettings);
+            UiFactory.NavigationButton(header, UiIconKind.Notebook, OpenNotebook, slots);
+            UiFactory.NavigationButton(header, UiIconKind.Book, ShowRules, slots);
+            UiFactory.NavigationButton(header, UiIconKind.Settings, OpenSettings, slots);
 
             startup = UiFactory.Rect(column, "Feihualing startup", 32, 200, BodyWidth, 340);
             startupTitle = IdiomUi.Label(startup, "", 0, 32, BodyWidth, 66, 34, UiFactory.Ink, TextAnchor.MiddleCenter, true);
@@ -73,7 +75,7 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             setup = UiFactory.Rect(column, "Feihualing setup container", 0, 106, 720, 1000);
             setupScroll = IdiomUi.Scroll(setup, "Feihualing setup", out setupViewport, out setupContent);
-            IdiomUi.Place(setupViewport, 32, 0, BodyWidth, 1000);
+            IdiomUi.Place(setupViewport, ContentColumn.Inset, 0, BodyWidth, 1000);
             IdiomUi.Place(setupContent, 0, 0, BodyWidth, 1022);
 
             Section(setupContent, "人数", 0);
@@ -428,7 +430,7 @@ namespace XanaduYonder.Runtime.Feihualing
             var followHistory = history.NearBottom;
             previousWidth = width; previousHeight = height; previousInset = inset; previousKeyboard = keyboardOpen; previousPhase = phase;
             IdiomUi.Place(column, (width - 720) * .5f, 0, 720, height);
-            IdiomUi.Place(setupViewport, 32, 0, BodyWidth, height - 149);
+            IdiomUi.Place(setupViewport, ContentColumn.Inset, 0, BodyWidth, height - 149);
             if (!setup.gameObject.activeSelf) setupScroll.StopMovement();
             IdiomUi.Place(startup, 32, Mathf.Max(108, (height - 340) * .5f), BodyWidth, 340);
             IdiomUi.Place(gate, 32, Mathf.Max(108, (height - 496) * .5f), BodyWidth, 496);

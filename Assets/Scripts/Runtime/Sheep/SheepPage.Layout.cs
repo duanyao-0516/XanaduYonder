@@ -6,36 +6,41 @@ namespace XanaduYonder.Runtime.Sheep
 {
     internal sealed partial class SheepPage
     {
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 32);
         private void BuildLayout(RectTransform root)
         {
             var nav = UiFactory.Band(root, "Sheep navigation", 0, 92, 0);
-            UiFactory.NavigationButton(nav, UiIconKind.Home, returnLobby);
-            UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart);
+            var slots = ContentColumn.Navigation();
+            UiFactory.NavigationButton(nav, UiIconKind.Home, returnLobby, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart, slots);
             UiFactory.Label(nav, "XANADU / YONDER", 210, 34, 300, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowHelp);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, OpenSettings);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowHelp, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, OpenSettings, slots);
             var heading = UiFactory.Band(root, "Sheep heading", 100, 84, 0);
-            UiFactory.Label(heading, "旸了个旸", 56, 0, 430, 80, 56, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-            DialogUi.ActionButton(heading, "切换模式", 520, 20, 144, 48, () => { if (AcceptsInput) ShowModes(); });
+            UiFactory.Label(heading, "旸了个旸", ContentColumn.Inset, 0, 430, 80, 56, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            DialogUi.ActionButton(heading, "切换模式", ContentColumn.Right - 144, 20, 144, 48, () => { if (AcceptsInput) ShowModes(); });
             var body = UiFactory.Rect(root, "Sheep play area", 0, 0, 720, 1320);
-            UiFactory.Stretch(body); playArea = body.gameObject;
+            body.anchorMin = new Vector2(.5f, 0); body.anchorMax = new Vector2(.5f, 1);
+            body.pivot = new Vector2(.5f, .5f); body.sizeDelta = new Vector2(ContentColumn.PageWidth, 0);
+            body.anchoredPosition = Vector2.zero; playArea = body.gameObject;
             var stats = UiFactory.Band(body, "Sheep progress", 184, 34, 0);
-            levelText = UiFactory.Label(stats, "", 56, 0, 320, 34, 25, UiFactory.Accent, TextAnchor.MiddleLeft, FontStyle.Bold);
-            progress = UiFactory.Label(stats, "", 376, 0, 288, 34, 22, UiFactory.Muted, TextAnchor.MiddleRight);
+            levelText = UiFactory.Label(stats, "", ContentColumn.Inset, 0, 320, 34, 25, UiFactory.Accent, TextAnchor.MiddleLeft, FontStyle.Bold);
+            progress = UiFactory.Label(stats, "", 376, 0, ContentColumn.Right - 376, 34, 22, UiFactory.Muted, TextAnchor.MiddleRight);
             var tip = UiFactory.Band(body, "Sheep tip", 218, 28, 0);
-            hint = UiFactory.Label(tip, "", 56, 0, 608, 28, 18, UiFactory.Muted);
-            var stage = UiFactory.Panel(body, "Layered tile board", 32, 250, 656, 738, UiFactory.Hex("E9EEDB")).rectTransform;
+            hint = UiFactory.Label(tip, "", ContentColumn.Inset, 0, ContentColumn.Width, 28, 18, UiFactory.Muted);
+            var stage = UiFactory.Panel(body, "Layered tile board", ContentColumn.Inset, 250, ContentColumn.Width, 738, UiFactory.Hex("E9EEDB")).rectTransform;
             stage.anchorMin = new Vector2(0, 0); stage.anchorMax = new Vector2(1, 1);
-            stage.offsetMin = new Vector2(32, 332); stage.offsetMax = new Vector2(-32, -250);
+            stage.offsetMin = new Vector2(ContentColumn.Inset, 332); stage.offsetMax = new Vector2(-ContentColumn.Inset, -250);
             var reserveBand = UiFactory.Band(body, "Sheep reserve", 996, 96, 1);
             var reserve = UiFactory.Rect(reserveBand, "Move-out reserve", 56, 0, 608, 96);
             var trayBand = UiFactory.Band(body, "Sheep tray", 1100, 100, 1);
-            var tray = UiFactory.Panel(trayBand, "Seven-slot tray", 48, 0, 624, 100, UiFactory.Hex("E1E8CE")).rectTransform;
+            UiFactory.Panel(trayBand, "Tray background", ContentColumn.Inset, 0, ContentColumn.Width, 100, UiFactory.Hex("E1E8CE"));
+            var tray = UiFactory.Rect(trayBand, "Seven-slot tray", 48, 0, 624, 100);
             board = new SheepBoardView(body, stage, tray, reserve, Pick);
             var tools = UiFactory.Band(body, "Sheep tools", 1208, 64, 1);
-            removeButton = UiFactory.Button(tools, "移出", 56, 0, 192, 64, () => UseTool(SheepTool.RemoveThree));
+            removeButton = UiFactory.Button(tools, "移出", ContentColumn.Inset, 0, 192, 64, () => UseTool(SheepTool.RemoveThree));
             undoButton = UiFactory.Button(tools, "撤回", 264, 0, 192, 64, () => UseTool(SheepTool.Undo));
-            shuffleButton = UiFactory.Button(tools, "洗牌", 472, 0, 192, 64, () => UseTool(SheepTool.Shuffle));
+            shuffleButton = UiFactory.Button(tools, "洗牌", ContentColumn.Right - 192, 0, 192, 64, () => UseTool(SheepTool.Shuffle));
             removeLabel = removeButton.GetComponentInChildren<Text>();
             undoLabel = undoButton.GetComponentInChildren<Text>();
             shuffleLabel = shuffleButton.GetComponentInChildren<Text>();

@@ -29,6 +29,22 @@ def actions(*items, kind="dialog"):
 
 
 class AlignmentChecks(unittest.TestCase):
+    def test_central_confirmation_uses_rendered_lines_for_reading_alignment(self):
+        title = label("heading", "开始新的一局？", 59, "MiddleCenter")
+        body = label("label", "当前这一局将结束，最佳纪录和生词本会保留。", 24, "MiddleCenter", lines=2)
+        def issues(heading, *labels):
+            return check(dict(presentation="dialog", overlay="Dialog overlay", game="Idiom",
+                              window="开始新的一局？", alignmentLabels=[heading, *labels]))
+        self.assertTrue(issues(title, body))
+        left_title = dict(title, alignment="MiddleLeft")
+        left_body = dict(body, alignment="MiddleLeft")
+        self.assertTrue(issues(left_title, left_body))
+        self.assertFalse(issues(dict(left_title, left=24), left_body))
+        self.assertFalse(issues(title, dict(body, lines=1)))
+        self.assertFalse(issues(title, dict(body, text="1234\n5678")))
+        self.assertFalse(issues(title, dict(body, sharedMetric=True)))
+        self.assertFalse(issues(title, dict(body, role="control")))
+
     def test_component_credit_requires_rendered_owners_and_fails_manual_peers(self):
         a = command("继续游戏", 20, 20, 320, sharedAction=True)
         b = command("返回", 20, 70, 320, sharedAction=True)
@@ -95,7 +111,7 @@ class AlignmentChecks(unittest.TestCase):
         for changes in ({"readingOverflows": True}, {"readingArt": True}, {"familyId": 9}, {"plainReadingViewport": False}):
             self.assertEqual((False, []), check(dict(padded, **changes)))
         self.assertEqual((False, []), check(padded, extra=[label("section", "另一段")]))
-        self.assertEqual((False, []), check(padded, kind="sheet"))
+        self.assertEqual(check(padded), check(padded, kind="sheet"))
 
     def test_shared_stack_actual_gaps_and_font_sizes(self):
         def member(text, y, owner=1, size=16):
@@ -210,6 +226,12 @@ class AlignmentChecks(unittest.TestCase):
         self.assertEqual(("重新开始", "重玩本关？"), matcher.search(heading).groups())
         self.assertIsNone(matcher.search('ShowDialog("提示", message, retry ? "重试" : "关闭", action)'))
 
+    def test_generic_production_titles_are_not_discarded_as_interaction_fixtures(self):
+        item = dict(suite="minigame-ui", game="Fixture canvas", overlay="Dialog overlay", window="确认操作？")
+        self.assertTrue(report["interaction_fixture"](item))
+        self.assertFalse(report["interaction_fixture"](dict(item, game="Sudoku")))
+        self.assertFalse(report["interaction_fixture"](dict(item, overlay="New unregistered overlay")))
+
     def test_documented_presentations_match_observed_scope(self):
         inventory = report["presentation_inventory"]()
         baseline = json.loads(report["BASELINE"].read_text(encoding="utf-8"))
@@ -225,11 +247,22 @@ class AlignmentChecks(unittest.TestCase):
         self.assertTrue(issues("Sheep", "旸了个旸 · 选择模式", "Dialog overlay", "dialog"))
         self.assertFalse(issues("Sheep", "旸了个旸 · 设置", "Dialog overlay", "sheet"))
         self.assertTrue(issues("FlappyBird", "设置", "Dialog overlay", "dialog"))
-        self.assertFalse(issues("Feihualing", "原诗", "Feihualing full poem", "dialog"))
+        self.assertTrue(issues("Feihualing", "原诗", "Feihualing full poem", "dialog"))
+        self.assertFalse(issues("Feihualing", "原诗", "Dialog overlay", "sheet"))
         self.assertTrue(issues("Feihualing", "原诗", "Dialog overlay", "dialog"))
         self.assertTrue(issues("Host", "退出应用？", "Unknown scope", "dialog"))
         self.assertTrue(issues("Host", "新增入口", "Dialog overlay", "dialog"))
-        self.assertFalse(issues("Sudoku", "已暂停", "Sudoku dialog overlay", "dialog", alpha=1))
+        self.assertTrue(issues("Sudoku", "已暂停", "Sudoku dialog overlay", "dialog", alpha=1))
+        self.assertFalse(issues("Sudoku", "已暂停", "Sudoku dialog overlay", "sheet", alpha=1))
+        self.assertTrue(issues("Sudoku", "已暂停", "Sudoku dialog overlay", "sheet", alpha=.4))
+        for title in ("历史成绩", "飞机大战 · 玩法说明", "游戏结束", "游戏暂停"):
+            self.assertTrue(issues("AircraftFire", title, "Aircraft Help overlay", "dialog"))
+            self.assertFalse(issues("AircraftFire", title, "Aircraft Help overlay", "sheet"))
+        # A reading route remains invalid even if the inventory itself is changed to permit the wrong form.
+        key = ("AircraftFire", "历史成绩")
+        self.assertTrue(report["presentation_issue"](dict(game=key[0], window=key[1], overlay="Aircraft Records overlay",
+            presentation="dialog", scrimAlpha=.4), {key: "中央卡"}))
+        self.assertFalse(issues("Chess", "选择升变棋子", "Board modal backdrop", "dialog"))
         self.assertTrue(issues("Sudoku", "已暂停", "Sudoku dialog overlay", "dialog", alpha=.4))
 
     def check_card(self, *labels, sheet=False):

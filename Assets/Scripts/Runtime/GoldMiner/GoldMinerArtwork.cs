@@ -19,7 +19,7 @@ namespace XanaduYonder.Runtime.GoldMiner
         {
             this.loadSprites = loadSprites ?? Resources.LoadAll<Sprite>;
         }
-        public Sprite Get(string relativeResourcePathWithoutExtension, string sliceName = null)
+        public Sprite Get(string relativeResourcePathWithoutExtension, string sliceName = null, bool optional = false)
         {
             if (disposed) throw new ObjectDisposedException(nameof(GoldMinerArtwork));
             var key = Normalize(relativeResourcePathWithoutExtension);
@@ -28,7 +28,11 @@ namespace XanaduYonder.Runtime.GoldMiner
             {
                 // LoadAll is limited to this one texture, never GoldMiner/ or the whole Resources tree.
                 var loaded = loadSprites(key);
-                if (loaded.Length == 0) throw new InvalidOperationException("Gold Miner artwork is missing: " + key);
+                if (loaded.Length == 0)
+                {
+                    if (optional) return null;
+                    throw new InvalidOperationException("Gold Miner artwork is missing: " + key);
+                }
                 sprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
                 foreach (var sprite in loaded) sprites.Add(sprite.name, sprite);
                 cache.Add(key, sprites);

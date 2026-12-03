@@ -21,6 +21,7 @@ namespace XanaduYonder.Runtime.AircraftFire
             dialog = overlay.gameObject; dialogKind = kind;
             var panel = DialogCorners.Panel(overlay.transform, "Aircraft dialog", 0, 0, DialogWidth, height, DialogUi.Surface, DialogCorners.Surface);
             UiFactory.Center(panel.rectTransform); panel.raycastTarget = true;
+            if (kind != DialogKind.Restart) DialogSheetLayout.Present(panel.rectTransform);
             UiFactory.Label(panel.transform, title, ContentInset, 20, ContentWidth, 60, 32, UiFactory.Ink,
                 TextAnchor.MiddleLeft, FontStyle.Bold).name = "Dialog title";
             return panel.rectTransform;
@@ -41,7 +42,7 @@ namespace XanaduYonder.Runtime.AircraftFire
 
         private void CloseDialog()
         {
-            if (dialog != null) { dialog.SetActive(false); Destroy(dialog); dialog = null; }
+            if (dialog != null) { DialogSheetLayout.Release(dialog); dialog = null; }
             dialogKind = DialogKind.None;
         }
         private void ShowPause()
@@ -79,6 +80,7 @@ namespace XanaduYonder.Runtime.AircraftFire
                 + "红色降落伞补充炸弹，点击左下角清除敌机与敌弹；蓝色降落伞提供 90 次双发射击。炸弹对关卡 Boss 造成 30 点伤害。\n\n"
                 + "在入口选择经典或关卡模式。经典可在暂停菜单切换普通／疯狂并开始新局；关卡共 7 关，击败 Boss 进入下一关。";
             var instructions = DialogUi.ScrollText(panel, body, ContentInset, 94, ContentWidth, 468, 22, fitHeight: true);
+            DialogReadingHeader.Attach(panel, instructions);
             var reading = (RectTransform)instructions.transform.parent;
             var actions = Actions(panel, 94 + reading.rect.height + 20);
             actions.Add("知道了", CloseDialog, true);

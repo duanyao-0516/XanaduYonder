@@ -1,6 +1,12 @@
 # 飞机大战接入与验证记录
 
-当前正式交付为 **v0.9.4 / versionCode 13**，包含全部 20 个大厅入口。应用名为 `XanaduYonder`，正式包名为 `com.duanyao.xanaduyonder`，沿用既有正式签名，采用非 Development 构建。正式 APK 为 `artifacts/builds/XanaduYonder-0.9.4-android-arm64.apk`；发布说明见 [v0.9.4](releases/v0.9.4.md)。
+## 2026-12-02 首页圆角安全区
+
+从大厅进入后，返回大厅、玩法说明和设置沿同一条安全区顶边排布。在 640 单位的原画宽度下，图标距安全区上边 36、两侧至少 24。安全区改变时，同步移动图标和实际点击范围。后台 Unity 验收检查 720×960、720×1320、720×1600 的普通与不对称安全区，在画布绘制后分别点击三个入口。战斗内的拖动、射击和暂停继续走原来的控件。模拟器上的实际点击与真机圆角观察步骤见[七款游戏复验](testing-final-optimization.md#七款游戏的界面复验)。
+
+## v0.9.4 发布记录
+
+当时交付为 **v0.9.4 / versionCode 13**，包含全部 20 个大厅入口。应用名为 `XanaduYonder`，正式包名为 `com.duanyao.xanaduyonder`，沿用既有正式签名，采用非 Development 构建。正式 APK 为 `artifacts/builds/XanaduYonder-0.9.4-android-arm64.apk`；发布说明见 [v0.9.4](releases/v0.9.4.md)。
 
 飞机大战从大厅进入游戏原始菜单（经典模式／关卡模式／历史成绩），返回大厅、玩法说明与设置只显示在入口页；实战新增的导航与顶部遮挡栏已移除。
 

@@ -16,8 +16,8 @@ namespace XanaduYonder.Runtime.Sheep
         private GameFeedback feedback;
         private Func<bool> shellAcceptsInput, soundEnabled, hapticsEnabled;
         private Action<string> setStatus;
-        private Action<string, string, string, Action, string, Action> showDialog;
-        private Func<string, float, Action, RectTransform> openModal, openSheet;
+        private Action<string, string, string, Action, string, Action> showDialog, showInformation;
+        private Func<string, float, Action, RectTransform> openSheet;
         private Action closeModal, returnLobby;
         private Action<RectTransform, DialogSheetSections> commonSettings;
         private Text levelText, progress, hint, resultTitle, resultMessage;
@@ -34,11 +34,11 @@ namespace XanaduYonder.Runtime.Sheep
         public void Initialize(RectTransform root, Action lobby, Action<RectTransform, DialogSheetSections> settings, Func<bool> acceptsInput,
             Func<bool> sound, Func<bool> haptics, GameFeedback commonFeedback, Action<string> status,
             Action<string, string, string, Action, string, Action> dialog,
-            Func<string, float, Action, RectTransform> modal, Action dismiss, Func<string, float, Action, RectTransform> sheet)
+            Action<string, string, string, Action, string, Action> information, Action dismiss, Func<string, float, Action, RectTransform> sheet)
         {
             returnLobby = lobby; commonSettings = settings; shellAcceptsInput = acceptsInput;
             soundEnabled = sound; hapticsEnabled = haptics; feedback = commonFeedback;
-            setStatus = status; showDialog = dialog; openModal = modal; closeModal = dismiss; openSheet = sheet;
+            setStatus = status; showDialog = dialog; showInformation = information; closeModal = dismiss; openSheet = sheet;
             store = new SheepSaveStore(Application.persistentDataPath);
             session = new SheepSession(store.Load(out warning) ?? new SheepSaveData());
             BuildLayout(root);
@@ -56,7 +56,7 @@ namespace XanaduYonder.Runtime.Sheep
         {
             reviewingResult = false;
             visible = true; gameObject.SetActive(true);
-            Refresh(); ShowModes();
+            Refresh(); ShowModeSheet(requireChoice: true);
             setStatus(warning ?? "选择第二关挑战，或按消除数量计分的无尽模式。");
         }
 
@@ -209,15 +209,8 @@ namespace XanaduYonder.Runtime.Sheep
         private void ShowHelp()
         {
             if (!AcceptsInput) return;
-            Action finish = () => { closeModal(); CheckEndState(); };
-            var panel = openModal("旸了个旸 · 玩法", 652, finish);
-            const float bodyTop = 108, gap = 24, buttonHeight = 88, bottom = 28;
-            float maxBodyHeight = panel.rect.height - bodyTop - gap - buttonHeight - bottom;
-            var body = DialogUi.ScrollText(panel, "只取未被盖住的牌，三个相同即消除。\n卡槽满 7 张失败，移出区最多暂存 6 张。\n移出：把卡槽前三张放到移出区。\n撤回：退回最近一张尚未消除的牌。\n洗牌：重排棋盘图案，不影响卡槽。\n每局可免费复活一次，移出前三张。\n无尽每消除一个计 1 分，清空后换波。\n道具整局共用，设置只影响新开对局。",
-                ReadingInset, bodyTop, panel.rect.width - 2 * ReadingInset, maxBodyHeight, 23, fitHeight: true);
-            float buttonTop = bodyTop + Mathf.Min(Mathf.Ceil(body.preferredHeight), maxBodyHeight) + gap;
-            panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, buttonTop + buttonHeight + bottom);
-            DialogUi.ActionButton(panel, "知道了", 32, buttonTop, panel.rect.width - 64, buttonHeight, finish, true);
+            showInformation("旸了个旸 · 玩法", "只取未被盖住的牌，三个相同即消除。\n卡槽满 7 张失败，移出区最多暂存 6 张。\n移出：把卡槽前三张放到移出区。\n撤回：退回最近一张尚未消除的牌。\n洗牌：重排棋盘图案，不影响卡槽。\n每局可免费复活一次，移出前三张。\n无尽每消除一个计 1 分，清空后换波。\n道具整局共用，设置只影响新开对局。",
+                "知道了", CheckEndState, null, CheckEndState);
         }
 
         public void Save()

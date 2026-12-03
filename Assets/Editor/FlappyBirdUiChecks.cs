@@ -92,7 +92,7 @@ namespace XanaduYonder.EditorTools
                 yield return null;
                 Require(owned.TrueForAll(sprite => sprite == null), "An interrupted first scene releases every earlier atlas clone");
             }
-            foreach (var size in new[] { new Vector2Int(388,784), new Vector2Int(320,640), new Vector2Int(388,896), new Vector2Int(720,1455) })
+            foreach (var size in new[] { new Vector2Int(388,784), new Vector2Int(320,640), new Vector2Int(388,896), new Vector2Int(720,1455), new Vector2Int(1080,2400) })
             using (var f = new Fixture(size.y,size.x))
             {
                 bool allowed=true; Action finishSettings=null; int home=0;
@@ -102,13 +102,15 @@ namespace XanaduYonder.EditorTools
                 page.enabled=false; page.Enter(); page.LayoutNow();
                 yield return null;
                 Require(page.Session.Phase==FlappyPhase.Ready,"Entry stays Ready");
+                GamePageColumnChecks.Aligned(f.Find("Home"), page.Surface, f.Find("Settings"), allowAspectFit: true);
                 Rect bounds=f.Bounds(page.Surface);
                 Near(bounds.width/bounds.height,.6f,"World keeps 3:5");
                 Require(bounds.xMin>=0&&bounds.xMax<=size.x+1&&bounds.yMin>=0&&bounds.yMax<=size.y+1,"World fits usable area");
                 f.Capture("ready");
                 foreach(string name in new[]{"Home","Book","Settings","Pause"}) f.CheckHit(f.Find(name));
                 f.Click(f.Find("Book")); Require(page.HasDialog&&page.Session.Phase==FlappyPhase.Ready,"Help preserves Ready");
-                f.Capture("help"); page.Back(); Require(!page.HasDialog,"Back closes help");
+                f.Capture("help"); DialogScreenshotAudit.TapBackdrop(f.Find("Flappy dialog overlay"), "回到准备界面",
+                    () => !page.HasDialog && page.Session.Phase == FlappyPhase.Ready);
                 f.Click(f.Find("Settings")); Require(page.SettingsBlocked&&finishSettings!=null,"Settings blocks world");
                 page.Pointer.Press(4); page.Pointer.Release(4); Require(page.Session.Phase==FlappyPhase.Ready,"Settings prevents flap");
                 allowed=true;finishSettings();Require(!page.SettingsBlocked&&page.Session.Phase==FlappyPhase.Ready,"Settings restores Ready");
@@ -126,7 +128,7 @@ namespace XanaduYonder.EditorTools
                 double y=page.Session.Game.BirdY;page.Advance(.05f);Require(page.Session.Game.BirdY==y,"Pause freezes model");
                 f.CheckDialogGap("已暂停","继续飞行",22);
                 f.Capture("paused");
-                f.Click(f.Find("继续飞行"));Require(page.Session.Phase==FlappyPhase.Countdown,"Continue starts countdown");
+                DialogScreenshotAudit.TapBackdrop(f.Find("Flappy dialog overlay"), "继续同一次飞行倒计时", () => page.Session.Phase == FlappyPhase.Countdown);Require(page.Session.Phase==FlappyPhase.Countdown,"Continue starts countdown");
                 f.Capture("countdown");
                 page.SetForeground(false);page.SetForeground(true);Require(page.Session.Phase==FlappyPhase.Paused,"Interrupted countdown returns Paused");
                 f.Click(f.Find("继续飞行"));for(int i=0;i<180;i++) page.Advance(1f/60);
@@ -136,12 +138,37 @@ namespace XanaduYonder.EditorTools
                 page.Restart();Require(page.Session.Phase==FlappyPhase.Result,"Guard blocks direct restart too");
                 for(int i=0;i<22;i++)page.Advance(1f/60);
                 Require(page.Session.Phase==FlappyPhase.Result,"Death reaches result");
-                f.CheckDialogGap("飞得不错","本局分数",20); f.Capture("result");
+                f.CheckResultScores(0, 0); f.Capture("result");
+                if (size.x == 388 && size.y == 784)
+                {
+                    var initial = f.Find("Flappy dialog Result").GetComponentInParent<DialogSheetLayout>();
+                    var finishedGame = page.Session;
+                    var action = f.Find("再飞一次").GetComponent<Button>();
+                    EventSystem.current.SetSelectedGameObject(action.gameObject);
+                    f.Resize(1080, 2400);
+                    page.LayoutNow();
+                    yield return null;
+                    yield return null;
+                    f.CheckResultScores(0, 0);
+                    var selected = EventSystem.current.currentSelectedGameObject;
+                    Require(initial == f.Find("Flappy dialog Result").GetComponentInParent<DialogSheetLayout>() &&
+                        !initial.IsPresenting && page.Session == finishedGame && selected != null && selected.name == "再飞一次",
+                        "The resized result keeps its sheet, focused action and finished session.");
+                    f.Capture("result-expanded-in-place");
+                    f.Resize(size.x, size.y);
+                    page.LayoutNow();
+                    yield return null;
+                }
+                DialogScreenshotAudit.TapBackdrop(f.Find("Flappy dialog overlay"), "回看同一终局",
+                    () => !page.HasDialog && page.Session.Phase == FlappyPhase.Result);
+                f.Click(f.Find("Pause"));
                 f.Click(f.Find("再飞一次"));Require(page.Session.Phase==FlappyPhase.Ready,"Restart opens Ready without flap");
                 f.Click(page.Surface);page.Advance(1f/60);page.Advance(.2f);
                 Require(page.Session.Phase==FlappyPhase.Paused,"Long frame pauses");
                 page.RequestHome(); Require(page.HasDialog&&home==0,"Active Home confirms");
                 DialogTypographyChecks.CheckReadingCard(f.Find("Flappy dialog Exit"));
+                DialogScreenshotAudit.TapBackdrop(f.Find("Flappy dialog overlay"), "取消离开并回到原暂停局", () => page.Session.Phase == FlappyPhase.Paused && home == 0);
+                page.RequestHome();
                 f.Click(f.Find("结束并返回大厅"));Require(home==1,"Confirm exits exactly once");
                 page.Leave();page.Enter();Require(page.Session.Game.Score==0&&page.Session.Phase==FlappyPhase.Ready,"Reentry discards active run");
                 page.Leave();
@@ -152,6 +179,14 @@ namespace XanaduYonder.EditorTools
                 page.Initialize(f.Root,()=>{},_=>{},()=>true,()=>false,()=>false,f.Root.gameObject.AddComponent<GameFeedback>(),_=>{},initialData:new FlappySaveData{BestScore=long.MaxValue});
                 page.enabled=false;page.Enter();f.Capture("max-score");
                 Require(page.BestScore==long.MaxValue,"Long record remains exact");
+                f.Click(page.Surface);
+                for (int i = 0; i < 240 && page.Session.Phase != FlappyPhase.Result; i++) page.Advance(1f / 60);
+                Require(page.Session.Phase == FlappyPhase.Result, "The long saved record reaches the real death panel.");
+                f.CheckResultScores(0, long.MaxValue);
+                f.Capture("result-long-score");
+                DialogScreenshotAudit.CaptureSection(f.Find("Flappy dialog Result"), "本局零分与最长纪录");
+                DialogScreenshotAudit.TapBackdrop(f.Find("Flappy dialog overlay"), "收起长纪录并回看同一终局",
+                    () => !page.HasDialog && page.Session.Phase == FlappyPhase.Result && page.BestScore == long.MaxValue);
             }
             string temporary=Path.Combine(Path.GetTempPath(),"flappy-ui-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
@@ -190,6 +225,7 @@ namespace XanaduYonder.EditorTools
                             Mathf.Abs(rect.xMin-retryBounds.xMin)<1 && button.GetComponentInChildren<Text>().alignment==TextAnchor.MiddleCenter,
                             "Result retry, restart and home share equal centered hit targets");
                     }
+                    f.CheckResultScores(page.Session.Game.Score, 7);
                     DialogScreenshotAudit.CaptureSection(scoreCard,"纪录尚未保存");
                     f.Capture("result-save-error");
                     float initialHeight = scoreCard.rect.height;
@@ -197,6 +233,7 @@ namespace XanaduYonder.EditorTools
                     Require(page.SaveError==null&&page.StoredBestScore==7,"Retry persists and clears warning");
                     Require(!retryResult.gameObject.activeSelf && scoreCard.rect.height < initialHeight && page.Session.Phase==FlappyPhase.Result,
                         "A successful retry removes the extra row and leaves the result open");
+                    f.Capture("result-retry-saved");
                     Require(f.Bounds(page.Surface)==bounds,"Retry does not resize world");
                     string warning;Require(new FlappySaveStore(blocked).Load(out warning).BestScore==7&&warning==null,"Fresh store reads persisted high");
                     page.Leave();
@@ -252,6 +289,9 @@ namespace XanaduYonder.EditorTools
                     page.Initialize(root,()=>{},done=>Invoke(host,"OpenSettings",done),()=>Get<GameObject>(host,"modal")==null&&!Get<bool>(host,"paused")&&Get<bool>(host,"focused"),()=>false,()=>false,Get<GameFeedback>(host,"feedback"),message=>Invoke(host,"SetStatus",message),initialData:new FlappySaveData());
                     page.enabled=false;page.Enter();f.Click(f.Find("Settings"));
                     Require(Get<GameObject>(host,"modal")!=null&&page.SettingsBlocked,"Actual shared settings blocks page");
+                    DialogScreenshotAudit.TapBackdrop(Get<GameObject>(host,"modal").transform, "返回同一待飞界面",
+                        () => Get<GameObject>(host,"modal") == null && !page.SettingsBlocked && page.Session.Phase == FlappyPhase.Ready);
+                    f.Click(f.Find("Settings"));
                     DialogScreenshotAudit.CaptureCurrent(Get<GameObject>(host,"modal").transform);
                     Invoke(host,"OnApplicationPause",true);Invoke(host,"OnApplicationPause",false);
                     Require(Get<GameObject>(host,"modal")==null&&!page.SettingsBlocked&&page.Session.Phase==FlappyPhase.Ready,"Actual foreground clears stale settings and restores Ready");
@@ -276,9 +316,9 @@ namespace XanaduYonder.EditorTools
             public readonly RectTransform Root;
             private readonly GameObject owner;
             private readonly Camera camera;
-            private readonly RenderTexture target;
+            private RenderTexture target;
             private readonly EventSystem events;
-            private readonly int height, width;
+            private int height, width;
             public Fixture(int height, int width = 720)
             {
                 this.height = height; this.width = width; owner = new GameObject("FlappyBird UI fixture");
@@ -293,12 +333,92 @@ namespace XanaduYonder.EditorTools
                 Root = UiFactory.Rect(canvas, "FlappyBird fixture page", 0, 0, width, height); UiFactory.Stretch(Root);
                 events = new GameObject("Fixture events", typeof(EventSystem)).GetComponent<EventSystem>(); events.transform.SetParent(owner.transform, false);
             }
+            public void Resize(int newWidth, int newHeight)
+            {
+                width = newWidth;
+                height = newHeight;
+                var canvas = (RectTransform)Root.parent;
+                canvas.sizeDelta = new Vector2(width, height);
+                camera.orthographicSize = height * .5f;
+                camera.aspect = (float)width / height;
+                camera.targetTexture = null;
+                target.Release();
+                Object.DestroyImmediate(target);
+                target = new RenderTexture(width, height, 24);
+                target.Create();
+                camera.targetTexture = target;
+                Canvas.ForceUpdateCanvases();
+            }
             public RectTransform Find(string name)
             {
                 foreach (RectTransform rect in Root.GetComponentsInChildren<RectTransform>()) if (rect.name == name) return rect;
                 throw new InvalidOperationException("Missing visible production element: " + name);
             }
-            public void Flush() { Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
+            public void Flush() {
+                DialogSheetGeometryChecks.CompleteRetiredSheets(Root);
+                DialogSheetGeometryChecks.CompletePresentation(Root);
+             Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
+            public void CheckResultScores(long score, long record)
+            {
+                Flush();
+                var card = Find("Flappy dialog Result");
+                var heading = card.GetComponentInParent<DialogTypography>().Heading;
+                Require(heading != null && heading.text == "飞得不错" && heading.transform.parent == card,
+                    "The real result title is exposed as the sheet heading.");
+                foreach (var label in card.GetComponentsInChildren<Text>())
+                {
+                    var rect = label.rectTransform;
+                    float screenPixels = Vector2.Distance(
+                        RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(Vector3.zero)),
+                        RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(Vector3.up)));
+                    float raster = label.GetComponent<DialogSampledText>().RenderedPixelsPerUnit;
+                    Require(raster + .01f >= screenPixels,
+                        $"{label.text} uses {raster} font atlas pixels per unit at {screenPixels:F2} display pixels.");
+                }
+                var title = Bounds(heading.rectTransform);
+                var rows = card.GetComponentsInChildren<DialogMetricRow>();
+                Require(rows.Length == 2, "The result contains two shared score rows.");
+                string[] captions = { "本局分数", "最高纪录" };
+                long[] amounts = { score, record };
+                var previous = title;
+                float lastLeft = 0, lastRight = 0;
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    var label = rows[i].Label;
+                    var value = rows[i].Value;
+                    Require(DialogMetricTable.Owns(label) && DialogMetricTable.Owns(value) &&
+                        label.text == captions[i] && value.text == amounts[i].ToString(), "Each caption owns its exact result value.");
+                    Require(label.alignment == TextAnchor.MiddleLeft && value.alignment == TextAnchor.MiddleRight &&
+                        label.fontSize == value.fontSize && label.fontStyle == value.fontStyle,
+                        "Both metrics retain common typography with leading captions and trailing values.");
+                    var labelRect = Bounds(label.rectTransform);
+                    var valueRect = Bounds(value.rectTransform);
+                    Require(Mathf.Abs(labelRect.xMin - title.xMin) <= 1 && Mathf.Abs(valueRect.xMax - title.xMax) <= 1 &&
+                        labelRect.yMax <= previous.yMin + 1, "Score rows align to the title column and never overlap.");
+                    Require(value.cachedTextGenerator.characterCountVisible == value.text.Length &&
+                        value.cachedTextGenerator.lineCount == 1, "All persisted digits fit on the rendered line.");
+                    var ink = value.canvasRenderer.GetMesh();
+                    Require(ink != null && ink.vertexCount >= 4 * value.text.Length, "Each digit has rendered geometry.");
+                    var rowRect = (RectTransform)rows[i].transform;
+                    float left = float.PositiveInfinity, right = float.NegativeInfinity;
+                    foreach (var vertex in ink.vertices)
+                    {
+                        var x = rowRect.InverseTransformPoint(value.transform.TransformPoint(vertex)).x;
+                        left = Mathf.Min(left, x); right = Mathf.Max(right, x);
+                    }
+                    Require(left >= rowRect.rect.xMin - 1 && right <= rowRect.rect.xMax + 1 &&
+                        right >= rowRect.rect.xMax - value.fontSize * .35f,
+                        "The painted digits end at the trailing edge and remain inside the score row.");
+                    if (i != 0)
+                        Require(Mathf.Abs(labelRect.xMin - lastLeft) <= 1 && Mathf.Abs(valueRect.xMax - lastRight) <= 1,
+                            "Both score rows share the same left and right edges.");
+                    lastLeft = labelRect.xMin;
+                    lastRight = valueRect.xMax;
+                    previous = Bounds(rowRect);
+                }
+                var restart = Bounds(Find("再飞一次"));
+                Require(restart.yMax <= previous.yMin + 1, "Result actions follow both score rows.");
+            }
             public void CheckDialogGap(string title,string next,float maximum)
             {
                 var heading = Find(title);

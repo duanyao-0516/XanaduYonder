@@ -5,7 +5,7 @@
 | 需要复用的行为 | 接入点 | 可参照的实际用法 |
 | --- | --- | --- |
 | 一份入口支持三种大厅布局 | 在[大厅目录](../Assets/Scripts/Runtime/Lobby/AppController.Lobby.cs)配置稳定 ID、分类、纪录和进入回调，由 [LobbyView](../Assets/Scripts/Runtime/Lobby/LobbyView.cs)显示 | 2048 启动时恢复对局，用 `SetRecord` 更新纪录。抓大鹅在首次进入时创建页面 |
-| 大厅、说明、设置和返回按钮 | [UiFactory.NavigationButton](../Assets/Scripts/Runtime/UiFactory.cs) 提供图标按钮，[GameNavigationLayout](../Assets/Scripts/Runtime/Navigation/GameNavigationLayout.cs) 计算位置 | [推箱子顶栏](../Assets/Scripts/Runtime/Sokoban/SokobanPage.Layout.cs)只复用位置，沿用页面的点击热区 |
+| [页面左右边线](game-page-layout.md)、大厅、说明、设置和返回按钮 | [UiFactory.NavigationButton](../Assets/Scripts/Runtime/UiFactory.cs) 提供图标按钮，[GameNavigationLayout](../Assets/Scripts/Runtime/Navigation/GameNavigationLayout.cs) 计算位置 | [推箱子顶栏](../Assets/Scripts/Runtime/Sokoban/SokobanPage.Layout.cs)只复用位置，沿用页面的点击热区 |
 | 对话框与底部设置面板 | [宿主弹窗](../Assets/Scripts/Runtime/App/AppController.Dialogs.cs)提供居中框和底部面板。自有画布复用 [DialogUi.ModalOverlay](../Assets/Scripts/Runtime/Navigation/DialogUi.cs) 管理蒙层和焦点 | [抓大鹅设置](../Assets/Scripts/Runtime/App/AppController.BakeryBasket.cs)按分组展示主题与开关。[声音与触感说明](../Assets/Scripts/Runtime/App/AppController.FeedbackHelp.cs)直接排入大厅设置 |
 | 面板形状与安全区 | [DialogCorners](../Assets/Scripts/Runtime/Navigation/DialogCorners.cs)提供面板、按钮与开关圆角。[DialogSheetLayout.Attach](../Assets/Scripts/Runtime/Navigation/DialogSheetLayout.cs)将贴底外观与安全内容区分开布局 | [大厅展示方式](../Assets/Scripts/Runtime/Lobby/LobbyView.cs)使用自己的 390 宽坐标，与 720 宽宿主共用圆角比例和贴底规则 |
 | 主次按钮、布尔与互斥选择 | [DialogUi](../Assets/Scripts/Runtime/Navigation/DialogUi.cs) 提供 `ActionButton`、`Disclosure`、`SwitchRow`、`FeedbackSwitches` 和 `ScrollText`，短互斥项用 [DialogChoices.Create](../Assets/Scripts/Runtime/Navigation/DialogChoices.cs) | `Disclosure(..., description: ...)` 将入口名称与说明排在同一点击区域内并对齐。`FeedbackSwitches` 将共用声音与触感并排，每个格子各自响应整格点击并即时写入。带「保存」与「取消」的设置先更新本页草稿 |
@@ -36,6 +36,8 @@ sections.Finish();
 ```
 
 `CreateSheet` 返回整张面板的安全内容区。自有画布使用 `DialogSheetLayout.Create`，传入蒙层、尺寸和安全关闭回调。各分组复用同一份草稿和内容节点。修改某一项时只刷新对应值。各类控件的半径和真机边缘检查见[弹窗规范](dialogs.md#圆角与屏幕边缘)。
+
+独立的玩法说明、历史成绩、图鉴、回顾以及普通结算使用 `DialogSheetLayout`。按组构建的新面板使用 `Create` 和 `DialogSheetSections`。带图解、实时成绩或已有布局的内容可以调用 `Present(panel)`，由公共表面处理圆角、安全区、滚动和动画，内容继续持有数据、尺寸和按钮回调。宽幅横屏图解可传入 `wide: true`。宿主的文字阅读入口使用 `ShowInformation`。设置内的规则、解释及展开操作直接挂在当前分组。各角色的形态及返回目的地见[逐窗清册](dialog-inventory.md)。
 
 面板外点击、完成和系统返回按当前业务的保存或取消语义关闭整张面板，退场后恢复来源页面。切换到后台或销毁页面时，宿主立即清理面板及其回调。玩法有自己的画布时，先取消当前连续输入，再调用 `DialogUi.ModalOverlay`。组件负责蒙层与背景按钮焦点。自绘对话框通过 `DialogOutsideTap.Bind` 绑定取消、返回或回看，并通过 `DialogOutsideTap.Protect` 保护面板空白。页面负责时钟、草稿、对局与关闭回调。
 

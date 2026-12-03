@@ -147,6 +147,7 @@
 
   function removeOverlay() {
     if (!overlay) return;
+    XanaduDialogs.reset(overlay);
     overlay.remove();
     document.body.classList.remove("xanadu-host-resuming");
     overlay = null;
@@ -181,7 +182,7 @@
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-label", "对局已暂停");
-    overlay.className = "xy-dialog xanadu-local-panel xanadu-resume";
+    overlay.className = "xy-dialog xy-sheet xanadu-local-panel xanadu-settings xanadu-resume";
     const panel = document.createElement("section");
     const title = document.createElement("h2");
     title.textContent = "对局已暂停";
@@ -191,8 +192,9 @@
     button.type = "button";
     button.className = "xy-primary";
     button.textContent = "继续游戏";
-    button.addEventListener("click", continueBattle);
-    XanaduDialogs.bindBackdrop(overlay, continueBattle);
+    const dismiss = () => XanaduDialogs.finishSheet(overlay, continueBattle);
+    button.addEventListener("click", dismiss);
+    XanaduDialogs.bindBackdrop(overlay, dismiss);
     panel.appendChild(title);
     panel.appendChild(detail);
     panel.appendChild(button);

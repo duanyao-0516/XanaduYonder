@@ -22,6 +22,28 @@ namespace XanaduYonder.Runtime
         internal Text Heading { get; private set; }
         private float fontScale = 1;
         private System.Action contentLayout;
+        private Text registeredHeading, decisionTitle, decisionBody;
+        private TextAnchor titleAnchor, bodyAnchor;
+
+        // A short confirmation can stay centered. When its explanation wraps, the title
+        // and every line of copy start in the same reading column at the current font scale.
+        internal static void AlignDecisionText(Text title, Text body)
+        {
+            // Some games finish constructing their load-error card before revealing the game canvas.
+            var scope = body.GetComponentInParent<DialogTypography>(true);
+            if (scope == null) return;
+            scope.decisionTitle = title;
+            scope.decisionBody = body;
+            scope.titleAnchor = title.alignment;
+            scope.bodyAnchor = body.alignment;
+            scope.Queue();
+        }
+
+        internal void SetHeading(Text title)
+        {
+            registeredHeading = title;
+            Queue();
+        }
 
         internal void FitContent(System.Action layout)
         {
@@ -56,7 +78,7 @@ namespace XanaduYonder.Runtime
             return dp <= .0001f ? authored : Mathf.Clamp(Mathf.FloorToInt(limit / dp + .001f), 1, authored);
         }
 
-        private static float Unit(RectTransform boundary, Transform local, Vector3 axis)
+        internal static float Unit(RectTransform boundary, Transform local, Vector3 axis)
         {
             float edge = Mathf.Min(boundary.rect.width, boundary.rect.height);
             return edge <= 0 ? 0 : boundary.InverseTransformVector(local.TransformVector(axis)).magnitude * 360f / edge;
@@ -130,17 +152,24 @@ namespace XanaduYonder.Runtime
                     if (label.fontSize != style.appliedSize) style.size = label.fontSize;
                     if (label.resizeTextMinSize != style.appliedMin) style.min = label.resizeTextMinSize;
                     if (label.resizeTextMaxSize != style.appliedMax) style.max = label.resizeTextMaxSize;
-                    if (!label.isActiveAndEnabled || label.GetComponentInParent<Selectable>() != null || string.IsNullOrWhiteSpace(label.text) || label.text.Length > 40) continue;
+                    if (!label.isActiveAndEnabled || DialogMetricTable.Owns(label) || label.GetComponentInParent<Selectable>() != null || string.IsNullOrWhiteSpace(label.text) || label.text.Length > 40) continue;
                     float score = style.size * Unit(boundary, label.transform, Vector3.up);
                     if (label.name.IndexOf("title", System.StringComparison.OrdinalIgnoreCase) >= 0) score += 64;
                     else if (label.fontStyle == FontStyle.Bold || label.fontStyle == FontStyle.BoldAndItalic) score += 12;
                     if (score > largest) { largest = score; heading = label; }
                 }
+                if (registeredHeading != null && registeredHeading.isActiveAndEnabled && current.Contains(registeredHeading))
+                    heading = registeredHeading;
                 Heading = heading;
                 var sheet = GetComponentInChildren<DialogSheetLayout>(true);
                 foreach (var label in labels)
                 {
                     var style = originals[label];
+                    if (sheet != null && label == heading)
+                    {
+                        if (label.alignment == TextAnchor.MiddleCenter) label.alignment = TextAnchor.MiddleLeft;
+                        else if (label.alignment == TextAnchor.UpperCenter) label.alignment = TextAnchor.UpperLeft;
+                    }
                     bool action = label.GetComponentInParent<Selectable>() != null;
                     bool note = label.color == UiFactory.Muted || label.color == DialogUi.NoteInk || label.color == DialogUi.RowNoteInk;
                     if (label.color == UiFactory.Muted && OnStandardSurface(label.transform.parent))
@@ -164,8 +193,52 @@ namespace XanaduYonder.Runtime
                 }
                 if (sheet != null) sheet.FitReadingRows(fontScale);
                 contentLayout?.Invoke();
+                if (decisionTitle != null && decisionBody != null) FitDecisionText();
             }
             finally { applying = false; }
+        }
+
+        private void FitDecisionText()
+        {
+            var body = decisionBody.rectTransform;
+            var generator = decisionBody.cachedTextGeneratorForLayout;
+            generator.Populate(decisionBody.text, decisionBody.GetGenerationSettings(body.rect.size));
+            bool multiline = generator.lineCount > 1;
+            decisionBody.alignment = multiline ? Left(bodyAnchor) : bodyAnchor;
+            decisionTitle.alignment = multiline ? Left(titleAnchor) : titleAnchor;
+            if (!multiline) return;
+
+            var title = decisionTitle.rectTransform;
+            float shift = title.InverseTransformPoint(body.TransformPoint(new Vector3(body.rect.xMin, 0))).x - title.rect.xMin;
+            if (Mathf.Abs(shift) < .01f) return;
+            // Move the leading edge only. Preserve the trailing clearance for a close button
+            // and use the same restoration as Pad when rotation or text scaling changes the column.
+            var style = originals[decisionTitle];
+            if (!style.inset)
+            {
+                style.initialLow = title.offsetMin;
+                style.initialHigh = title.offsetMax;
+            }
+            title.sizeDelta -= new Vector2(shift, 0);
+            var translation = title.TransformVector(new Vector3(shift * (1 - title.pivot.x), 0));
+            title.anchoredPosition += (Vector2)title.parent.InverseTransformVector(translation);
+            style.appliedLow = title.offsetMin;
+            style.appliedHigh = title.offsetMax;
+            style.inset = true;
+        }
+
+        private static TextAnchor Left(TextAnchor alignment)
+        {
+            switch (alignment)
+            {
+                case TextAnchor.UpperCenter:
+                case TextAnchor.UpperRight: return TextAnchor.UpperLeft;
+                case TextAnchor.LowerCenter:
+                case TextAnchor.LowerRight: return TextAnchor.LowerLeft;
+                case TextAnchor.MiddleCenter:
+                case TextAnchor.MiddleRight: return TextAnchor.MiddleLeft;
+                default: return alignment;
+            }
         }
 
         private bool OnStandardSurface(Transform parent)

@@ -32,6 +32,7 @@ namespace XanaduYonder.Runtime.Zuma
         private float accumulator;
         private string saveError,loadWarning,settingsError,navigationError;
         private Action dialogBack;
+        private RectTransform systemBackPause;
         public bool IsVisible { get { return visible; } }
         internal bool NeedsCheckpointRetry => saveError != null;
         public string SaveError { get { return saveError??navigationError; } }
@@ -137,8 +138,8 @@ namespace XanaduYonder.Runtime.Zuma
         }
         private void ShowLoadError()
         {
-            var panel=view.Dialog("存档读取失败");
-            view.Chinese(panel,loadWarning??"无法读取Zuma进度，现有文件已保留。",55,118,495,140);
+            var panel = view.Dialog("存档读取失败", decisionText: loadWarning ?? "无法读取Zuma进度，现有文件已保留。",
+                decisionTop: 118, decisionHeight: 140);
             var actions = new DialogActionGroup(panel, 65, 274, 475, 72, 16);
             if(loadStatus==ZumaLoadStatus.Corrupt)
                 actions.Add("重建存档", ConfirmReset);
@@ -149,8 +150,8 @@ namespace XanaduYonder.Runtime.Zuma
         }
         private void ConfirmReset()
         {
-            var panel=view.Dialog("重建存档？");
-            view.Chinese(panel,"将归档损坏的Zuma存档并重新开始。\n其他游戏和公共设置不受影响。",55,126,495,120);
+            var panel = view.Dialog("重建存档？", decisionText: "将归档损坏的Zuma存档并重新开始。\n其他游戏和公共设置不受影响。",
+                decisionTop: 126, decisionHeight: 120);
             var actions = new DialogActionGroup(panel, 65, 274, 475, 72, 16);
             actions.Add("重建存档", ()=>
             {
@@ -178,8 +179,7 @@ namespace XanaduYonder.Runtime.Zuma
             audioPlayer.Suspend(false);audioPlayer.SelectMusic("gauntlet");
             var p=data.Profile;
             view.ShowSelection(p.LastMapId,p.LastDifficultyId,data.GetRecord(p.LastMapId,p.LastDifficultyId),()=>{if(AcceptsSelectionInput)Exit();},
-                ()=>SelectMap(-1),StartSelected,()=>SelectMap(1),SelectDifficulty,
-                data.Session!=null&&!data.Session.ResultAcknowledged?(Action)(()=>{if(AcceptsSelectionInput)ShowContinuePrompt();}):null,ShowHelp);
+                ()=>SelectMap(-1),StartSelected,()=>SelectMap(1),SelectDifficulty,ShowHelp);
             dialogBack=null;ShowWarnings();
         }
         private void ShowHelp()
@@ -209,11 +209,13 @@ namespace XanaduYonder.Runtime.Zuma
         {
             if(data.Session==null)return;
             if(IsTerminal(data.Session)){RestoreSession(false);return;}
-            var panel=view.Dialog("继续上次的对局？");
-            view.Chinese(panel,"已有一局尚未结束。\n继续时会从上次保存的位置恢复。",55,122,495,118);
-            var actions = new DialogActionGroup(panel, 65, 274, 475, 72, 16);
-            actions.Add("继续对局", ()=>RestoreSession(true), true);
-            actions.Add("选择关卡", ShowSelection);
+            var panel=view.Dialog("继续上次的对局？", sheetBack: ShowSelection);
+            var rows = new DialogSheetSections(panel, 96, 34, 74, 12);
+            rows.Body("已有一局尚未结束。继续时会从上次保存的位置恢复。");
+            var actions = rows.ActionGroup(2);
+            actions.Add("继续对局", DialogSheetLayout.AfterClose(panel, () => RestoreSession(true)), true);
+            actions.Add("选择关卡", DialogSheetLayout.AfterClose(panel, ShowSelection));
+            rows.Finish();
             dialogBack=ShowSelection;
         }
         private void StartSelected()
@@ -221,9 +223,10 @@ namespace XanaduYonder.Runtime.Zuma
             if(!AcceptsSelectionInput)return;
             if(data.Session!=null&&!data.Session.ResultAcknowledged)
             {
-                var panel=view.Dialog("开始新的一局？");
-                view.Chinese(panel,"开始新游戏将替换当前Zuma进度。\n已有最高成绩会保留。",55,122,495,118);
-                var actions = new DialogActionGroup(panel, 65, 274, 475, 72, 16);
+                var panel = view.Dialog("开始新的一局？", height: 550, decisionText: "开始新游戏将替换当前Zuma进度。\n已有最高成绩会保留。");
+                var actions = new DialogActionGroup(panel, 65, 254, 475, 72, 12);
+                bool finished = IsTerminal(data.Session);
+                actions.Add(finished ? "查看上局成绩" : "继续对局", () => RestoreSession(!finished), true);
                 actions.Add("开始新局", StartNew, destructive: true);
                 actions.Add("取消", ShowSelection);dialogBack=ShowSelection;return;
             }
@@ -294,17 +297,17 @@ namespace XanaduYonder.Runtime.Zuma
             if(game==null||transition)return;
             Suspend();
             if(IsTerminal(game.Snapshot())){ShowResult();return;}
-            var panel = view.Dialog("已暂停");
+            var panel = view.Dialog("已暂停", height: 420, sheetBack: Resume);
             var actions = new DialogActionGroup(panel, 65, 118, 475, 72, 36);
-            actions.Add("继续游戏", Resume, true);
-            actions.Add("声音与触感", ShowFeedbackSettings);
-            actions.Add("返回选关", () => { Save(); ShowSelection(); });
+            actions.Add("继续游戏", DialogSheetLayout.AfterClose(panel, Resume), true);
+            actions.Add("声音与触感", DialogSheetLayout.AfterClose(panel, ShowFeedbackSettings));
+            actions.Add("返回选关", DialogSheetLayout.AfterClose(panel, () => { Save(); ShowSelection(); }));
             dialogBack = Resume;
             ShowWarnings();
         }
         private void ShowFeedbackSettings()
         {
-            var panel = view.Dialog("声音与触感", height: 326, sheetBack: ShowPause);
+            var panel = view.Dialog("声音与触感", height: 326, sheetBack: ShowPause, showSettingsWarning: true);
             DialogUi.FeedbackSwitches(panel, 65, 130, 475, 70, 14, sound(), haptics(),
                 value => UpdateSetting(true, value), value => UpdateSetting(false, value));
             dialogBack = DialogSheetLayout.AfterClose(panel, ShowPause);
@@ -333,12 +336,13 @@ namespace XanaduYonder.Runtime.Zuma
 
             void ShowScore()
             {
+                void Inspect() { view.CloseDialog(); dialogBack = null; }
                 view.Stats(snapshot, AcknowledgeResult, () =>
                 {
                     view.StatsDetails(snapshot, ShowScore);
                     dialogBack = ShowScore;
-                }, () => { view.CloseDialog(); dialogBack = null; });
-                dialogBack = AcknowledgeResult;
+                }, Inspect);
+                dialogBack = Inspect;
                 ShowWarnings();
             }
         }
@@ -354,12 +358,24 @@ namespace XanaduYonder.Runtime.Zuma
             if(transition){if(confirmExit==null||confirmExit())Exit();return;}
             if(view!=null&&view.HasDialog)
             {
+                if (confirmExit != null && systemBackPause == view.CurrentDialog)
+                {
+                    BackExitConfirmation.Navigate(confirmExit, Exit);
+                    return;
+                }
                 // A failed-save dialog returns directly to the lobby on Back.
                 if(dialogBack==Exit&&confirmExit!=null&&!confirmExit())return;
-                CancelAim();dialogBack?.Invoke();return;
+                CancelAim();if (!view.DismissSheet()) dialogBack?.Invoke();return;
             }
             if(game==null){if(confirmExit==null||confirmExit())Exit();return;}
-            CancelAim();ShowPause();
+            CancelAim();
+            if (confirmExit == null) { ShowPause(); return; }
+            if (IsTerminal(game.Snapshot())) { BackExitConfirmation.Navigate(confirmExit, Exit); return; }
+            BackExitConfirmation.Navigate(confirmExit, Exit, () =>
+            {
+                ShowPause();
+                systemBackPause = dialogBack == Resume ? view.CurrentDialog : null;
+            });
         }
         public void Suspend()
         {

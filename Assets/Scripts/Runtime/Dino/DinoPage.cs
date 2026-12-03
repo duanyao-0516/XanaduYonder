@@ -21,6 +21,7 @@ namespace XanaduYonder.Runtime.Dino
         private readonly DinoRunClock clock = new DinoRunClock();
         private readonly List<DinoTouchControl> touches = new List<DinoTouchControl>();
         private Action goHome;
+        private Action redrawReturnError, restoreReturnOrigin;
         private Action<bool> requestOrientation;
         private Action toggleSound, toggleHaptics;
         private Func<bool> soundEnabled, hapticsEnabled, foreground;
@@ -74,6 +75,7 @@ namespace XanaduYonder.Runtime.Dino
         {
             ResultPresentation.Clear(this);
             if (!active) return;
+            restoreReturnOrigin?.Invoke();
             Save(); active = false;
             ClearPhysicalInputs(); clock.Reset(); sound.Stop();
             requestOrientation(false);
@@ -82,6 +84,11 @@ namespace XanaduYonder.Runtime.Dino
 
         private void BeginTurn(bool targetLandscape, Destination next)
         {
+            if (next != Destination.Game)
+            {
+                Save();
+                if (NeedsCheckpointRetry) { ShowReturnSaveError(targetLandscape, next); return; }
+            }
             ClearPhysicalInputs(); clock.Reset(); sound.Stop(); CloseOverlay();
             waitingForNewGame = false;
             phase = Phase.Turning; turningLandscape = targetLandscape; destination = next;
@@ -101,6 +108,12 @@ namespace XanaduYonder.Runtime.Dino
         private void Update()
         {
             if (!active || viewport == null) return;
+            if (redrawReturnError != null)
+            {
+                if (viewport.Refresh()) { pendingLayoutChange = true; redrawReturnError(); }
+                if (phase == Phase.Turning) turnStarted = Time.unscaledTime;
+                return;
+            }
             bool changed = viewport.Refresh() || pendingLayoutChange;
             if (!foreground())
             {
@@ -196,8 +209,9 @@ namespace XanaduYonder.Runtime.Dino
             float top = h - 748;
             bool tight = h < 900;
             float headingY = tight ? 104 : Mathf.Max(112, Mathf.Min(300, (top - 200) * .5f));
-            BuildNavigation(false);
-            BuildHeading(headingY, tight);
+            var column = new GameContentColumn(w, 56);
+            BuildNavigation(false, column);
+            BuildHeading(headingY, tight, column);
             UiFactory.Label(content, "选择游玩方向，再向前跑远一点。", 56, headingY + (tight ? 68 : 106),
                 w - 112, 42, tight ? 20 : 24, UiFactory.Muted);
             bool compact = h < 1120;
@@ -268,25 +282,26 @@ namespace XanaduYonder.Runtime.Dino
                 21, selected ? UiFactory.Accent : UiFactory.Muted, TextAnchor.MiddleRight);
         }
 
-        private void BuildNavigation(bool gameControls)
+        private void BuildNavigation(bool gameControls, GameContentColumn column)
         {
             float w = viewport.Width;
             var nav = UiFactory.Rect(content, "Dino navigation", 0, 0, w, 92);
-            UiFactory.NavigationButton(nav, gameControls ? UiIconKind.Back : UiIconKind.Home, Back, w);
-            if (gameControls) UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart, w);
+            var slots = column.Navigation();
+            UiFactory.NavigationButton(nav, gameControls ? UiIconKind.Back : UiIconKind.Home, Back, slots);
+            if (gameControls) UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart, slots);
             var brand = UiFactory.Label(nav, "XANADU / YONDER", w * .5f - 150, 34, 300, 58, 19,
                 UiFactory.Muted, TextAnchor.MiddleCenter);
             ResultPresentation.For(this, root).SetReopenSlot(
                 UiFactory.Rect(nav, "Result review slot", w * .5f - 116, 34, 232, 58), brand);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowHelp, w);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, ShowSettings, w);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowHelp, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, ShowSettings, slots);
         }
 
-        private void BuildHeading(float y, bool wide)
+        private void BuildHeading(float y, bool wide, GameContentColumn column)
         {
-            UiFactory.Label(content, "Dino", 56, y, wide ? 170 : 400, wide ? 60 : 88,
+            UiFactory.Label(content, "Dino", column.Inset, y, wide ? 170 : 400, wide ? 60 : 88,
                 wide ? 40 : 63, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-            if (!wide) UiFactory.Label(content, "09 / 像素跑酷", viewport.Width - 280, y + 30,
+            if (!wide) UiFactory.Label(content, "09 / 像素跑酷", column.Right - 224, y + 30,
                 224, 42, 22, UiFactory.Muted, TextAnchor.MiddleRight);
         }
 
@@ -311,8 +326,8 @@ namespace XanaduYonder.Runtime.Dino
             {
                 waitingForNewGame = true; windowBlocked = true; phase = Phase.Unavailable;
                 ClearContent();
-                var panel = OpenPanel("请调整游戏窗口", 420);
-                PanelLabel(panel, "请恢复所选方向并留出足够的跑道高度。\n调整完成后会进入准备画面。", 100, 120, 24);
+                var panel = OpenPanel("请调整游戏窗口", 420,
+                    decisionText: "请恢复所选方向并留出足够的跑道高度。\n调整完成后会进入准备画面。", decisionTop: 100, decisionHeight: 120);
                 var actions = new DialogActionGroup(panel, 32, 230, panel.rect.width - 64, 74, 14);
                 actions.Add("重新检查", StartNewGame, true);
                 actions.Add("重新选择方向", () => BeginTurn(false, Destination.Selection));
@@ -373,10 +388,10 @@ namespace XanaduYonder.Runtime.Dino
             ClearContent();
             float w = viewport.Width, h = viewport.Height;
             var layout = new DinoPageLayout(w, h);
-            BuildNavigation(true);
-            BuildHeading(layout.HeadingY, layout.Landscape);
-            float cardWidth = layout.Landscape ? Mathf.Min(232, (w - 302) * .5f) : (w - 128) * .5f;
-            float scoreX = layout.Landscape ? w - 72 - cardWidth * 2 : 56;
+            BuildNavigation(true, layout.Column);
+            BuildHeading(layout.HeadingY, layout.Landscape, layout.Column);
+            float cardWidth = layout.Landscape ? Mathf.Min(232, (w - 302) * .5f) : (layout.Column.Width - 16) * .5f;
+            float scoreX = layout.Landscape ? layout.Column.Right - 16 - cardWidth * 2 : layout.Column.Inset;
             scoreLabel = ScorePanel("本局分数", scoreX, layout.ScoresY, cardWidth, false, layout.Landscape);
             bestLabel = ScorePanel(landscape ? "横屏最高纪录" : "竖屏最高纪录",
                 scoreX + cardWidth + 16, layout.ScoresY, cardWidth, true, layout.Landscape);
@@ -414,8 +429,7 @@ namespace XanaduYonder.Runtime.Dino
             if (game == null) return;
             if (!game.IsStarted || game.IsGameOver) { StartNewGame(); return; }
             Suspend();
-            var panel = OpenPanel("重新开始这一局？", 420);
-            PanelLabel(panel, "当前进度将清空，最高纪录和设置会保留。", 105, 100, 24);
+            var panel = OpenPanel("重新开始这一局？", 420, decisionText: "当前进度将清空，最高纪录和设置会保留。");
             var actions = new DialogActionGroup(panel, 32, 230, panel.rect.width - 64, 74, 14);
             actions.Add("重新开始", StartNewGame, true);
             actions.Add("继续当前游戏", Continue); overlayBack = ShowPauseMenu;
@@ -478,7 +492,7 @@ namespace XanaduYonder.Runtime.Dino
         private void ShowPause() { Suspend(); if(game!=null && !game.IsGameOver) ShowPauseMenu(); }
         private void ShowPauseMenu()
         {
-            var panel=OpenPanel(game!=null && game.IsStarted?"已暂停":"准备出发",430);
+            var panel=OpenPanel(game!=null && game.IsStarted?"已暂停":"准备出发",430, reading: true);
             var actions = new DialogActionGroup(panel, 32, 130, panel.rect.width - 64, 74, 16);
             actions.Add("继续游戏", Continue,true);
             actions.Add("设置与说明", ShowPauseOptions);
@@ -530,7 +544,8 @@ namespace XanaduYonder.Runtime.Dino
             Suspend();var panel=OpenPanel("Dino · 找到奔跑的节奏",586,reading: true);
             float doneY = panel.rect.height - 32 - 74;
             float licenseY = doneY - 14 - 74;
-            PanelLabel(panel,Rules,110,licenseY-128,24,TextAnchor.MiddleLeft);
+            var instructions = PanelLabel(panel,Rules,110,licenseY-128,24,TextAnchor.MiddleLeft);
+            DialogReadingHeader.Attach(panel, instructions);
             var actions = new DialogActionGroup(panel, 32, licenseY, panel.rect.width - 64, 74, 14);
             actions.Add("素材与许可", ()=>ShowLicenseWithReturn(()=>ShowHelpWithReturn(back)));
             actions.Add("知道了", back,true);overlayBack=back;
@@ -559,10 +574,9 @@ namespace XanaduYonder.Runtime.Dino
         private void ConfirmChange()
         {
             if(game==null || !game.IsStarted || game.IsGameOver) { BeginTurn(false,Destination.Selection);return; }
-            var panel=OpenPanel("结束本局并更换方向？",420);
-            PanelLabel(panel,"当前对局会结束，最高纪录保留。",105,100,24);
+            var panel = OpenPanel("结束本局并更换方向？", 420, decisionText: "当前对局会结束，最高纪录保留。");
             var actions = new DialogActionGroup(panel, 32, 230, panel.rect.width - 64, 74, 14);
-            actions.Add("结束并选择方向", ()=>{Save();BeginTurn(false,Destination.Selection);},true);
+            actions.Add("结束并选择方向", ()=>BeginTurn(false,Destination.Selection),true);
             actions.Add("继续当前游戏", ShowPauseMenu);overlayBack=ShowPauseMenu;
         }
         public void Back() { HandleSystemBack(null); }
@@ -570,16 +584,28 @@ namespace XanaduYonder.Runtime.Dino
         public void HandleSystemBack(Func<bool> confirmExit)
         {
             if(!active)return;
-            if(overlay!=null) { overlayBack?.Invoke();return; }
+            if (overlay != null)
+            {
+                if (confirmExit != null && overlayBack == RequestExit) RequestLobbyExit();
+                else overlayBack?.Invoke();
+                return;
+            }
             if(phase==Phase.Turning)
             {
-                var target=destination == Destination.Selection ? Destination.Lobby : Destination.Selection;
-                if(target==Destination.Lobby&&confirmExit!=null&&!confirmExit())return;
-                BeginTurn(false,target);return;
+                if (confirmExit != null && destination == Destination.Lobby) return;
+                Action backToSelection = destination == Destination.Selection ? null : (Action)(() => BeginTurn(false, Destination.Selection));
+                BackExitConfirmation.Navigate(confirmExit, () => BeginTurn(false, Destination.Lobby), backToSelection);
+                return;
             }
             if(game==null) {if(confirmExit==null||confirmExit())BeginTurn(false,Destination.Lobby);return;}
-            if(!game.IsStarted || game.IsGameOver) {BeginTurn(false,Destination.Selection);return;}
-            RequestExit();
+            if (!game.IsStarted || game.IsGameOver)
+            {
+                BackExitConfirmation.Navigate(confirmExit,
+                    () => BeginTurn(false, Destination.Lobby), () => BeginTurn(false, Destination.Selection));
+                return;
+            }
+            if (confirmExit == null) RequestExit();
+            else RequestLobbyExit();
         }
         private void RequestExit() { RequestReturn(Destination.Selection); }
         private void RequestLobbyExit() { RequestReturn(Destination.Lobby); }
@@ -588,10 +614,10 @@ namespace XanaduYonder.Runtime.Dino
             if (game == null || !game.IsStarted || game.IsGameOver) { BeginTurn(false, target); return; }
             Suspend();
             bool lobby = target == Destination.Lobby;
-            var panel=OpenPanel(lobby ? "结束本局并返回大厅？" : "结束本局并返回选择？",420);
-            PanelLabel(panel,"最高纪录会保留。\n下次进入将开始新的一局。",105,100,24);
+            var panel = OpenPanel(lobby ? "结束本局并返回大厅？" : "结束本局并返回选择？", 420,
+                decisionText: "最高纪录会保留。\n下次进入将开始新的一局。");
             var actions = new DialogActionGroup(panel, 32, 230, panel.rect.width - 64, 74, 14);
-            actions.Add(lobby ? "返回大厅" : "返回方向选择", ()=>{Save();BeginTurn(false,target);},true);
+            actions.Add(lobby ? "返回大厅" : "返回方向选择", ()=>BeginTurn(false,target),true);
             if (phase == Phase.TrackUnavailable)
             {
                 actions.Add("保留本局", CloseOverlay); overlayBack=CloseOverlay;
@@ -602,6 +628,42 @@ namespace XanaduYonder.Runtime.Dino
                 overlayBack = windowBlocked ? (Action)ShowWindowChanged : ShowPauseMenu;
             }
         }
+        private void ShowReturnSaveError(bool targetLandscape, Destination target)
+        {
+            if (redrawReturnError != null) return;
+            var source = overlay;
+            var sourceBack = overlayBack;
+            if (source != null) source.gameObject.SetActive(false);
+            overlay = null;
+            void Restore()
+            {
+                redrawReturnError = restoreReturnOrigin = null;
+                CloseOverlay();
+                overlay = source;
+                overlayBack = sourceBack;
+                if (source != null) source.gameObject.SetActive(true);
+            }
+            void Retry()
+            {
+                Save();
+                if (NeedsCheckpointRetry) return;
+                Restore();
+                BeginTurn(targetLandscape, target);
+            }
+            void Draw()
+            {
+                var panel = OpenPanel("离开前保存失败", 420,
+                    decisionText: "最高纪录或游玩方向尚未写入。请检查设备存储后重试。");
+                var actions = new DialogActionGroup(panel, 32, 230, panel.rect.width - 64, 74, 14);
+                actions.Add("重试保存", Retry, true);
+                actions.Add("留在当前页面", Restore);
+                overlayBack = Restore;
+            }
+            redrawReturnError = Draw;
+            restoreReturnOrigin = Restore;
+            Draw();
+        }
+
         private bool CanKeepCurrentWindow()
         {
             if (game == null) return true;
@@ -623,8 +685,8 @@ namespace XanaduYonder.Runtime.Dino
         {
             windowBlocked = !CanKeepCurrentWindow();
             if (!windowBlocked) { ShowPauseMenu(); return; }
-            var panel=OpenPanel("等待恢复游戏窗口",500);
-            PanelLabel(panel,"本局已经暂停，进度和障碍位置保留。\n请恢复原来的方向或窗口大小后继续。",100,120,24);
+            var panel = OpenPanel("等待恢复游戏窗口", 500,
+                decisionText: "本局已经暂停，进度和障碍位置保留。\n请恢复原来的方向或窗口大小后继续。", decisionTop: 100, decisionHeight: 120);
             var actions = new DialogActionGroup(panel, 32, 234, panel.rect.width - 64, 74, 10);
             actions.Add("检查窗口并继续", Continue,true);
             actions.Add("结束并重新选择方向", ConfirmChange);
@@ -639,8 +701,8 @@ namespace XanaduYonder.Runtime.Dino
         {
             var ended=game;var results=ResultPresentation.For(this,root);
             if(!results.Gate(ended,()=>active&&foreground()&&game==ended&&game.IsGameOver&&phase==Phase.Finished&&overlay==null,ShowResult))return;
-            var panel=OpenPanel(game.Score > startingBest ? "新纪录！" : "这一局，很精彩",510);
-            PanelLabel(panel, "本局得到 " + game.Score + " 分，" + (landscape ? "横屏" : "竖屏") + "最高纪录为 " + profile.GetBest(landscape) + " 分。", 105, 125, 34);
+            var panel=OpenPanel(game.Score > startingBest ? "新纪录！" : "这一局，很精彩",510, reading: true);
+            PanelLabel(panel, "本局得到 " + game.Score + " 分，" + (landscape ? "横屏" : "竖屏") + "最高纪录为 " + profile.GetBest(landscape) + " 分。", 105, 125, 34, TextAnchor.MiddleLeft);
             var actions = new DialogActionGroup(panel, 32, 250, panel.rect.width - 64, 74, 10);
             actions.Add("再来一局", ()=>{CloseOverlay();StartNewGame();},true);
             actions.Add("更换方向", ()=>BeginTurn(false,Destination.Selection));
@@ -694,7 +756,8 @@ namespace XanaduYonder.Runtime.Dino
         }
         private void AddTouch(GameObject target,Action<int> down,Action<int> up)
         {var input=target.AddComponent<DinoTouchControl>();input.Initialize(down,up);touches.Add(input);}
-        private RectTransform OpenPanel(string title,float requestedHeight, Action sheetBack = null, bool reading = false)
+        private RectTransform OpenPanel(string title, float requestedHeight, Action sheetBack = null, bool reading = false,
+            string decisionText = null, float decisionTop = 105, float decisionHeight = 100)
         {
             CloseOverlay();ClearPhysicalInputs();
             overlay = DialogUi.ModalOverlay(root, "Dino modal overlay").rectTransform;
@@ -709,13 +772,23 @@ namespace XanaduYonder.Runtime.Dino
             float w=Mathf.Min(596,viewport.Width-64),h=Mathf.Min(requestedHeight,viewport.Height-32);
             var panel=DialogCorners.Panel(overlay,"Dino dialog",(viewport.Width-w)*.5f,(viewport.Height-h)*.5f,w,h, DialogUi.Surface, DialogCorners.Surface);
             panel.raycastTarget=true;
-            UiFactory.Label(panel.transform,title,32,36,w-64,62,33,UiFactory.Ink,
+            if (reading) DialogSheetLayout.Present(panel.rectTransform);
+            var heading = UiFactory.Label(panel.transform,title,32,36,w-64,62,33,UiFactory.Ink,
                 reading ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter,FontStyle.Bold);
+            if (decisionText != null)
+            {
+                var body = PanelLabel(panel.rectTransform, decisionText, decisionTop, decisionHeight, 24);
+                DialogTypography.AlignDecisionText(heading, body);
+            }
             return panel.rectTransform;
         }
-        private void PanelLabel(RectTransform panel,string message,float y,float h,int size,TextAnchor alignment = TextAnchor.MiddleCenter)
-        {UiFactory.Label(panel,message,32,y,panel.rect.width-64,h,size,UiFactory.Muted,alignment).supportRichText=false;}
-        private void CloseOverlay(){if(overlay!=null){overlay.gameObject.SetActive(false);Destroy(overlay.gameObject);overlay=null;}overlayBack=null;}
+        private Text PanelLabel(RectTransform panel, string message, float y, float h, int size, TextAnchor alignment = TextAnchor.MiddleCenter)
+        {
+            var label = UiFactory.Label(panel, message, 32, y, panel.rect.width - 64, h, size, UiFactory.Muted, alignment);
+            label.supportRichText = false;
+            return label;
+        }
+        private void CloseOverlay(){if(overlay!=null){DialogSheetLayout.Release(overlay.gameObject);overlay=null;}overlayBack=null;}
         private void OnDisable(){if(sound!=null)sound.Stop();ClearPhysicalInputs();clock.Reset();}
         private void OnDestroy(){Save();if(active)requestOrientation?.Invoke(false);}
     }

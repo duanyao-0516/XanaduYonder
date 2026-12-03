@@ -130,8 +130,10 @@ namespace XanaduYonder.EditorTools
                     typeof(Action<string, string, string, Action, string, Action>), dialogHost,
                     typeof(AppController).GetMethod("ShowDialog", Members));
                 Invoke(page, "Initialize", frame, (Action)(() => { }), (Action<Action>)(after => after()),
-                    (Func<bool>)(() => true), (Func<bool>)(() => false), (Func<bool>)(() => false), null,
-                    (Action<string>)(_ => { }), dialog, saveStore, null);
+                    (Func<bool>)(() => (GameObject)Get(dialogHost, "modal") == null), (Func<bool>)(() => false), (Func<bool>)(() => false), null,
+                    (Action<string>)(_ => { }), dialog, Delegate.CreateDelegate(
+                        typeof(Action<string, string, string, Action, string, Action>), dialogHost,
+                        typeof(AppController).GetMethod("ShowRulesSheet", Members)), saveStore, null);
                 SetUiLayer(canvasObject.transform);
                 Canvas.ForceUpdateCanvases();
                 Invoke(page, "Enter");
@@ -161,7 +163,10 @@ namespace XanaduYonder.EditorTools
             public void CheckLifecycle()
             {
                 Require(!(bool)page.GetType().GetProperty("IsRunning").GetValue(page), "Entry awaits explicit start/resume");
-                Invoke(page, "Resume");
+                var ready = (GameObject)Get(page, "pauseOverlay");
+                DialogScreenshotAudit.TapBackdrop(ready.transform, "收起准备面板并保留未开始的塔", () =>
+                    !ready.activeSelf && !(bool)page.GetType().GetProperty("IsRunning").GetValue(page));
+                Invoke(page, "TogglePause");
                 Require((bool)page.GetType().GetProperty("IsRunning").GetValue(page), "Explicit start runs game");
                 Canvas.ForceUpdateCanvases(); camera.Render();
                 var stage = (RectTransform)Get(page, "stageRect");
@@ -171,7 +176,12 @@ namespace XanaduYonder.EditorTools
                 Require(Math.Abs((double)Invoke(input, "ViewportWidth") - 720) < .1, "Drag normalization uses rendered scene width");
                 Invoke(page, "Suspend"); Canvas.ForceUpdateCanvases(); camera.Render();
                 Require(!(bool)Invoke(input, "TopHitIsPlayArea", 1, center), "Pause overlay blocks acquisition through itself");
-                Invoke(page, "Resume");
+                var paused = (GameObject)Get(page, "pauseOverlay");
+                var stopped = JsonUtility.ToJson(((HappyBallGame)Get(page, "game")).GetSnapshot());
+                DialogScreenshotAudit.TapBackdrop(paused.transform, "收起暂停面板且塔保持暂停", () =>
+                    !paused.activeSelf && !(bool)page.GetType().GetProperty("IsRunning").GetValue(page) &&
+                    JsonUtility.ToJson(((HappyBallGame)Get(page, "game")).GetSnapshot()) == stopped);
+                Invoke(page, "TogglePause");
                 Invoke(page, "Advance", .06f);
                 var game = Get(page, "game"); var before = (HappyBallSnapshot)Invoke(game, "GetSnapshot");
                 Invoke(page, "Suspend"); Invoke(page, "Advance", .1f);
@@ -204,7 +214,9 @@ namespace XanaduYonder.EditorTools
                 SetUiLayer(modal.transform);
                 Capture(filename + "-720x" + height);
                 DialogScreenshotAudit.CaptureCurrent(modal.transform);
-                modal.GetComponentsInChildren<Button>().Single(button => button.name == dismiss).onClick.Invoke();
+                Require(modal.GetComponentsInChildren<Button>().Any(button => button.name == dismiss), "Expected explicit dismissal remains available");
+                DialogScreenshotAudit.TapBackdrop(modal.transform, "回到已暂停的塔", () =>
+                    (GameObject)Get(dialogHost, "modal") == null && !(bool)page.GetType().GetProperty("IsRunning").GetValue(page));
                 Require((GameObject)Get(dialogHost, "modal") == null, "The dialog closes through " + dismiss);
             }
             public void CheckDeathFeedback()
@@ -228,14 +240,58 @@ namespace XanaduYonder.EditorTools
                 Require(!((GameObject)Get(page, "pauseOverlay")).activeSelf, "Death splash has readable feedback time");
                 Require(game.GetSnapshot().BallY == contact.BallY, "Death feedback advances visuals only");
                 Capture("death-splash-720x" + height);
+                var expand = DialogScoreSheetChecks.StartInShortWindow(frame);
                 Invoke(page, "Advance", .18f);
-                Require(((GameObject)Get(page, "pauseOverlay")).activeSelf, "Result appears after short death feedback");
+                var cover = (RectTransform)Get(page, "resultSheet");
+                Require(cover != null && !((GameObject)Get(page, "pauseOverlay")).activeSelf,
+                    "The terminal score sheet replaces the in-arena cover after death feedback");
+                SetUiLayer(cover);
+                DialogSheetGeometryChecks.CompletePresentation(cover);
+                var sheet = cover.GetComponentInChildren<DialogSheetLayout>();
+                Require(sheet != null && sheet.GetComponent<Image>().color == DialogUi.Surface, "Result has an opaque bottom sheet");
+                var scores = sheet.Content.GetComponentsInChildren<DialogMetricRow>();
+                Require(scores.Length == 2 && scores[0].Value.text == game.Score.ToString() &&
+                    scores[1].Value.text == Get(Get(page, "data"), "BestScore").ToString(), "Both score rows retain their values");
+                var actions = sheet.Content.GetComponentsInChildren<DialogMenuButton>();
+                Require(actions.Select(b => b.name).SequenceEqual(new[] { "再来一局", "查看最终局面", "返回大厅" }) &&
+                    actions.All(b => b.ActionGroup == actions[0].ActionGroup), "Result offers all three actions in one common group");
+                DialogScoreSheetChecks.CheckSaveRetry(directory, cover, () => Invoke(page, "Save"),
+                    () => (string)page.GetType().GetProperty("SaveError").GetValue(page), b => b.onClick.Invoke(),
+                    () =>
+                    {
+                        Report.AppendLine(DialogScoreSheetChecks.ExpandWithSaveError(cover, expand, () => JsonUtility.ToJson(game.GetSnapshot()),
+                            (string)page.GetType().GetProperty("SaveError").GetValue(page)));
+                        SetUiLayer(cover);
+                        Capture("death-save-retry-720x" + height);
+                        Report.AppendLine(DialogScoreSheetChecks.CheckRaster(cover, camera,
+                            Path.Combine(output, "death-resized-retry-1080-from-" + height + ".png")));
+                    });
                 Capture("death-result-720x" + height);
+                Report.AppendLine(DialogScoreSheetChecks.CheckRaster(cover, camera,
+                    Path.Combine(output, "death-result-1080-from-" + height + ".png")));
+                var ending = JsonUtility.ToJson(game.GetSnapshot());
+                DialogScreenshotAudit.TapBackdrop(cover, "回看同一落球终局", () =>
+                    (RectTransform)Get(page, "resultSheet") == null && game.GameOver && JsonUtility.ToJson(game.GetSnapshot()) == ending);
+                var reopen = (Button)Get(page, "pauseButton");
+                Require(reopen.IsInteractable() && reopen.GetComponentInChildren<Text>().text == "查看结算",
+                    "Final tower has an explicit result entry");
+                reopen.onClick.Invoke();
+                cover = (RectTransform)Get(page, "resultSheet");
+                Require(cover != null, "The result entry reopens the same terminal tower");
+                DialogSheetGeometryChecks.CompletePresentation(cover);
+                cover.GetComponentsInChildren<Button>().Single(b => b.name == "查看最终局面").onClick.Invoke();
+                DialogSheetGeometryChecks.CompleteDismissal(cover);
+                Invoke(page, "Advance", .2f);
+                Require((RectTransform)Get(page, "resultSheet") == null && !((GameObject)Get(page, "pauseOverlay")).activeSelf
+                    && !(bool)page.GetType().GetProperty("IsRunning").GetValue(page) && JsonUtility.ToJson(game.GetSnapshot()) == ending,
+                    "Inspect action reveals the frozen tower without enabling play");
+                Capture("death-inspect-720x" + height);
+                reopen.onClick.Invoke();
                 page.GetType().GetField("game", Members).SetValue(page, new HappyBallGame(terminal));
                 Get(page, "data").GetType().GetField("ResultRecorded", Members).SetValue(Get(page, "data"), false);
                 Invoke(scene, "Reset", terminal); Invoke(page, "Resume"); Invoke(page, "Advance", .02f);
                 Invoke(page, "SetForeground", false); Invoke(page, "SetForeground", true);
-                Require(((GameObject)Get(page, "pauseOverlay")).activeSelf, "Background during death commits terminal overlay immediately");
+                Require((RectTransform)Get(page, "resultSheet") != null, "Returning from the background during death shows the terminal sheet");
                 Invoke(page, "Advance", .2f);
                 Require(!(bool)page.GetType().GetProperty("IsRunning").GetValue(page), "Foreground return cannot resume a terminal game");
                 page.GetType().GetField("game", Members).SetValue(page, new HappyBallGame(original));

@@ -1,6 +1,5 @@
 using UnityEngine;
 using XanaduYonder.Runtime.Sheep;
-using System;
 
 namespace XanaduYonder.Runtime
 {
@@ -17,7 +16,7 @@ namespace XanaduYonder.Runtime
                 var page = root.gameObject.AddComponent<SheepPage>();
                 page.Initialize(root, ShowLobby, AddFeedbackControls,
                     () => activePage == Page.Sheep && modal == null && !paused && focused,
-                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog, OpenSheepModal, CloseModal, CreateSheet);
+                    () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog, ShowRulesSheet, CloseModal, CreateSheet);
                 page.Changed += RefreshSheepRecord;
                 page.gameObject.SetActive(false);
                 sheepPage = page;
@@ -37,13 +36,6 @@ namespace XanaduYonder.Runtime
             if (status != null) status.gameObject.SetActive(true);
             SetActivePage(Page.Sheep);
             sheepPage.Enter();
-        }
-
-        private RectTransform OpenSheepModal(string title, float height, Action back)
-        {
-            var panel = CreateReadingModal(title, height);
-            SetModalBack(back);
-            return panel;
         }
     }
 }

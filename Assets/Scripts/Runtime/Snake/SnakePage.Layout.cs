@@ -6,19 +6,21 @@ namespace XanaduYonder.Runtime.Snake
 {
     internal sealed partial class SnakePage
     {
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 36);
         private void BuildLayout()
         {
             var surface=UiFactory.Rect(root,"Snake game",0,0,720,1320);UiFactory.Stretch(surface);
             gameInput=surface.gameObject.AddComponent<CanvasGroup>();
             var nav=UiFactory.Band(surface,"Snake navigation",0,92,0);
-            UiFactory.NavigationButton(nav, UiIconKind.Home, ()=>{if(Available){Suspend();returnLobby();}});
+            var slots = ContentColumn.Navigation();
+            UiFactory.NavigationButton(nav, UiIconKind.Home, ()=>{if(Available){Suspend();returnLobby();}}, slots);
             var brand = UiFactory.Label(nav,"XANADU / YONDER",210,34,300,58,19,UiFactory.Muted,TextAnchor.MiddleCenter);
             ResultPresentation.For(this, root).SetReopenSlot(
                 UiFactory.Rect(nav, "Result review slot", 244, 34, 232, 58), brand);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, ShowSettings);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, ShowSettings, slots);
             var heading=UiFactory.Band(surface,"Snake heading",108,64,.03f);
-            UiFactory.Label(heading,"贪吃蛇",36,0,290,64,52,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
+            UiFactory.Label(heading,"贪吃蛇",ContentColumn.Inset,0,290,64,52,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
             modeButton=DialogUi.ActionButton(heading,"经典无限",474,5,210,54,ChooseMode);modeButton.name="Mode";
             modeText=modeButton.GetComponentInChildren<Text>();modeText.color=UiFactory.Ink;modeText.fontSize=23;
             modeText.rectTransform.sizeDelta=new Vector2(158,54);
@@ -32,9 +34,9 @@ namespace XanaduYonder.Runtime.Snake
             levelDropdown.onValueChanged.AddListener(ChooseLevel);
             scoreText=UiFactory.Label(progress,"",306,0,194,54,25,UiFactory.Muted,TextAnchor.MiddleRight);
             progressText=UiFactory.Label(progress,"",510,0,174,54,25,UiFactory.Muted,TextAnchor.MiddleRight);
-            UiFactory.Panel(progress,"Divider",36,56,648,1.5f,UiFactory.Hex("D7DED2"),false);
+            UiFactory.Panel(progress,"Divider",ContentColumn.Inset,56,ContentColumn.Width,1.5f,UiFactory.Hex("D7DED2"),false);
             boardBand=UiFactory.Band(surface,"Snake board band",268,778,.45f);
-            var boardFrame=UiFactory.Rect(boardBand,"Snake board frame",36,0,648,777.6f);
+            var boardFrame=UiFactory.Rect(boardBand,"Snake board frame",ContentColumn.Inset,0,ContentColumn.Width,777.6f);
             board=CreateBoard(boardFrame,"Snake board",0,0,648,777.6f);board.raycastTarget=true;
             var boardRect=board.rectTransform;
             input=boardRect.gameObject.AddComponent<SnakeInput>();input.CanInput=()=>Interactive;

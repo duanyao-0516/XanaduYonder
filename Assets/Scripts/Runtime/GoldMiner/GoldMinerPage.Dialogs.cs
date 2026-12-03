@@ -9,27 +9,28 @@ namespace XanaduYonder.Runtime.GoldMiner
     {
         private Action modalBack;
 
-        private RectTransform ModalPanel(float width, float height, bool illustrated = false, Color? scrim = null, Action sheetBack = null)
+        private RectTransform ModalPanel(float width, float height, Action sheetBack = null, Action outside = null)
         {
             FlushBeforePause();
             session.Suspend(GoldMinerSuspendReason.BlockingModal);
             input?.ResetGeneration();
             sound?.StopAll();
             CloseModal();
-            var shade = DialogUi.ModalOverlay(view, "Gold Miner modal", scrim);
+            var shade = DialogUi.ModalOverlay(view, "Gold Miner modal");
             modal = shade.rectTransform;
-            DialogOutsideTap.Bind(shade, () => modalBack?.Invoke());
             if (sheetBack != null)
             {
-                var body = DialogSheetLayout.Create(shade, "Gold Miner settings sheet", width, height, sheetBack);
+                var body = DialogSheetLayout.Create(shade, "Gold Miner sheet", width, height, outside ?? sheetBack);
+                StyleDialogSurface(body.GetComponentInParent<DialogSheetLayout>().GetComponent<Image>(), height);
                 modalBack = DialogSheetLayout.AfterClose(body, sheetBack);
                 return body;
             }
+            DialogOutsideTap.Bind(shade, () => modalBack?.Invoke());
             width = Mathf.Min(width, layout.Safe.width - 48);
             height = Mathf.Min(height, layout.Safe.height - 72);
             float left = layout.Safe.center.x - width * .5f, top = layout.Safe.center.y - height * .5f;
-            var panel = illustrated ? ArtPanel(modal, "Dialog panel", left, top, width, height) :
-                DialogCorners.Panel(modal, "Dialog panel", left, top, width, height, DialogUi.Surface, DialogCorners.Surface).rectTransform;
+            var panel = DialogCorners.Panel(modal, "Dialog panel", left, top, width, height, DialogUi.Surface, DialogCorners.Surface).rectTransform;
+            StyleDialogSurface(panel.GetComponent<Image>(), height);
             DialogOutsideTap.Protect(panel);
             return panel;
         }
@@ -49,12 +50,9 @@ namespace XanaduYonder.Runtime.GoldMiner
             return panel;
         }
 
-        private Rect FitHeaderArtwork(RectTransform panel, float width, float height, float top, float bottom)
+        private Rect FitHeaderArtwork(RectTransform panel, float width, float height, float bottom)
         {
-            // A wide phone has less vertical canvas space than the landscape mockup.
-            // Keep the entire image above its caption and below the actual safe top.
-            float panelTop = -panel.anchoredPosition.y;
-            top = Mathf.Max(top, layout.Safe.y + 8 - panelTop);
+            const float top = 8;
             float scale = Mathf.Min(1, Mathf.Max(1, bottom - top) / height);
             width *= scale;
             height *= scale;
@@ -132,40 +130,40 @@ namespace XanaduYonder.Runtime.GoldMiner
             if (run == null) return;
             bool coop = run.Mode == GoldMinerMode.Coop;
             var state = run.Current;
-            var panel = ModalPanel(coop ? 830 : 610, coop ? 520 : 920, illustrated: true);
+            var panel = ModalPanel(coop ? 830 : 610, coop ? 520 : 920, ShowSelection);
             SetGameplayElementsVisible(false, "Mine HUD", "Mine world", "Mine touch hint", "Dynamite P1", "Dynamite P2",
                 "Player badge P1", "Player badge P2", "左半屏点击出钩", "右半屏点击出钩");
             float w = panel.rect.width, h = panel.rect.height;
+            float inset = Mathf.Max(38, w * DialogTypography.ReadingInset / 360f);
             string tip = state.LevelIndex >= 5 ? "留意移动的钻石" : state.LevelIndex >= 3 ? "小鼹鼠会来回跑动" : state.LevelIndex >= 2 ? "钻石价值高，看准再出钩" : "大金块更值钱，回收也更慢";
             if (state.Source != null) tip = coop ? "两人共享炸药，留意本关目标" : "矿场按组变化，留意炸药桶与移动目标";
             if (coop)
             {
-                GoldMinerSceneView.Picture(panel, "Ready miners", art.Get("backgrounds/mode-coop-illustration"), 32, 80, w * .39f, 245);
-                TextLabel(panel, "第 " + state.LevelIndex + " 关", w * .43f, 26, w * .53f, 78, 48, Forest, TextAnchor.MiddleCenter, true);
+                GoldMinerSceneView.Picture(panel, "Ready miners", art.Get("backgrounds/mode-coop-illustration"), 32, 80, w * .39f, 204);
+                TextLabel(panel, "第 " + state.LevelIndex + " 关", inset, 18, w - 2 * inset, 64, 48, Forest, TextAnchor.MiddleLeft, true);
                 ReadyAmounts(panel, state, true, w * .44f, 120, w * .51f, 70);
-                TextLabel(panel, tip, w * .42f, 285, w * .55f, 47, 23, UiFactory.Hex("6B421F"), TextAnchor.MiddleCenter, true);
-                TextLabel(panel, "P1 点击左半屏 · P2 点击右半屏 · " + (state.Source != null ? "40" : "60") + " 秒合力达标", 30, h - 169, w - 60, 40, 22, Forest, TextAnchor.MiddleCenter);
+                TextLabel(panel, tip, inset, 295, w - 2 * inset, 44, 23, UiFactory.Hex("6B421F"), TextAnchor.MiddleLeft, true);
+                TextLabel(panel, "P1 点击左半屏 · P2 点击右半屏 · " + (state.Source != null ? "40" : "60") + " 秒合力达标", inset, h - 169, w - 2 * inset, 40, 22, Forest, TextAnchor.MiddleLeft);
                 var actions = new DialogActionGroup(panel, 30, h - 99, w - 60, 64, 20, columns: 2);
-                actions.Add("返回模式", ShowSelection);
-                actions.Add("开始采矿", () => ContinueRun(true), true);
+                AddMineAction(actions, "返回模式", modalBack);
+                AddMineAction(actions, "开始采矿", DialogSheetLayout.AfterClose(panel, () => ContinueRun(true)), true);
             }
             else
             {
-                var readyArt = FitHeaderArtwork(panel, 450, 300, -150, 152);
+                var readyArt = FitHeaderArtwork(panel, 450, 300, 152);
                 GoldMinerSceneView.Picture(panel, "Ready miner", art.Get("characters/ready-thumbsup-miner-v2"), readyArt.x, readyArt.y, readyArt.width, readyArt.height).raycastTarget = true;
-                TextLabel(panel, "第 " + state.LevelIndex + " 关", 25, 160, w - 50, 105, 66, Forest, TextAnchor.MiddleCenter, true);
+                TextLabel(panel, "第 " + state.LevelIndex + " 关", inset, 160, w - 2 * inset, 105, 66, Forest, TextAnchor.MiddleLeft, true);
                 ReadyAmounts(panel, state, false, 48, 285, w - 96, 86);
                 string tipKey = state.Source != null ? "objects/ore_gold_large" : state.LevelIndex >= 3 ? "characters/mole-idle" : state.LevelIndex >= 2 ? "objects/ore_diamond" : "objects/ore_gold_large";
                 ArtIcon(panel, "Level feature", tipKey, w * .5f - 100, 492, 200, h - 730);
                 if (state.Source == null && state.LevelIndex >= 5) ArtIcon(panel, "Moving diamond", "objects/ore_diamond", w * .5f + 15, 532, 80, 70);
-                TextLabel(panel, tip, 25, h - 231, w - 50, 44, 26, UiFactory.Hex("6B421F"), TextAnchor.MiddleCenter, true);
+                TextLabel(panel, tip, inset, h - 231, w - 2 * inset, 44, 26, UiFactory.Hex("6B421F"), TextAnchor.MiddleLeft, true);
                 var actions = new DialogActionGroup(panel, 48, h - 171, w - 96, 68, 16);
-                actions.Add("开始采矿", () => ContinueRun(true), true);
-                actions.Add("返回模式", ShowSelection);
+                AddMineAction(actions, "开始采矿", DialogSheetLayout.AfterClose(panel, () => ContinueRun(true)), true);
+                AddMineAction(actions, "返回模式", modalBack);
             }
             if (!state.ActiveBuffs.IsEmpty)
-                TextLabel(panel, "补给已生效 · 重试本关仍保留", 28, h - (coop ? 128 : 274), w - 56, 30, 17, Teal, TextAnchor.MiddleCenter);
-            modalBack = ShowSelection;
+                TextLabel(panel, "补给已生效 · 重试本关仍保留", inset, h - (coop ? 128 : 274), w - 2 * inset, 30, 17, Teal, TextAnchor.MiddleLeft);
         }
 
         private void ShowPause()
@@ -183,17 +181,16 @@ namespace XanaduYonder.Runtime.GoldMiner
             }
             if (state.Phase == GoldMinerPhase.Won || state.Phase == GoldMinerPhase.Failed || state.Phase == GoldMinerPhase.Completed)
             { ShowResult(session.GetRunSnapshot()); return; }
-            var panel = ModalPanel(500, 466);
-            float w = panel.rect.width, h = panel.rect.height;
-            float fit = Mathf.Min(1, h / 466);
-            TextLabel(panel, "休息一下", 28, 30 * fit, w - 56, 76 * fit, Mathf.RoundToInt(46 * fit), Forest, TextAnchor.MiddleCenter, true);
-            TextLabel(panel, "游戏已暂停", 28, 106 * fit, w - 56, 42 * fit, Mathf.RoundToInt(24 * fit), UiFactory.Hex("96866A"), TextAnchor.MiddleCenter, true);
-            var actions = new DialogActionGroup(panel, 36, 165 * fit, w - 72, 72 * fit, 16 * fit);
-            actions.Add("继续游戏", () => ContinueRun(false), true);
-            actions.Add("重新开始",
-                () => Confirm("重试本关？", "将恢复本关开始时的资金、矿场和道具。\n本次获得的金额会撤销。", "重试本关", RetryLevel, ShowPause), false);
-            actions.Add("更多选项", ShowPauseOptions);
-            modalBack = () => ContinueRun(false);
+            var panel = ModalPanel(540, 420, () => ContinueRun(false));
+            var rows = new DialogSheetSections(panel, 22, 30, 66, 8);
+            TextLabel(panel, "休息一下", rows.Inset, rows.Reserve(62), rows.Width, 62, 36, Forest, TextAnchor.MiddleLeft, true);
+            rows.Body("游戏已暂停");
+            var actions = rows.ActionGroup(3);
+            AddMineAction(actions, "继续游戏", modalBack, true);
+            AddMineAction(actions, "重新开始", DialogSheetLayout.AfterClose(panel, () =>
+                Confirm("重试本关？", "将恢复本关开始时的资金、矿场和道具。\n本次获得的金额会撤销。", "重试本关", RetryLevel, ShowPause)));
+            AddMineAction(actions, "更多选项", DialogSheetLayout.AfterClose(panel, ShowPauseOptions));
+            rows.Finish();
             Save();
         }
 
@@ -219,8 +216,8 @@ namespace XanaduYonder.Runtime.GoldMiner
                 + (coop ? source ? "两人共同达成目标，炸药共享。" : "两人共同达成目标，炸药各自使用。" : "达成目标后，还能继续赚取资金。"), 22);
             sections.Heading("对局操作");
             var actions = sections.ActionGroup(2);
-            actions.Add("返回大厅", DialogSheetLayout.AfterClose(panel, () => ConfirmExit(lobby)));
-            actions.Add("返回暂停菜单", modalBack, true);
+            AddMineAction(actions, "返回大厅", DialogSheetLayout.AfterClose(panel, () => ConfirmExit(ReturnToLobby)));
+            AddMineAction(actions, "返回暂停菜单", modalBack, true);
             sections.Finish();
         }
 
@@ -253,56 +250,53 @@ namespace XanaduYonder.Runtime.GoldMiner
             bool complete = state.Phase == GoldMinerPhase.Completed;
             bool saveLimit = !failed && AtSourceSaveLimit(run);
             bool coop = run.Mode == GoldMinerMode.Coop;
-            var panel = ModalPanel(coop ? 740 : 636, coop ? 520 : 920, illustrated: true);
+            var panel = ModalPanel(coop ? 740 : 636, coop ? 520 : 920, ShowSelection, outside: CloseModal);
             float w = panel.rect.width, h = panel.rect.height;
-            float titleY = coop ? 86 : 204;
-            float titleHeight = coop ? 70 : 92;
-            float titleX = 20, titleWidth = w - 40;
-            int titleSize = coop ? 44 : 52;
-            if (!failed)
-            {
-                SetGameplayElementsVisible(false, "Mine HUD", "Mine touch hint", "Dynamite P1", "Dynamite P2", "左半屏点击出钩", "右半屏点击出钩");
-                var victoryArt = FitHeaderArtwork(panel, coop ? 300 : 360, coop ? 200 : 260, coop ? -95 : -85, titleY - 8);
-                GoldMinerSceneView.Picture(panel, "Victory badge", art.Get("ui/badge-victory"), victoryArt.x, victoryArt.y, victoryArt.width, victoryArt.height).raycastTarget = true;
-            }
-            else
-            {
-                float artWidth = coop ? 370 : w - 36;
-                float artHeight = artWidth * 1064 / 1478;
-                var failureArt = FitHeaderArtwork(panel, artWidth, artHeight, coop ? -90 : -120, coop ? 172 : 302);
-                float artScale = failureArt.height / artHeight;
-                GoldMinerSceneView.Picture(panel, "Retry miner", art.Get("characters/result-failed-miner-sign-v2"), failureArt.x, failureArt.y, failureArt.width, failureArt.height).raycastTarget = true;
-                titleX = failureArt.x + failureArt.width * .11f;
-                titleWidth = failureArt.width * .78f;
-                titleY = failureArt.y + (coop ? 201 : 325) * artScale;
-                titleHeight = (coop ? 46 : 78) * artScale;
-                titleSize = Mathf.FloorToInt((coop ? 31 : 48) * artScale);
-            }
-            var heading = TextLabel(panel, failed ? "再试一次吧" : saveLimit ? "已达本轮关卡上限" : complete ? "满载而归！" : coop ? "合作过关！" : "顺利过关！", titleX, titleY,
-                titleWidth, titleHeight, titleSize, failed ? UiFactory.Hex("FFF0BC") : Forest, TextAnchor.MiddleCenter, true);
+            float inset = Mathf.Max(38, w * DialogTypography.ReadingInset / 360f);
+            float titleY = failed ? (coop ? 148 : 262) : (coop ? 86 : 204);
+            string title = failed ? "再试一次吧" : saveLimit ? "已达本轮关卡上限" : complete ? "满载而归！" : coop ? "合作过关！" : "顺利过关！";
+            var heading = TextLabel(panel, title, inset, titleY, w - inset * 2, coop ? 70 : 92,
+                coop ? 44 : 52, Forest, TextAnchor.MiddleLeft, true);
             heading.name = "Result heading";
             if (failed)
             {
-                var outline = heading.gameObject.AddComponent<Outline>();
-                outline.effectColor = UiFactory.Hex("5E3416"); outline.effectDistance = new Vector2(2, -2);
+                float artWidth = coop ? 370 : w - 36;
+                float artHeight = artWidth * 1064 / 1478;
+                var artBounds = FitHeaderArtwork(panel, artWidth, artHeight, titleY - 4);
+                var miner = GoldMinerSceneView.Picture(panel, "Retry miner", art.Get("characters/result-failed-miner-sign-v2"),
+                    artBounds.x, artBounds.y, artBounds.width, artBounds.height);
+                miner.raycastTarget = true;
+                var sign = TextLabel(miner.transform, "这次还差一点", artBounds.width * .11f, artBounds.height * .74f,
+                    artBounds.width * .78f, artBounds.height * .2f, Mathf.RoundToInt(artBounds.height * .115f),
+                    UiFactory.Hex("FFF0BC"), TextAnchor.MiddleCenter, true);
+                var outline = sign.gameObject.AddComponent<Outline>();
+                outline.effectColor = UiFactory.Hex("5E3416");
+                outline.effectDistance = new Vector2(2, -2);
             }
-            float subtitleY = failed ? (coop ? 180 : 310) : titleY + (coop ? 65 : 90);
-            TextLabel(panel, failed ? "这次还差一点" : saveLimit ? "本轮进度已保留，可返回模式开始新挑战" : "—  第 " + state.LevelIndex + " 关完成  —", 28, subtitleY, w - 56, failed && coop ? 32 : 40, 25,
-                UiFactory.Hex("7E643D"), TextAnchor.MiddleCenter, true);
+            else
+            {
+                SetGameplayElementsVisible(false, "Mine HUD", "Mine touch hint", "Dynamite P1", "Dynamite P2", "左半屏点击出钩", "右半屏点击出钩");
+                var victoryArt = FitHeaderArtwork(panel, coop ? 300 : 360, coop ? 200 : 260, titleY - 8);
+                GoldMinerSceneView.Picture(panel, "Victory badge", art.Get("ui/badge-victory"), victoryArt.x, victoryArt.y,
+                    victoryArt.width, victoryArt.height).raycastTarget = true;
+                string subtitle = saveLimit ? "本轮进度已保留，可返回模式开始新挑战" : "第 " + state.LevelIndex + " 关完成";
+                TextLabel(panel, subtitle, inset, titleY + (coop ? 65 : 90), w - inset * 2, 40, 25,
+                    UiFactory.Hex("7E643D"), TextAnchor.MiddleLeft, true);
+            }
             float statsY = coop ? (failed ? 225 : 198) : 360;
             var stats = BorderedPanel(panel, "Result amounts", 38, statsY, w - 76, coop ? 86 : 138,
                 UiFactory.Hex("F7EACF"), UiFactory.Hex("DEC99E"), 23, 2);
             LayoutResultAmounts(stats.rectTransform, state, coop);
             if (failed)
-                TextLabel(panel, "还差  " + Math.Max(0, state.Target - state.Cash), 38, coop ? 323 : 522, w - 76, coop ? 62 : 88, 40,
-                    UiFactory.Hex("B97508"), TextAnchor.MiddleCenter, true);
+                TextLabel(panel, "还差  " + Math.Max(0, state.Target - state.Cash), inset, coop ? 323 : 522, w - inset * 2, coop ? 62 : 88, 40,
+                    UiFactory.Hex("B97508"), TextAnchor.MiddleLeft, true);
             else if (coop)
             {
-                TextLabel(panel, "—  本关贡献  —", 38, 291, w - 76, 34, 21, Forest, TextAnchor.MiddleCenter, true);
+                TextLabel(panel, "本关贡献", inset, 291, w - inset * 2, 34, 21, Forest, TextAnchor.MiddleLeft, true);
                 Contribution(panel, 0, 38, 334, (w - 88) * .5f, state.Players[0].LevelCollected);
                 Contribution(panel, 1, w * .5f + 6, 334, (w - 88) * .5f, state.Players[1].LevelCollected);
             }
-            else TextLabel(panel, "本关收获  +" + state.Players[0].LevelCollected, 38, 525, w - 76, 72, 31, Forest, TextAnchor.MiddleCenter, true);
+            else TextLabel(panel, "本关收获  +" + state.Players[0].LevelCollected, inset, 525, w - inset * 2, 72, 31, Forest, TextAnchor.MiddleLeft, true);
             Action next = () =>
             {
                 if (failed) RetryLevel();
@@ -315,17 +309,15 @@ namespace XanaduYonder.Runtime.GoldMiner
             if (coop)
             {
                 var actions = new DialogActionGroup(panel, 38, h - 90, w - 76, 64, 14, columns: 2);
-                actions.Add("返回大厅", lobby);
-                actions.Add(label, next, true);
+                AddMineAction(actions, "返回大厅", DialogSheetLayout.AfterClose(panel, ReturnToLobby));
+                AddMineAction(actions, label, DialogSheetLayout.AfterClose(panel, next), true);
             }
             else
             {
                 var actions = new DialogActionGroup(panel, 68, h - 230, w - 136, 84, 20);
-                actions.Add(label, next, true);
-                actions.Add("返回大厅", lobby);
+                AddMineAction(actions, label, DialogSheetLayout.AfterClose(panel, next), true);
+                AddMineAction(actions, "返回大厅", DialogSheetLayout.AfterClose(panel, ReturnToLobby));
             }
-            modalBack = ShowSelection;
-            DialogOutsideTap.Bind(modal.GetComponent<Image>(), CloseModal);
         }
 
         private void LayoutResultAmounts(RectTransform container, GoldMinerState state, bool coop)
@@ -402,31 +394,28 @@ namespace XanaduYonder.Runtime.GoldMiner
             var panel = Dialog(title, detail, 143, out float top);
             float w = panel.rect.width;
             var actions = new DialogActionGroup(panel, 38, top, w - 76, 64, 15);
-            actions.Add("取消", () => { CloseModal(); cancel(); });
-            actions.Add(actionLabel, () => { CloseModal(); action(); }, destructive: true);
+            AddMineAction(actions, "取消", () => { CloseModal(); cancel(); }, true);
+            AddMineAction(actions, actionLabel, () => { CloseModal(); action(); });
             modalBack = cancel;
         }
 
-        private void ConfirmExit(Action destination)
+        private void ConfirmExit(Action destination, Action cancel = null)
         {
-            bool toLobby = destination == lobby;
+            bool toLobby = destination == (Action)ReturnToLobby;
             var panel = ModalPanel(layout.Cooperative ? 650 : 636, 440);
             float w = panel.rect.width, h = panel.rect.height;
             TextLabel(panel, toLobby ? "返回大厅？" : "返回模式选择？", 28, 28, w - 56, 82, 48, Forest, TextAnchor.MiddleCenter, true);
             TextLabel(panel, "本局进度会自动保存", 32, 130, w - 64, 52, 29, Forest, TextAnchor.MiddleCenter);
             var actions = new DialogActionGroup(panel, 38, h - 208, w - 76, 80, 18);
-            actions.Add(toLobby ? "继续游戏" : "返回商店", () =>
+            bool returnToShop = !toLobby || renderedPhase == GoldMinerPhase.Shop;
+            AddMineAction(actions, returnToShop ? "返回商店" : "继续游戏", () =>
             {
-                if (toLobby) ContinueRun(false);
+                if (cancel != null) cancel();
+                else if (toLobby) ContinueRun(false);
                 else RebuildRun();
             }, true);
-            actions.Add(toLobby ? "返回大厅" : "返回模式", () =>
-            {
-                Save();
-                if (SaveError != null) { ShowOperationError(() => ConfirmExit(destination)); return; }
-                destination();
-            }, false);
-            modalBack = toLobby ? (Action)ShowPauseOptions : RebuildRun;
+            AddMineAction(actions, toLobby ? "返回大厅" : "返回模式", destination, false);
+            modalBack = cancel ?? (toLobby ? (Action)ShowPauseOptions : RebuildRun);
         }
 
         private void ShowWaiting(string text)
@@ -438,12 +427,17 @@ namespace XanaduYonder.Runtime.GoldMiner
 
         private void ShowOperationError(Action retry, bool returnToLobby = false, string detail = null)
         {
-            var panel = Dialog("暂时无法继续", detail ?? message ?? "屏幕切换尚未完成，请重试。", 58, out float top);
+            ShowErrorDialog(detail ?? message ?? "屏幕切换尚未完成，请重试。", retry,
+                returnToLobby ? "返回大厅" : "返回模式", returnToLobby ? (Action)ReturnToLobby : ShowSelection);
+        }
+
+        private void ShowErrorDialog(string detail, Action retry, string cancelLabel, Action cancel)
+        {
+            var panel = Dialog("暂时无法继续", detail, 58, out float top);
             float w = panel.rect.width;
-            Action cancel = returnToLobby ? lobby : ShowSelection;
             var actions = new DialogActionGroup(panel, 28, top, w - 56, 58, 16, columns: 2);
-            actions.Add(returnToLobby ? "返回大厅" : "返回模式", cancel);
-            actions.Add("重试", retry, true);
+            AddMineAction(actions, cancelLabel, cancel);
+            AddMineAction(actions, "重试", retry, true);
             modalBack = cancel;
         }
 

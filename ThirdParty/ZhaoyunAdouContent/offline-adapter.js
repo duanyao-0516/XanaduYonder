@@ -86,11 +86,23 @@
     ['WeaponIntroDialog','HbyZPlGGQuCLkT5uT4N45g','bg','xBtn'],
     ['WeaponResetTipDialog','5RzulNRRSKGl76pRvOidug','bg']
   ];
+  const closeDialog = I.SceneMgr.prototype.yo;
+  I.SceneMgr.prototype.yo = function(name, ...args) {
+    return XanaduGameDialogSheets.finish(this.ho.get(name), () => closeDialog.call(this, name, ...args));
+  };
   for (const [name, id, scrimName, cancelButton] of canvasCards) {
-    wrap(Laya.ClassUtils.getClass(id).prototype, 'onOpened', function () {
+    wrap(Laya.ClassUtils.getClass(id).prototype, 'onOpened', function (data) {
+      const dismiss = cancelButton
+        ? () => this[cancelButton].event(Laya.Event.CLICK, new Laya.Event())
+        : () => I.SceneMgr.instance().yo(name);
+      let scrim = scrimName && this.getChildByName(scrimName);
+      const sheetBack = XanaduGameDialogSheets.mount(this, name, data, scrim, dismiss);
+      if (sheetBack) {
+        canvasBack.set(this, sheetBack);
+        return;
+      }
       window.XanaduGameSettings.formatCanvasDialog(this);
       if (scrimName && canvasBack.has(this)) return;
-      let scrim = scrimName && this.getChildByName(scrimName);
       if (!scrim) {
         // The replacement picker fits its content. Its backdrop is a sibling so it
         // can receive touches outside that content-sized dialog.
@@ -112,9 +124,6 @@
           scrim.destroy();
         });
       }
-      const dismiss = cancelButton
-        ? () => this[cancelButton].event(Laya.Event.CLICK, new Laya.Event())
-        : () => I.SceneMgr.instance().yo(name);
       canvasBack.set(this,dismiss);
       if (scrim.bgColor === '#000000') scrim.alpha = .4;
       if (!scrim.hasListener(Laya.Event.CLICK)) {
@@ -444,7 +453,7 @@
     document.getElementById('xanadu-personal-rank')?.remove();
     const game=I.DataMgr.instance(),player=game.player;
     const prior=I.RankDataMgr.instance().R0(player.lastStar),entry=game.rank.I0.get(prior.rank);
-    const panel=document.createElement('div');panel.id='xanadu-personal-rank';panel.className='xy-dialog xanadu-local-panel';
+    const panel=document.createElement('div');panel.id='xanadu-personal-rank';panel.className='xy-dialog xy-sheet xanadu-local-panel xanadu-settings';
     panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','个人段位');
     const box=document.createElement('section'),title=document.createElement('h2'),description=document.createElement('p'),message=document.createElement('p');
     title.textContent='个人段位';description.textContent='当前段位：'+game.rank.iL.rank+' · '+game.rank.iL.level+'星。对手为本机 AI，进度保存在本机。';
@@ -457,8 +466,9 @@
       if(!result.ok){message.textContent='保存失败，奖励尚未领取：'+result.error;return;}
       message.textContent='已领取'+entry.reward+'金币';const main=I.SceneMgr.instance().co('MainScene');if(main&&main.goldTxt)main.goldTxt.text=player.gold.toString();state();
     });
-    const close=document.createElement('button');close.type='button';close.className='xy-secondary';close.textContent='返回游戏';close.addEventListener('click',()=>panel.remove());
-    XanaduDialogs.bindBackdrop(panel,()=>panel.remove());
+    const close=document.createElement('button');close.type='button';close.className='xy-secondary';close.textContent='返回游戏';const dismiss=()=>XanaduDialogs.finishSheet(panel,()=>panel.remove());
+    close.addEventListener('click',dismiss);
+    XanaduDialogs.bindBackdrop(panel,dismiss);
     const actions=document.createElement('div');actions.className='xy-action-group xy-action-stack';
     actions.append(reward,message,close);box.append(title,description,actions);panel.append(box);document.body.append(panel);
   }

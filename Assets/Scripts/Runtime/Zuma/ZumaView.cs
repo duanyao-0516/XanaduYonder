@@ -25,6 +25,7 @@ namespace XanaduYonder.Runtime.Zuma
         private Text sheetWarning;
         internal Action DismissOutside;
         public ZumaTouchInput Touch { get; private set; }
+        internal RectTransform CurrentDialog => dialog;
         public bool HasDialog { get { return dialog!=null; } }
         private sealed class Floating { public ZumaBitmapText Text;public float X,Y,Age; }
 
@@ -50,7 +51,7 @@ namespace XanaduYonder.Runtime.Zuma
             balls.Clear();shadows.Clear();bullets.Clear();particles.Clear();dots.Clear();dotShadows.Clear();floats.Clear();Touch=null;
             warning.transform.SetAsLastSibling();
         }
-        public void ShowSelection(string id,string difficulty,ZumaRecord record,Action back,Action previous,Action play,Action nextMap,Action<int> selectDifficulty,Action resume,Action help)
+        public void ShowSelection(string id,string difficulty,ZumaRecord record,Action back,Action previous,Action play,Action nextMap,Action<int> selectDifficulty,Action help)
         {
             Clear();var menu=assets.Texture("Images/menu");var map=assets.Map(id);
             ZumaArt.Image(content,"Sky",menu,new Rect(0,1442,1280,250),0,0,1280,250);
@@ -59,25 +60,34 @@ namespace XanaduYonder.Runtime.Zuma
             // Crop the original preview region so its geometry stays unchanged.
             ZumaArt.Image(content,"Map preview",thumbnail,new Rect(0,0,476,305),418,347.5f,476,305);
             ZumaArt.Image(content,"Gauntlet temple",menu,new Rect(1282,1440,1280,720),0,0,1280,720);
-            DialogUi.ActionButton(content, "上一关", 426, 663, 139, 52, previous, false, 23);
-            DialogUi.ActionButton(content, "开始", 576, 663, 157, 52, play, true);
-            DialogUi.ActionButton(content, "下一关", 745, 663, 141, 52, nextMap, false, 23);
-            var labels = new[] { "兔子", "雄鹰", "美洲豹", "太阳神" };
+            void OriginalButton(string label, Rect source, float x, float y, Action action, bool selected = false)
+            {
+                var button = ZumaArt.Button(content, menu, source, x, y, source.width, source.height, action);
+                button.name = label;
+                button.Select(selected);
+                MenuAccessibilityDetails.Set(button, label, "", selected);
+            }
+            OriginalButton("主菜单", new Rect(1280, 2160, 211, 84), 172, 632, back);
+            OriginalButton("上一张地图", new Rect(1924, 2260, 139, 48), 426, 667, previous);
+            OriginalButton("开始游戏", new Rect(1922, 2210, 157, 49), 576, 667, play);
+            OriginalButton("下一张地图", new Rect(1922, 2161, 141, 48), 745, 667, nextMap);
+            var sources = new[] { new Rect(1608, 2336, 328, 63), new Rect(1538, 2399, 258, 49),
+                new Rect(1485, 2448, 205, 43), new Rect(1439, 2491, 159, 53) };
             var positions = new[] { new Vector2(470, 270), new Vector2(504, 196), new Vector2(530, 124), new Vector2(554, 45) };
-            for (int i = 0; i < positions.Length; i++)
+            for (int i = 0; i < sources.Length; i++)
             {
                 int index = i;
-                float width = 2 * (640 - positions[i].x);
-                DialogUi.ActionButton(content, labels[i], positions[i].x, positions[i].y, width, 54,
-                    () => selectDifficulty(index), difficulty == ZumaSaveData.DifficultyIds[i], 23);
+                OriginalButton(ZumaHelpContent.Difficulties[i].Chinese, sources[i], positions[i].x, positions[i].y,
+                    () => selectDifficulty(index), difficulty == ZumaSaveData.DifficultyIds[i]);
             }
             ZumaArt.Text(content,assets,"cancun10","BEST SCORE:",924,632,212,40,Color.white);
             ZumaArt.Text(content,assets,"cancun10",record.BestScore.ToString(),1140,632,140,40,ZumaArt.Gold);
             ZumaArt.Text(content,assets,"cancun10","BEST TIME:",924,686,212,40,Color.white);
             ZumaArt.Text(content,assets,"cancun10",FormatTime(record.BestTimeSeconds),1140,686,140,40,ZumaArt.Gold);
-            DialogUi.ActionButton(content,"‹ 返回大厅",24,24,174,56,back);
-            DialogUi.ActionButton(content,"玩法说明",210,24,174,56,help);
-            if(resume!=null) DialogUi.ActionButton(content,"继续对局",940,40,276,64,resume,true);
+            var home = UiFactory.IconButton(content, UiIconKind.Home, 34, 24, 58, 58, back);
+            var book = UiFactory.IconButton(content, UiIconKind.Book, 160, 24, 58, 58, help);
+            GameNavigationTarget.BindMenuAction(home, "返回大厅", new Rect(0, 0, 126, 160));
+            GameNavigationTarget.BindMenuAction(book, "玩法说明", new Rect(126, 0, 160, 160));
         }
         public void ShowGame(ZumaLevelDefinition definition,ZumaSnapshot snapshot,Action pause,Action swap)
         {
@@ -237,23 +247,33 @@ namespace XanaduYonder.Runtime.Zuma
                 var c=f.Text.color;c.a=Mathf.Clamp01(1.4f-f.Age);f.Text.color=c;
             }
         }
-        public RectTransform Dialog(string title, float width = 605, float height = 484, Action sheetBack = null, Action outside = null)
+        public RectTransform Dialog(string title, float width = 605, float height = 484, Action sheetBack = null, bool showSettingsWarning = false,
+            string decisionText = null, float decisionTop = 122, float decisionHeight = 118)
         {
             CloseDialog();
             dialog = DialogUi.ModalOverlay(root, "Dialog input blocker").rectTransform;
-            DialogOutsideTap.Bind(dialog.GetComponent<Image>(), outside ?? DismissOutside);
             if (sheetBack != null)
             {
-                var body = DialogSheetLayout.Create(dialog.GetComponent<Image>(), "Zuma settings sheet", width, height, sheetBack);
-                UiFactory.Label(body, title, 32, 20, width - 64, 62, 34, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-                sheetWarning = UiFactory.Label(body, warning.text, 32, 76, width - 64, 50, 19,
-                    DialogUi.Destructive, TextAnchor.MiddleLeft);
-                warning.enabled = false;
+                var body = DialogSheetLayout.Create(dialog.GetComponent<Image>(), "Zuma sheet", width, height, sheetBack);
+                if (title != null) SheetHeading(body, title, 1);
+                if (showSettingsWarning)
+                {
+                    sheetWarning = UiFactory.Label(body, warning.text, 32, 76, width - 64, 50, 19,
+                        DialogUi.Destructive, TextAnchor.MiddleLeft);
+                    warning.enabled = false;
+                }
                 return body;
             }
+            DialogOutsideTap.Bind(dialog.GetComponent<Image>(), DismissOutside);
             var panel = DialogCorners.Panel(dialog, "Zuma dialog", (1280 - width) / 2, (720 - height) / 2, width, height, DialogUi.Surface, DialogCorners.Surface);
             panel.raycastTarget = true;
-            UiFactory.Label(panel.transform, title, 32, 32, width - 64, 62, 34, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
+            var heading = UiFactory.Label(panel.transform, title, 32, 32, width - 64, 62, 34, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
+            if (decisionText != null)
+            {
+                var body = UiFactory.Label(panel.transform, decisionText, 55, decisionTop, width - 110, decisionHeight,
+                    22, UiFactory.Ink, TextAnchor.MiddleCenter);
+                DialogTypography.AlignDecisionText(heading, body);
+            }
             warning.transform.SetAsLastSibling();
             return panel.rectTransform;
         }
@@ -268,12 +288,16 @@ namespace XanaduYonder.Runtime.Zuma
             UnityEngine.Object.Destroy(dialog.gameObject);
             dialog = null;
         }
+        public bool DismissSheet()
+        {
+            return dialog != null && dialog.GetComponentInChildren<DialogSheetLayout>() != null &&
+                dialog.GetComponent<DialogOutsideTap>().Dismiss();
+        }
         public void ShowHelp(Action close)
         {
             CloseDialog();
             dialog = DialogUi.ModalOverlay(root, "Zuma help").rectTransform;
-            DialogOutsideTap.Bind(dialog.GetComponent<Image>(), close);
-            new ZumaHelpView(dialog,close);
+            new ZumaHelpView(dialog.GetComponent<Image>(), close);
             warning.transform.SetAsLastSibling();
         }
         public void StandardButton(Transform parent,string title,float x,float y,float width,float height,Action action)
@@ -281,46 +305,51 @@ namespace XanaduYonder.Runtime.Zuma
             var button=ZumaArt.Button(parent,assets.Texture("Images/menu"),new Rect(0,532,180,72),x,y,width,height,action,true);
             ZumaArt.Text(button.transform,assets,"cancun10",title,5,(height-30)/2,width-10,36,ZumaArt.Gold,true);
         }
-        public void Chinese(Transform parent,string value,float x,float y,float w,float h,int size=22)
-        { UiFactory.Label(parent,value,x,y,w,h,size,UiFactory.Ink,TextAnchor.MiddleCenter); }
+        private static void SheetHeading(RectTransform panel, string title, int scale)
+        {
+            var heading = UiFactory.Label(panel, title, 32 * scale, 20 * scale, panel.rect.width - 64 * scale,
+                62 * scale, 34 * scale, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            panel.GetComponentInParent<DialogTypography>().SetHeading(heading);
+        }
+
         public void Stats(ZumaSnapshot state, Action acknowledge, Action details, Action inspect)
         {
-            var panel = Dialog(state.Phase == "won" ? "关卡完成" : "本局结束", outside: inspect);
-            UiFactory.Label(panel, "本局得分", 32, 109, 541, 42, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
-            UiFactory.Label(panel, state.Score.ToString(), 32, 152, 541, 88, 50, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
-            var actions = new DialogActionGroup(panel, 65, 270, 475, 72, 20);
-            actions.Add("成绩明细", details);
-            actions.Add("完成", acknowledge, true);
+            var panel = Dialog(null, sheetBack: inspect);
+            DialogSheetLayout.DrawSampledContent(panel, scale =>
+            {
+                SheetHeading(panel, state.Phase == "won" ? "关卡完成" : "本局结束", scale);
+                var scores = new DialogMetricTable(panel, 34 * scale, panel.rect.width - 68 * scale, 24 * scale, 16 * scale, 8 * scale, 54 * scale);
+                scores.Add("本局得分", state.Score.ToString());
+                var actions = new DialogActionGroup(panel, 34 * scale, 0, panel.rect.width - 68 * scale, 74 * scale, 14 * scale, fontSize: 25 * scale, unitScale: scale);
+                actions.Add("成绩明细", DialogSheetLayout.AfterClose(panel, details));
+                actions.Add("完成", DialogSheetLayout.AfterClose(panel, acknowledge), true);
+                panel.GetComponentInParent<DialogTypography>().FitContent(() =>
+                {
+                    float bottom = actions.FitCaptions(scores.Layout(100 * scale) + 22 * scale);
+                    DialogSheetLayout.SetContentHeight(panel, bottom + 28 * scale);
+                });
+            });
         }
 
         public void StatsDetails(ZumaSnapshot state, Action back)
         {
-            var panel = Dialog("成绩明细", 726);
+            var panel = Dialog(null, 726, sheetBack: back);
             var names = new[] { "得分", "连击次数", "金币", "最高连续奖励", "最高连击", "挑战用时", "目标用时" };
             var values = new[] { state.Score.ToString(), state.TotalCombos.ToString(), state.TotalCoins.ToString(),
                 state.MaxChainBonus.ToString(), state.MaxCombo.ToString(), FormatTime(state.PlayTicks / 60), FormatTime(state.AceTimeSeconds) };
-            var viewport = UiFactory.Rect(panel, "Score details viewport", 38, 115, 650, 227);
-            var surface = viewport.gameObject.AddComponent<Image>();
-            surface.color = Color.clear;
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var content = UiFactory.Rect(viewport, "Score details", 0, 0, 650, 227);
-            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
-            scroll.viewport = viewport;
-            scroll.content = content;
-            scroll.horizontal = false;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            var leftColumn = UiFactory.Rect(content, "Left score table", 0, 0, 306, 227);
-            var rightColumn = UiFactory.Rect(content, "Right score table", 343, 0, 306, 227);
-            var left = new DialogMetricTable(leftColumn, 0, 306, minRowHeight: 46);
-            var right = new DialogMetricTable(rightColumn, 0, 306, minRowHeight: 46);
-            for (int i = 0; i < names.Length; i++) (i < 4 ? left : right).Add(names[i], values[i]);
-            panel.GetComponentInParent<DialogTypography>().FitContent(() =>
+            DialogSheetLayout.DrawSampledContent(panel, scale =>
             {
-                float height = Mathf.Max(left.Layout(0), right.Layout(0));
-                content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Max(height, viewport.rect.height));
-                scroll.vertical = surface.raycastTarget = height > viewport.rect.height;
+                SheetHeading(panel, "成绩明细", scale);
+                var table = new DialogMetricTable(panel, 41 * scale, 644 * scale, 24 * scale, 16 * scale, 8 * scale, 46 * scale);
+                for (int i = 0; i < names.Length; i++) table.Add(names[i], values[i]);
+                var actions = new DialogActionGroup(panel, 41 * scale, 0, 644 * scale, 74 * scale, 12 * scale, fontSize: 25 * scale, unitScale: scale);
+                actions.Add("返回成绩", DialogSheetLayout.AfterClose(panel, back), true);
+                panel.GetComponentInParent<DialogTypography>().FitContent(() =>
+                {
+                    float bottom = actions.FitCaptions(table.Layout(108 * scale) + 22 * scale);
+                    DialogSheetLayout.SetContentHeight(panel, bottom + 28 * scale);
+                });
             });
-            DialogUi.ActionButton(panel, "返回成绩", 66, 362, 594, 72, back, true);
         }
         private static Color BallTint(int color)
         {

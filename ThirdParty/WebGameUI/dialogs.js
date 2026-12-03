@@ -3,6 +3,25 @@
   'use strict';
   const finishing = new WeakMap();
   const cancellations = new WeakMap();
+  function readingHeader(button, scroller) {
+    const header = button.parentElement;
+    let observer;
+    const update = () => {
+      button.hidden = scroller.scrollHeight <= scroller.clientHeight + 1;
+    };
+    return enabled => {
+      observer?.disconnect();
+      header.classList.toggle('xy-reading-header', enabled);
+      if (!enabled) {
+        button.hidden = false;
+        return;
+      }
+      update();
+      observer ??= new ResizeObserver(update);
+      observer.observe(scroller);
+      for (const child of scroller.children) observer.observe(child);
+    };
+  }
   function bindBackdrop(layer, dismiss) {
     cancellations.set(layer, dismiss);
     let pointer = null;
@@ -68,5 +87,5 @@
     if (!finishing.has(visible)) cancellations.get(visible)();
     return true;
   }
-  window.XanaduDialogs = Object.freeze({bindBackdrop, finishSheet, reset, dismissTop, durationMs});
+  window.XanaduDialogs = Object.freeze({bindBackdrop, readingHeader, finishSheet, reset, dismissTop, durationMs});
 })();

@@ -350,24 +350,28 @@ namespace XanaduYonder.EditorTools
             Set(shell, "frame", root);
             Set(shell, "canvasRoot", root);
             Set(shell, "data", new SaveData());
-            void CloseHost() => Invoke(shell, "CloseModal");
+            void CloseHost()
+            {
+                var attempt = Get<JumpGame>(page, "game");
+                string before = JsonUtility.ToJson(attempt.GetSnapshot());
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(shell, "modal").transform, "回到同一跳台并保留进度",
+                    () => Get<GameObject>(shell, "modal") == null && JsonUtility.ToJson(attempt.GetSnapshot()) == before);
+            }
+            void Present(string title, string message, string primary, Action action, string secondary, Action cancel, Action outside, bool sheet, bool rules = false)
+            {
+                dialog = title;
+                Invoke(shell, "ShowMessageDialog", title, message, primary, action, secondary, cancel, false, outside, sheet, rules);
+                var owner = Get<GameObject>(shell, "modal");
+                onOutside = outside == null ? null : (Action)(() => DialogScreenshotAudit.TapBackdrop(owner.transform,
+                    "回看原跳跃终局", () => Get<GameObject>(shell, "modal") == null));
+            }
             page.Initialize(root, () => { }, () =>
                 typeof(AppController).GetMethod("OpenSettings", Private, null, new[] { typeof(Action) }, null)
                     .Invoke(shell, new object[] { (Action)(() => { }) }),
                 () => Get<GameObject>(shell, "modal") == null, () => false, () => false, feedback, _ => { },
-                (title, message, primary, action, secondary, cancel, outside) =>
-                {
-                    dialog = title;
-                    Invoke(shell, "ShowMessageDialog", title, message, primary, action, secondary, cancel, false, outside);
-                    var owner = Get<GameObject>(shell, "modal");
-                    onOutside = outside == null ? null : (Action)(() =>
-                    {
-                        var graphic = owner.GetComponentInChildren<DialogBackdrop>();
-                        var hit = new RaycastResult { gameObject = graphic == null ? owner : graphic.gameObject };
-                        owner.GetComponent<DialogOutsideTap>().OnPointerClick(new PointerEventData(EventSystem.current)
-                            { pointerPressRaycast = hit, pointerCurrentRaycast = hit });
-                    });
-                });
+                (title, body, yes, confirm, no, cancel, outside) => Present(title, body, yes, confirm, no, cancel, outside, false),
+                (title, body, yes, confirm, no, cancel, outside) => Present(title, body, yes, confirm, no, cancel, outside, true),
+                (title, body, yes, confirm, no, cancel) => Present(title, body, yes, confirm, no, cancel, null, true, true));
             Set(page, "store", null);
             Set(page, "game", new JumpGame(123));
             Set(page, "data", new JumpSaveData { Game = new JumpGame(123).GetSnapshot() });
@@ -375,6 +379,7 @@ namespace XanaduYonder.EditorTools
             {
                 page.Enter();
                 var nav = root.Find("Jump navigation");
+                GamePageColumnChecks.Aligned(nav.Find("Home button"), root.Find("Jump stage/3D play area"), nav.Find("Settings button"));
                 var restart = Icon(nav, UiIconKind.Restart);
                 var book = Icon(nav, UiIconKind.Book);
                 f.Click((RectTransform)restart.transform);
@@ -437,11 +442,41 @@ namespace XanaduYonder.EditorTools
             Set(page, "openSettings", (Action)(() => settings++)); Set(page, "setStatus", (Action<string>)(_ => { }));
             Set(page, "soundEnabled", (Func<bool>)(() => false)); Set(page, "hapticsEnabled", (Func<bool>)(() => false));
             Set(page, "feedback", root.gameObject.AddComponent<GameFeedback>());
-            Invoke(page, "BuildGame"); Invoke(page, "BuildSelection");
+            Invoke(page, "BuildSelection");
             try
             {
                 page.Enter();
+                Require(Get<GameObject>(page, "gameRoot") == null, "The first level selector does not construct a board");
                 f.Capture("sudoku-selection");
+                var selector = Get<GameObject>(page, "selectionRoot");
+                GamePageColumnChecks.NavigationTargets(Icon(selector.transform, UiIconKind.Home), Icon(selector.transform, UiIconKind.Book),
+                    Icon(selector.transform, UiIconKind.Settings));
+                f.Click((RectTransform)Icon(selector.transform, UiIconKind.Book).transform);
+                f.Capture("sudoku-first-selection-rules");
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(page, "dialog").transform, "返回首次选关页",
+                    () => Get<GameObject>(page, "dialog") == null && selector.activeSelf && Get<GameObject>(page, "gameRoot") == null);
+                var opener = Icon(selector.transform, UiIconKind.Book);
+                DialogSheetGeometryChecks.CompleteRetiredSheets(root);
+                Require(EventSystem.current.currentSelectedGameObject == opener.gameObject, "Closing Sudoku rules restores the actual rules opener.");
+                ExecuteEvents.Execute(opener.gameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
+                var reopened = Get<GameObject>(page, "dialog");
+                Require(reopened != null && reopened.GetComponent<DialogFocusScope>() != null && !Get<SudokuDifficultyDropdown>(page, "difficultyDropdown").IsExpanded,
+                    "Keyboard Submit reopens the same rules panel without opening the difficulty dropdown.");
+                page.Back();
+                DialogSheetGeometryChecks.CompleteRetiredSheets(root);
+                var oldSlot = profile.CreateGame(puzzle);
+                profile.Slots[0] = oldSlot;
+                Invoke(page, "RefreshSelection");
+                Require(Get<Text>(page, "resumeLabel").text == "继续 · 第 1 关" &&
+                    Get<Text>(page, "selectionSummary").text.Contains("第 1 关进行中"),
+                    "The selector displays the same saved game as the replacement confirmation");
+                Invoke(page, "SelectLevel", 2);
+                f.Capture("sudoku-first-selection-replace");
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(page, "dialog").transform, "保留旧对局并返回选关",
+                    () => Get<GameObject>(page, "dialog") == null && selector.activeSelf &&
+                        Get<GameObject>(page, "gameRoot") == null && profile.Slots[0] == oldSlot);
+                profile.Slots[0] = null;
+                Invoke(page, "RefreshSelection");
                 var previousPage = Get<Button>(page, "previousPage");
                 var nextPage = Get<Button>(page, "nextPage");
                 foreach (var turn in new[] { previousPage, nextPage })
@@ -479,6 +514,9 @@ namespace XanaduYonder.EditorTools
                 f.Click((RectTransform)Icon(selection.transform, UiIconKind.Settings).transform);
                 Require(settings == 1, "Sudoku shared settings opens");
                 Invoke(page, "StartLevel", puzzle, true);
+                var active = Get<GameObject>(page, "gameRoot").transform;
+                GamePageColumnChecks.NavigationTargets(Icon(active, UiIconKind.Back), Icon(active, UiIconKind.Restart),
+                    Icon(active, UiIconKind.Book), Icon(active, UiIconKind.Settings));
                 session = Get<SudokuSession>(page, "session");
                 int empty = 0, first = -1;
                 for (int i = 0; i < 81; i++) if (!session.Game.IsGiven(i)) { empty++; if (first < 0) first = i; }
@@ -494,9 +532,13 @@ namespace XanaduYonder.EditorTools
                 f.Click((RectTransform)Get<Button>(page, "pencilButton").transform);
                 Invoke(page, "Number", puzzle.Solution[first]);
                 Require(session.Game.NotesAt(first) != 0, "Pencil icon writes candidate");
+                var note = Get<Image[,]>(Get<SudokuBoardView>(page, "board"), "noteBackings")[first, puzzle.Solution[first] - 1];
+                Require(note != null && note.gameObject.activeSelf && note.GetComponentInChildren<Text>().text == puzzle.Solution[first].ToString(),
+                    "First pencil input creates the visible candidate for the selected cell");
                 CheckCounter(page, 0, empty, "candidate not filled");
                 f.Click((RectTransform)Get<Button>(page, "pencilButton").transform);
                 Invoke(page, "Number", puzzle.Solution[first] % 9 + 1);
+                Require(!note.gameObject.activeSelf, "Entering a value hides the previous candidate");
                 CheckCounter(page, 1, empty - 1, "incorrect entry remains an occupied editable cell");
                 Invoke(page, "StartLevel", puzzle, true);
                 session = Get<SudokuSession>(page, "session");
@@ -510,18 +552,17 @@ namespace XanaduYonder.EditorTools
                 f.Click((RectTransform)rules.transform);
                 var overlay = Get<GameObject>(page, "dialog");
                 Require(overlay != null, "Rules icon opens a dialog");
+                DialogSheetGeometryChecks.CompletePresentation(overlay.transform);
                 Require(overlay.GetComponent<Image>().color.a > 0 && overlay.GetComponent<Image>().color.a < 1, "Rules backdrop is translucent");
-                var panel = (RectTransform)overlay.transform.Find("Sudoku dialog");
-                Require(panel.rect.width < f.Root.rect.width && panel.rect.height < f.Root.rect.height, "Rules panel fits within visible game");
-                Require(Vector2.Distance(Center(panel), Center(f.Root)) < .1f, "Rules dialog centered");
+                var sheet = overlay.GetComponentInChildren<DialogSheetLayout>();
+                Require(sheet != null && sheet.Content.name == "Sudoku dialog", "Rules use the common bottom sheet.");
                 session.Tick(5);
                 Require(session.Paused && session.ElapsedSeconds == seconds, "Rules pause game time");
-                var restart = Icon(game.transform, UiIconKind.Restart);
                 Require(!Get<CanvasGroup>(page, "gameInput").interactable, "Modal disables underlying keyboard navigation");
                 f.Capture("sudoku-help");
-                f.Click((RectTransform)restart.transform);
-                Require(Get<GameObject>(page, "dialog") == null && Get<SudokuSession>(page, "session") == session &&
-                    session.CanPlay && session.ElapsedSeconds == seconds, "Outside tap resumes the original puzzle without activating restart");
+                DialogScreenshotAudit.TapBackdrop(overlay.transform, "恢复原题与原计时", () =>
+                    Get<GameObject>(page, "dialog") == null && Get<SudokuSession>(page, "session") == session &&
+                    session.CanPlay && session.ElapsedSeconds == seconds);
                 f.Click((RectTransform)rules.transform);
                 overlay = Get<GameObject>(page, "dialog");
                 Button close = null;
@@ -564,6 +605,11 @@ namespace XanaduYonder.EditorTools
                 var overlay = Get<GameObject>(page, "dialog");
                 Require(overlay != null, "First quick-mode use opens help");
                 f.Capture("sudoku-dialog-quick-input-help");
+                DialogScreenshotAudit.TapBackdrop(overlay.transform, "保留普通输入与选中格", () =>
+                    Get<GameObject>(page, "dialog") == null && !session.Controls.Quick && session.Controls.SelectedCell == given);
+                PlayerPrefs.DeleteKey(helpKey);
+                f.Click(quick);
+                overlay = Get<GameObject>(page, "dialog");
                 Button enable = null;
                 foreach (var button in overlay.GetComponentsInChildren<Button>())
                     if (button.GetComponentInChildren<Text>().text == "开启") enable = button;
@@ -646,9 +692,11 @@ namespace XanaduYonder.EditorTools
                     f.Click((RectTransform)FindCaption(root, "更多操作").transform);
                     Require(FindCaption(root, "重玩") != null, "A completed ordinary level exposes its own actions");
                     f.Capture("sudoku-dialog-result-actions");
-                    f.Click((RectTransform)FindCaption(root, "返回结算").transform);
+                    DialogScreenshotAudit.TapBackdrop(Get<GameObject>(page, "dialog").transform,
+                        "返回同一结算", () => FindCaption(root, "查看盘面") != null && !session.CanPlay);
                 }
-                f.Click((RectTransform)FindCaption(root, "查看盘面").transform);
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(page, "dialog").transform, "回看同一终盘", () =>
+                    Get<GameObject>(page, "dialog") == null && Get<SudokuSession>(page, "session") == session && !session.CanPlay);
                 f.Capture(name + "-inspect");
                 f.CheckReviewLayout(root);
                 f.Click((RectTransform)FindCaption(root, "查看结算").transform);
@@ -717,12 +765,6 @@ namespace XanaduYonder.EditorTools
                 Invoke(shell, "CloseModal");
                 layer = null; panel = null;
             }
-            RectTransform Open(string title, float height, Action back)
-            {
-                panel = (RectTransform)Invoke(shell, "OpenSheepModal", title, height, back);
-                layer = Get<GameObject>(shell, "modal");
-                return panel;
-            }
             RectTransform OpenSheet(string title, float height, Action back)
             {
                 panel = (RectTransform)Invoke(shell, "CreateSheet", title, height, back);
@@ -748,7 +790,9 @@ namespace XanaduYonder.EditorTools
                 Require(panel.GetComponentsInChildren<Text>().Any(t => t.text == "重新开始本关？"),
                     mode + " opens its current-level confirmation from the real top bar");
                 DialogScreenshotAudit.CaptureCurrent(panel);
-                f.Click(UiFactory.Rect(layer.transform, "Outside the restart card", 20, 20, 2, 2));
+                DialogScreenshotAudit.TapBackdrop(layer.transform, "回到原牌局且保留两个模式存档", () =>
+                    Get<GameObject>(shell, "modal") == null && session.Game == game &&
+                    JsonUtility.ToJson(game.GetSnapshot()) == initialBoard && File.ReadAllText(store.SavePath) == initialSave);
                 Require(Get<GameObject>(shell, "modal") == null && session.Game == game &&
                     JsonUtility.ToJson(session.Game.GetSnapshot()) == initialBoard && File.ReadAllText(store.SavePath) == initialSave,
                     mode + " outside cancellation preserves the live board and both saved slots");
@@ -779,11 +823,17 @@ namespace XanaduYonder.EditorTools
                     layer = Get<GameObject>(shell, "modal");
                     panel = (RectTransform)layer.transform.Find("Dialog safe area/Dialog");
                 }));
-                Set(page, "openModal", (Func<string, float, Action, RectTransform>)Open);
+                Set(page, "showInformation", (Action<string, string, string, Action, string, Action>)((title, body, yes, confirm, no, cancel) =>
+                {
+                    Invoke(shell, "ShowRulesSheet", title, body, yes, confirm, no, cancel);
+                    layer = Get<GameObject>(shell, "modal");
+                    panel = layer.GetComponentInChildren<DialogSheetLayout>().Content;
+                }));
                 Set(page, "openSheet", (Func<string, float, Action, RectTransform>)OpenSheet);
                 Set(page, "closeModal", (Action)Close);
                 Set(page, "returnLobby", (Action)Close);
                 Invoke(page, "BuildLayout", pageRoot);
+                GamePageColumnChecks.Aligned(pageRoot.Find("Sheep navigation/Home button"), pageRoot.Find("Sheep play area/Layered tile board"), pageRoot.Find("Sheep navigation/Settings button"));
                 CheckSheepMenuDismissal(f, page, shell);
                 Invoke(page, "ShowModes");
                 CheckSheepMenuColumn(panel, "第一关热身");
@@ -876,16 +926,32 @@ namespace XanaduYonder.EditorTools
                 f.Click(Icon(pageRoot, UiIconKind.Settings).GetComponent<RectTransform>());
                 CheckSheepSettingsColumn(panel);
                 DialogScreenshotAudit.CaptureCurrent(panel);
-                Click("取消修改");
+                var originalDeal = session.Game;
+                var originalBoard = JsonUtility.ToJson(originalDeal.GetSnapshot());
+                bool SameDeal() => Get<GameObject>(shell, "modal") == null && session.Game == originalDeal &&
+                    JsonUtility.ToJson(originalDeal.GetSnapshot()) == originalBoard;
+                DialogScreenshotAudit.TapBackdrop(layer.transform, "收起设置并回到同一牌局", SameDeal);
                 Invoke(page, "ConfirmRestart");
                 Require(panel.Find("Reading area").GetComponentInChildren<Text>().text.Contains("当前模式的进度将清空"),
                     "Restart uses the production shell explanation");
                 DialogScreenshotAudit.CaptureCurrent(panel);
-                Click("继续本局");
+                DialogScreenshotAudit.TapBackdrop(layer.transform, "取消重开并保留当前牌局", SameDeal);
                 Invoke(page, "ShowHelp");
                 CheckSheepRulesLayout(panel);
                 DialogScreenshotAudit.CaptureCurrent(panel);
-                Click("知道了");
+                DialogScreenshotAudit.TapBackdrop(layer.transform, "收起说明并回到当前牌局", SameDeal);
+                void CheckResultBackdrop()
+                {
+                    var result = Get<GameObject>(page, "resultPanel");
+                    var game = session.Game;
+                    string terminal = JsonUtility.ToJson(game.GetSnapshot());
+                    var reopen = Get<Button>(page, "reviewResult");
+                    DialogScreenshotAudit.TapBackdrop(result.transform, "原牌局终盘可回看和重新展开结算", () =>
+                        !result.activeSelf && reopen.gameObject.activeInHierarchy && session.Game == game &&
+                        JsonUtility.ToJson(game.GetSnapshot()) == terminal);
+                    f.Click((RectTransform)reopen.transform);
+                    Require(result.activeInHierarchy, "The review entry reopens this deal's result");
+                }
                 foreach (var mode in new[] { SheepMode.Tutorial, SheepMode.Challenge })
                 {
                     int previous = mode == SheepMode.Challenge ? session.Data.Challenge.LayoutId : -1;
@@ -896,6 +962,7 @@ namespace XanaduYonder.EditorTools
                     Invoke(page, "Refresh");
                     CheckSheepResultColumn(page);
                     f.Capture("sheep-terminal-" + mode);
+                    CheckResultBackdrop();
                     if (mode == SheepMode.Tutorial)
                     {
                         var existingChallenge = session.Data.Challenge;
@@ -905,7 +972,11 @@ namespace XanaduYonder.EditorTools
                             f.Click(Get<Button>(page, "resultPrimary").GetComponent<RectTransform>());
                             CheckSheepChallengeColumn(panel);
                             DialogScreenshotAudit.CaptureCurrent(panel);
-                            Click("返回本局");
+                            var terminalGame = session.Game;
+                            string board = JsonUtility.ToJson(terminalGame.GetSnapshot());
+                            DialogScreenshotAudit.TapBackdrop(layer.transform, "回到已完成的热身牌局", () =>
+                                Get<GameObject>(shell, "modal") == null && session.Game == terminalGame &&
+                                session.Data.Challenge == null && JsonUtility.ToJson(terminalGame.GetSnapshot()) == board);
                         }
                         finally { session.Data.Challenge = existingChallenge; }
                     }
@@ -922,6 +993,7 @@ namespace XanaduYonder.EditorTools
                 Invoke(page, "Refresh");
                 CheckSheepResultColumn(page);
                 f.Capture("sheep-terminal-full-tray");
+                CheckResultBackdrop();
             }
             finally
             {
@@ -974,7 +1046,11 @@ namespace XanaduYonder.EditorTools
             public RectTransform Page(string name) { var rect = UiFactory.Rect(Root, name, 0, 0, 720, Height); UiFactory.Stretch(rect); return rect; }
             private void Flush(bool settleSheets = true)
             {
-                if (settleSheets) DialogSheetGeometryChecks.CompletePresentation(Root);
+                if (settleSheets)
+                {
+                    DialogSheetGeometryChecks.CompleteRetiredSheets(Root);
+                    DialogSheetGeometryChecks.CompletePresentation(Root);
+                }
                 Canvas.ForceUpdateCanvases();
                 camera.Render();
                 Canvas.ForceUpdateCanvases();
@@ -1133,9 +1209,9 @@ namespace XanaduYonder.EditorTools
                 }
                 finally { Object.DestroyImmediate(image); RenderTexture.active = previous; }
             }
-            public void Click(RectTransform rect)
+            public void Click(RectTransform rect, bool settleSheets = true)
             {
-                Flush();
+                Flush(settleSheets);
                 var pointer = new PointerEventData(events) { position = RectTransformUtility.WorldToScreenPoint(camera, Center(rect)), button = PointerEventData.InputButton.Left };
                 var hits = new List<RaycastResult>(); events.RaycastAll(pointer, hits);
                 Require(hits.Count > 0, "Drawn control has a raycast hit: " + rect.name);

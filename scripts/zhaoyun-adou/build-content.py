@@ -101,7 +101,7 @@ def main():
         scene.write_text(old.replace(missing, 'resources/img/mainUI/bag1.png'), encoding='utf-8')
         align_reading_card(staging/'dialog/NoticeDialog.lh', 'title', 'contentPanel')
         align_reading_card(staging/'dialog/WeaponIntroDialog.lh', 'weaponName', 'weaponIntroTxt')
-        local_scripts = ['offline-adapter.js','settings-ui.js','host-bridge.js','panel-select.js','save-editor-data.js','save-editor-ui.js',
+        local_scripts = ['offline-adapter.js','settings-ui.js','dialog-sheets.js','host-bridge.js','panel-select.js','save-editor-data.js','save-editor-ui.js',
                          'battle-aid.js','battle-aid-ui.js','battle-speed.js']
         shared_dialogs = [ROOT / name for name in DIALOG_INPUTS]
         for name, payload in shared_dialog_files(ROOT).items():
@@ -111,7 +111,7 @@ def main():
         for name in ['js/bundle.js',*local_scripts]:
             subprocess.run(['node','--check',str(staging/name)],check=True,capture_output=True)
         files=[]
-        for file in sorted(staging.rglob('*')):
+        for file in sorted(staging.rglob('*'), key=lambda path: path.relative_to(staging).as_posix()):
             if file.is_file():
                 data=file.read_bytes();files.append({'path':file.relative_to(staging).as_posix(),'bytes':len(data),'sha256':sha(data)})
         digest=sha(json.dumps(files,sort_keys=True,separators=(',',':')).encode())

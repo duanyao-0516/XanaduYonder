@@ -9,6 +9,8 @@ namespace XanaduYonder.Runtime.AircraftFire
     {
         private static readonly Color OriginalInk = new Color32(48, 49, 49, 255);
         private RectTransform surface, hud, entry, battleHud, titleArtwork, entryMenu;
+        private RectTransform entryToolbar;
+        private GameNavigationTarget homeTarget, helpTarget, settingsTarget;
         private Text scoreLabel, bombLabel, livesLabel, warningLabel;
         private Image bombFlash, sparePlane;
         private Button bombButton, pauseButton;
@@ -28,10 +30,10 @@ namespace XanaduYonder.Runtime.AircraftFire
             entry = UiFactory.Rect(hud, "Aircraft original entry", 0, 0, 640, 1136);
             UiFactory.Stretch(entry);
             MenuAccessibility.Attach(entry.gameObject);
-            var entryNavigation = new GameNavigationLayout(640, 14, 8, 60, 14);
-            EntryNavigationButton(UiIconKind.Home, "Aircraft home", "返回大厅", Exit, entryNavigation);
-            EntryNavigationButton(UiIconKind.Book, "Aircraft help", "玩法说明", ShowRules, entryNavigation);
-            EntryNavigationButton(UiIconKind.Settings, "Aircraft settings", "设置", Settings, entryNavigation);
+            entryToolbar = UiFactory.Rect(entry, "Aircraft entry navigation", 0, 0, 640, 116);
+            homeTarget = EntryNavigationButton(UiIconKind.Home, "Aircraft home", Exit);
+            helpTarget = EntryNavigationButton(UiIconKind.Book, "Aircraft help", ShowRules);
+            settingsTarget = EntryNavigationButton(UiIconKind.Settings, "Aircraft settings", Settings);
             titleArtwork = UiFactory.Rect(entry, "Aircraft original title", 192, 100, 256, 64);
             var title = titleArtwork.gameObject.AddComponent<RawImage>();
             title.texture = Resources.Load<Texture2D>("AircraftFire/Title"); title.raycastTarget = false;
@@ -58,11 +60,25 @@ namespace XanaduYonder.Runtime.AircraftFire
             bombLabel = UiFactory.Label(battleHud, "", 91, 1000, 130, 76, 38, OriginalInk);
         }
 
-        private void EntryNavigationButton(UiIconKind icon, string name, string label, Action action, GameNavigationLayout layout)
+        private static GameNavigationLayout EntryNavigation(float width) =>
+            new GameContentColumn(width, 24).Navigation(36, 60, 14);
+
+        private GameNavigationTarget EntryNavigationButton(UiIconKind icon, string name, Action action)
         {
-            var button = UiFactory.NavigationButton(entry, icon, action, layout);
+            var button = UiFactory.NavigationButton(entryToolbar, icon, action, EntryNavigation(640));
             button.name = name;
-            MenuAccessibilityDetails.Set(button, label, "", false);
+            return button.GetComponent<GameNavigationTarget>();
+        }
+
+        internal void LayoutEntryNavigation(float left, float right, float top)
+        {
+            float width = 640 - left - right;
+            entryToolbar.anchoredPosition = new Vector2(left, -top);
+            entryToolbar.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            var layout = EntryNavigation(width);
+            homeTarget.SetLayout(layout);
+            helpTarget.SetLayout(layout);
+            settingsTarget.SetLayout(layout);
         }
 
         private static Button ArtworkButton(Transform parent, string name, string normal, string pressed,
@@ -94,10 +110,8 @@ namespace XanaduYonder.Runtime.AircraftFire
             var bottom = Screen.height > 0 ? Screen.safeArea.yMin * height / Screen.height : 0;
             var left = Screen.width > 0 ? Screen.safeArea.xMin * 640 / Screen.width : 0;
             var right = Screen.width > 0 ? (Screen.width - Screen.safeArea.xMax) * 640 / Screen.width : 0;
-            SetTop(entry.Find("Aircraft home") as RectTransform, top + 8, left + 14);
-            SetTop(entry.Find("Aircraft help") as RectTransform, top + 8, 492 - right);
-            SetTop(entry.Find("Aircraft settings") as RectTransform, top + 8, 566 - right);
-            SetTop(titleArtwork, top + 100);
+            LayoutEntryNavigation(left, right, top);
+            SetTop(titleArtwork, top + 120);
             SetTop(entryMenu, height / 2 - 30);
             SetTop(pauseButton.GetComponent<RectTransform>(), top + 2, left);
             SetTop(scoreLabel.rectTransform, top, left + 83);

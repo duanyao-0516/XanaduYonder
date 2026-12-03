@@ -28,11 +28,6 @@ namespace XanaduYonder.Runtime.Sudoku
                 selections[cell] = backing.gameObject.AddComponent<Outline>();
                 selections[cell].effectColor = UiFactory.Accent; selections[cell].effectDistance = new Vector2(2, -2); selections[cell].enabled = false;
                 values[cell] = UiFactory.Label(backing.transform, "", 0, -2, 70, 70, 44, UiFactory.Ink, TextAnchor.MiddleCenter);
-                for (int digit = 0; digit < 9; digit++)
-                {
-                    noteBackings[cell, digit] = UiFactory.Panel(backing.transform, "Candidate " + (digit + 1), 3 + digit % 3 * 22, 3 + digit / 3 * 22, 21, 21, Color.clear, false);
-                    notes[cell, digit] = UiFactory.Label(noteBackings[cell, digit].transform, "", 0, -1, 21, 21, 18, UiFactory.Muted, TextAnchor.MiddleCenter);
-                }
             }
             for (int i = 0; i <= 9; i++)
             {
@@ -64,9 +59,22 @@ namespace XanaduYonder.Runtime.Sudoku
                 for (int d = 0; d < 9; d++)
                 {
                     bool present = value == 0 && (mask & (1 << d)) != 0;
-                    notes[cell, d].text = present ? (d + 1).ToString() : "";
-                    noteBackings[cell, d].color = present && matching == d + 1 ? same : Color.clear;
-                    notes[cell, d].color = present && matching == d + 1 ? UiFactory.Ink : UiFactory.Muted;
+                    var backing = noteBackings[cell, d];
+                    if (backing == null)
+                    {
+                        if (!present) continue;
+                        backing = UiFactory.Panel(backgrounds[cell].transform, "Candidate " + (d + 1),
+                            3 + d % 3 * 22, 3 + d / 3 * 22, 21, 21, Color.clear, false);
+                        noteBackings[cell, d] = backing;
+                        notes[cell, d] = UiFactory.Label(backing.transform, (d + 1).ToString(), 0, -1,
+                            21, 21, 18, UiFactory.Muted, TextAnchor.MiddleCenter);
+                    }
+                    if (backing.gameObject.activeSelf != present) backing.gameObject.SetActive(present);
+                    if (present)
+                    {
+                        backing.color = matching == d + 1 ? same : Color.clear;
+                        notes[cell, d].color = matching == d + 1 ? UiFactory.Ink : UiFactory.Muted;
+                    }
                 }
             }
         }

@@ -52,12 +52,13 @@ namespace XanaduYonder.Runtime
             return Position(newTop, false);
         }
 
-        internal float FitCaptions(float newTop)
+        internal float FitCaptions(float newTop, bool visibleOnly = false)
         {
             height = minimumHeight;
             foreach (var item in items)
-                height = Mathf.Max(height, Mathf.Ceil(item.label.preferredHeight) + 12 * unitScale);
-            return Position(newTop, false);
+                if (!visibleOnly || item.rect.gameObject.activeSelf)
+                    height = Mathf.Max(height, Mathf.Ceil(item.label.preferredHeight) + 12 * unitScale);
+            return Position(newTop, visibleOnly);
         }
 
         // Reuse already-bound controls when a gameplay overlay resizes or hides optional actions.

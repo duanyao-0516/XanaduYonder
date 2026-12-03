@@ -14,10 +14,10 @@ namespace XanaduYonder.Runtime.Tetris
         private Action lobby;
         private Action<Action> settings;
         private Func<bool> accepts, sound, haptics;
-        private Action<string,string,string,Action,string,Action> dialog;
+        private Action<string,string,string,Action,string,Action> dialog, showInformation;
         private GameFeedback feedback;
         private Action<string> status;
-        private bool visible, foreground = true, dirty;
+        private bool visible, foreground = true, dirty, loadErrorCollapsed;
         private long savedRevision;
         private double checkpoint;
         private string hostWarning, loadWarning;
@@ -34,12 +34,13 @@ namespace XanaduYonder.Runtime.Tetris
         internal void Initialize(RectTransform root, Action onLobby, Action<Action> onSettings,
             Func<bool> acceptsInput, Func<bool> soundEnabled, Func<bool> hapticsEnabled,
             GameFeedback gameFeedback, Action<string> setStatus,
-            Action<string,string,string,Action,string,Action> showDialog, TetrisSaveStore storeOverride = null)
+            Action<string,string,string,Action,string,Action> showDialog, Action<string,string,string,Action,string,Action> information,
+            TetrisSaveStore storeOverride = null)
         {
             lobby = onLobby; settings = onSettings; accepts = acceptsInput; sound = soundEnabled; haptics = hapticsEnabled;
-            feedback = gameFeedback; status = setStatus; dialog = showDialog;
+            feedback = gameFeedback; status = setStatus; dialog = showDialog; showInformation = information;
             store = storeOverride ?? new TetrisSaveStore(Application.persistentDataPath);
-            view = new TetrisView(root, Back, OpenHelp, OpenSettings, TogglePause);
+            view = new TetrisView(root, Back, OpenHelp, OpenSettings, TogglePause, DismissOverlay);
             ResultPresentation.For(this, root).SetReopenSlot(view.ReviewSlot, view.ReviewBrand);
             touch = root.gameObject.AddComponent<TetrisTouchInput>();
             touch.Session = () => session;
@@ -50,6 +51,7 @@ namespace XanaduYonder.Runtime.Tetris
         }
         private void Load()
         {
+            loadErrorCollapsed = false;
             loaded = store.Load();
             data = loaded.Data ?? new TetrisSaveData();
             view.SetSwapControls(data.SwapControls);
@@ -69,10 +71,16 @@ namespace XanaduYonder.Runtime.Tetris
         }
         public void Enter()
         {
+            loadErrorCollapsed = false;
             visible = true; gameObject.SetActive(true); touch.Cancel(); session.Pause();
             view.RefreshLayout(); Refresh();
         }
-        public void Leave() { Suspend(); visible = false; gameObject.SetActive(false); }
+        public void Leave()
+        {
+            Suspend(); visible = false;
+            view.SetOverlay(null, null, null, null, null, null, false);
+            gameObject.SetActive(false);
+        }
         public void Suspend()
         {
             if (session == null) return;
@@ -92,12 +100,34 @@ namespace XanaduYonder.Runtime.Tetris
         public void Back() { HandleSystemBack(null); }
         public void HandleSystemBack(Func<bool> confirmExit)
         {
+            if (confirmExit != null && view.ResultRoot != null)
+            {
+                view.ResultRoot.GetComponent<DialogOutsideTap>().Dismiss();
+                return;
+            }
+            if (confirmExit != null && !loaded.CanWrite && !loadErrorCollapsed)
+            {
+                DismissOverlay();
+                return;
+            }
             if (confirmExit != null && !confirmExit()) return;
             Suspend(); lobby();
         }
+        private void DismissOverlay()
+        {
+            if (loaded.CanWrite) { Back(); return; }
+            loadErrorCollapsed = true;
+            Refresh();
+        }
+
         private void TogglePause()
         {
-            if (!loaded.CanWrite) return;
+            if (!loaded.CanWrite)
+            {
+                loadErrorCollapsed = false;
+                Refresh();
+                return;
+            }
             if (session.Phase == TetrisSessionPhase.Running || session.Phase == TetrisSessionPhase.Countdown) Suspend();
             else if (session.Phase == TetrisSessionPhase.Ended) NewRound();
             else Begin();
@@ -123,11 +153,11 @@ namespace XanaduYonder.Runtime.Tetris
         private void OpenHelp()
         {
             Suspend();
-            dialog("俄罗斯方块", ControlsHelp, "计分与续局", OpenScoringHelp, "返回游戏", Refresh);
+            showInformation("俄罗斯方块", ControlsHelp, "计分与续局", OpenScoringHelp, "返回游戏", Refresh);
         }
         private void OpenScoringHelp()
         {
-            dialog("计分与续局", "满行消除，每10行提速；行分乘等级。\n单/双/三/四行：100/300/500/800。\n软降每格1分，直落每格2分。\n不额外计 T-spin、连击、B2B、全清分。", "知道了", Refresh, "操作说明", OpenHelp);
+            showInformation("计分与续局", "满行消除，每10行提速；行分乘等级。\n单/双/三/四行：100/300/500/800。\n软降每格1分，直落每格2分。\n不额外计 T-spin、连击、B2B、全清分。", "知道了", Refresh, "操作说明", OpenHelp);
         }
 
         private void OpenSettings() { Suspend(); settings(Refresh); }
@@ -164,7 +194,7 @@ namespace XanaduYonder.Runtime.Tetris
         private void LateUpdate()
         {
             if (!visible || session == null) return;
-            if (view.RefreshLayout()) Suspend();
+            if (view.RefreshLayout() && session.Phase != TetrisSessionPhase.Ended) Suspend();
             if (!foreground || !accepts())
             {
                 if (session.Phase == TetrisSessionPhase.Running || session.Phase == TetrisSessionPhase.Countdown) Suspend();
@@ -189,7 +219,7 @@ namespace XanaduYonder.Runtime.Tetris
             if (string.IsNullOrEmpty(message)) message = loadWarning;
             else if (!string.IsNullOrEmpty(loadWarning) && loadWarning != message) message += "  " + loadWarning;
             if (!string.IsNullOrEmpty(hostWarning)) message = hostWarning + (string.IsNullOrEmpty(message) ? "" : "  " + message);
-            view?.SetWarning(message);
+            view?.SetWarning(message, SaveError != null && loaded != null && loaded.CanWrite);
         }
         private void Refresh()
         {
@@ -197,7 +227,7 @@ namespace XanaduYonder.Runtime.Tetris
             view.Render(session.Snapshot, session.GhostY, CanReadRecord ? (long?)BestScore : null);
             view.SetControlsEnabled(loaded.CanWrite && session.Phase == TetrisSessionPhase.Running && visible && foreground && accepts());
             view.SetPauseLabel(session.Phase == TetrisSessionPhase.Running || session.Phase == TetrisSessionPhase.Countdown,
-                session.Phase == TetrisSessionPhase.Ended);
+                session.Phase == TetrisSessionPhase.Ended, !loaded.CanWrite && loadErrorCollapsed);
             view.SetPaused(loaded.CanWrite && session.Phase == TetrisSessionPhase.Paused, Begin, NewRound);
             if (loaded.CanWrite && session.Phase == TetrisSessionPhase.Countdown) view.SetCountdown(session.CountdownNumber);
             else view.HideCountdown();
@@ -206,18 +236,18 @@ namespace XanaduYonder.Runtime.Tetris
             {
                 bool corrupt = loaded.Status == TetrisLoadStatus.Corrupt;
                 view.SetOverlay(corrupt ? "存档需要处理" : "存档暂不可用", loaded.Message,
-                    corrupt ? "重置损坏存档" : "重新读取", corrupt ? (Action)ConfirmReset : Load, "返回大厅", Back, true);
+                    corrupt ? "重置损坏存档" : "重新读取", corrupt ? (Action)ConfirmReset : Load, "返回大厅", Back, !loadErrorCollapsed);
             }
             else
             {
                 switch (session.Phase)
                 {
-                    case TetrisSessionPhase.Ready: view.SetOverlay("慢慢来，先放一块", "填满一行，就向前一点。", "开始游戏", Begin, null, null, true); break;
+                    case TetrisSessionPhase.Ready: view.SetOverlay("慢慢来，先放一块", "填满一行，就向前一点。", "开始游戏", Begin, null, null, true, ready: true); break;
                     case TetrisSessionPhase.Paused:
                     case TetrisSessionPhase.Countdown: view.SetOverlay(null, null, null, null, null, null, false); break;
                     case TetrisSessionPhase.Ended:
                         view.SetOverlay(null, null, null, null, null, null, false);
-                        view.SetResult(ResultPresentation.For(this, (RectTransform)transform).Gate(session, CanShowResult, Refresh), NewRound, InspectResult);
+                        view.SetResult(ResultPresentation.For(this, (RectTransform)transform).Gate(session, CanShowResult, Refresh), NewRound, InspectResult, Save);
                         break;
                     default: view.SetOverlay(null,null,null,null,null,null,false); break;
                 }

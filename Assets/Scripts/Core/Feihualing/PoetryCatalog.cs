@@ -86,10 +86,11 @@ namespace XanaduYonder.Core.Feihualing
     public sealed partial class PoetryCatalog
     {
         internal const int MaximumInputLength = 512;
-        private readonly Dictionary<string, int> firstMatches = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> firstMatches;
         private readonly Dictionary<string, List<int>> otherMatches = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         private readonly Dictionary<string, PoetryCard> cardsById = new Dictionary<string, PoetryCard>(StringComparer.Ordinal);
-        private readonly Dictionary<int, int> groupHeads = new Dictionary<int, int>();
+        private readonly int[] groupHeads;
+        private readonly Dictionary<int, int> sparseGroupHeads = new Dictionary<int, int>();
         private readonly Dictionary<PoetryCard, int[][]> activeCandidateGroups = new Dictionary<PoetryCard, int[][]>();
         private readonly HashSet<int> retired = new HashSet<int>();
         private readonly string[] lineKeys;
@@ -108,6 +109,8 @@ namespace XanaduYonder.Core.Feihualing
             Works = works;
             Lines = lines;
             Cards = cards;
+            firstMatches = new Dictionary<string, int>(lines.Length, StringComparer.Ordinal);
+            groupHeads = new int[lines.Length];
             lineKeys = new string[lines.Length];
             followingLines = new int[lines.Length];
             precedingLines = new int[lines.Length];
@@ -153,8 +156,7 @@ namespace XanaduYonder.Core.Feihualing
 
         internal bool HasGroup(int group, int limit)
         {
-            if (!groupHeads.TryGetValue(group, out var lineId))
-                return false;
+            var lineId = FirstInGroup(group);
             while (lineId >= 0 && !HasLine(lineId, limit))
                 lineId = nextInGroup[lineId];
             return lineId >= 0;
@@ -256,9 +258,15 @@ namespace XanaduYonder.Core.Feihualing
                     throw new ArgumentException("Invalid poetry work identity or text.");
         }
 
+        private int FirstInGroup(int group)
+        {
+            if ((uint)group < (uint)groupHeads.Length) return groupHeads[group] - 1;
+            return sparseGroupHeads.TryGetValue(group, out var first) ? first : -1;
+        }
+
         private void IndexLines()
         {
-            var byWork = new List<int>[Works.Length];
+            var counts = new int[Works.Length];
             for (var id = 0; id < Lines.Length; id++)
             {
                 var line = Lines[id];
@@ -267,32 +275,35 @@ namespace XanaduYonder.Core.Feihualing
                     line.Start > Works[line.WorkIndex].Body.Length - line.Length)
                     throw new ArgumentException("Invalid poetry line reference.");
 
-                nextInGroup[id] = groupHeads.TryGetValue(line.Group, out var groupHead) ? groupHead : -1;
-                groupHeads[line.Group] = id;
+                nextInGroup[id] = FirstInGroup(line.Group);
+                if (line.Group < groupHeads.Length) groupHeads[line.Group] = id + 1;
+                else sparseGroupHeads[line.Group] = id;
                 lineKeys[id] = Normalize(Text(id));
                 AddMatch(lineKeys[id], id);
                 foreach (var alias in line.Aliases)
                     AddMatch(Normalize(alias), id);
 
                 followingLines[id] = precedingLines[id] = -1;
-                var work = line.WorkIndex;
-                if (byWork[work] == null)
-                    byWork[work] = new List<int>();
-                byWork[work].Add(id);
+                counts[line.WorkIndex]++;
             }
 
-            for (var work = 0; work < byWork.Length; work++)
+            for (var work = 0; work < counts.Length; work++)
+                workLines[work] = counts[work] == 0 ? Array.Empty<int>() : new int[counts[work]];
+            Array.Clear(counts, 0, counts.Length);
+            for (var id = 0; id < Lines.Length; id++)
             {
-                var ids = byWork[work];
-                if (ids == null)
-                {
-                    workLines[work] = Array.Empty<int>();
-                    continue;
-                }
-                ids.Sort((left, right) => Lines[left].Start.CompareTo(Lines[right].Start));
-                workLines[work] = ids.ToArray();
+                var work = Lines[id].WorkIndex;
+                workLines[work][counts[work]++] = id;
+            }
+
+            Comparison<int> byStart = (left, right) => Lines[left].Start.CompareTo(Lines[right].Start);
+            for (var work = 0; work < workLines.Length; work++)
+            {
+                var ids = workLines[work];
+                if (ids.Length < 2) continue;
+                Array.Sort(ids, byStart);
                 var body = Works[work].Body;
-                for (var index = 1; index < ids.Count; index++)
+                for (var index = 1; index < ids.Length; index++)
                 {
                     var previous = Lines[ids[index - 1]];
                     var next = Lines[ids[index]];

@@ -58,15 +58,32 @@ namespace XanaduYonder.EditorTools
         {
             using (var f = new Fixture(size))
             {
-                var home = 0; var allowed = true; Action closeSettings = null;
+                var home = 0; var allowed = true; var soundEnabled = false; Action closeSettings = null;
                 var page = f.Root.gameObject.AddComponent<AircraftFirePage>();
                 page.Initialize(f.Root, () => home++, done => { allowed = false; closeSettings = done; },
-                    () => allowed, () => false, () => false, null, new AircraftFireSaveData());
+                    () => allowed, () => soundEnabled, () => false, null, new AircraftFireSaveData());
                 page.enabled = false; page.Enter(); page.LayoutNow();
                 Require(page.Game == null, "Lobby entry opens the original menu without creating a game");
                 foreach (var name in new[] { "Aircraft help", "Aircraft settings", "Aircraft home", "经典模式", "关卡模式", "历史成绩" }) f.CheckHit(name);
                 f.CheckActionColumn(f.Find("Aircraft original mode menu"), "经典模式", "关卡模式", "历史成绩");
                 f.Capture("entry");
+                page.LayoutEntryNavigation(30, 42, 58);
+                var pageBounds = f.Bounds(f.Root);
+                float scale = pageBounds.width / 640;
+                foreach (var name in new[] { "Aircraft home", "Aircraft help", "Aircraft settings" })
+                {
+                    var visible = f.Find(name);
+                    var surface = f.Bounds(visible);
+                    var touch = f.Bounds(visible.GetComponent<GameNavigationTarget>().Hit);
+                    Require(surface.yMax <= pageBounds.yMax - (58 + 35) * scale &&
+                        touch.yMax <= pageBounds.yMax - 58 * scale + 1 &&
+                        touch.xMin >= pageBounds.xMin + 30 * scale - 1 &&
+                        touch.xMax <= pageBounds.xMax - 42 * scale + 1,
+                        name + " and its complete touch target stay below the cutout and inside the side insets after rendering");
+                    f.CheckHit(name);
+                }
+                f.Capture("entry-asymmetric-insets");
+                page.LayoutNow();
                 f.CheckEntryReader();
                 f.Click("Aircraft help");
                 Require(page.HasDialog && page.Game == null, "Entry help opens without starting gameplay");
@@ -83,9 +100,14 @@ namespace XanaduYonder.EditorTools
                 f.Capture("help");
                 f.Find("Aircraft Help overlay").GetComponent<DialogTypography>().SetTextScale(1.6f);
                 f.ScrollToLastLine(reading, instructions);
-                f.Capture("help-large-font-end", "大字号末段"); f.ClickOutside("Aircraft Help overlay");
+                f.Capture("help-large-font-end", "大字号末段"); DialogScreenshotAudit.TapBackdrop(f.Find("Aircraft Help overlay"), "返回入口", () => !page.HasDialog && page.Game == null);
                 Require(!page.HasDialog && page.Game == null, "Tapping outside help restores the entry");
                 f.Click("Aircraft help"); f.Click("知道了");
+                Require(!behind.IsInteractable() && DialogSheetLayout.BlocksNavigation,
+                    "Dismissal prevents a second Submit or system Back from acting on the menu");
+                ExecuteEvents.Execute(behind.gameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
+                Require(page.Game == null, "The previously focused mode cannot start while the sheet is leaving");
+                DialogSheetGeometryChecks.CompleteRetiredSheets(f.Root);
                 Require(behind.IsInteractable(), "Closing help releases the entry actions");
                 f.Click("Aircraft settings");
                 Require(closeSettings != null && page.Game == null, "Entry settings uses shared callback without starting gameplay");
@@ -95,7 +117,7 @@ namespace XanaduYonder.EditorTools
                 Require(page.HasDialog && page.Game == null, "Records opens without creating a game");
                 f.CheckScoreRows(new[] { "经典模式", "疯狂进攻", "关卡模式", "最高到达" }, "0", "0", "0", "尚无纪录");
                 f.CheckActionColumn(f.Find("Aircraft dialog"), "返回");
-                f.Capture("records"); f.ClickOutside("Aircraft Records overlay");
+                f.Capture("records"); DialogScreenshotAudit.TapBackdrop(f.Find("Aircraft Records overlay"), "返回入口", () => !page.HasDialog && page.Game == null);
                 Require(!page.HasDialog && page.Game == null, "Dismissing records preserves the entry");
                 f.Click("经典模式");
                 Require(page.Game.Mode == AircraftMode.Classic && page.Game.Phase == AircraftPhase.Running, "Classic menu action starts actual gameplay");
@@ -118,7 +140,7 @@ namespace XanaduYonder.EditorTools
                 page.SetForeground(false); page.SetForeground(true); page.Advance(.01f);
                 Require(page.Game.Phase == AircraftPhase.Paused && page.HasDialog, "Background return remains paused");
                 f.CheckActionColumn(f.Find("Aircraft dialog"), "继续飞行", "重开选项", "主菜单");
-                f.Capture("paused"); f.ClickOutside("Aircraft Pause overlay");
+                f.Capture("paused"); DialogScreenshotAudit.TapBackdrop(f.Find("Aircraft Pause overlay"), "恢复原对局", () => !page.HasDialog && page.Game.Phase == AircraftPhase.Running);
                 Require(!page.HasDialog && page.Game.Phase == AircraftPhase.Running, "Outside pause resumes the same flight");
                 f.Click("Aircraft pause"); f.Click("主菜单"); f.Click("关卡模式");
                 Require(page.Game.Mode == AircraftMode.Level && page.Game.Stage == 1 && page.Game.Phase == AircraftPhase.Running, "Level menu action starts seven-stage game");
@@ -134,12 +156,12 @@ namespace XanaduYonder.EditorTools
                 for (int i = 0; i < 9; i++) page.Advance(.1f);
                 f.CheckScoreRows(new[] { "本局得分", "最高纪录" }, page.Game.Score.ToString("N0"), page.BestScore.ToString("N0"));
                 f.CheckActionColumn(f.Find("Aircraft dialog"), "再来一局", "主菜单");
-                f.Capture("complete"); f.ClickOutside("Aircraft Result overlay");
+                f.Capture("complete"); DialogScreenshotAudit.TapBackdrop(f.Find("Aircraft Result overlay"), "回看通关局面", () => !page.HasDialog && page.Game.Phase == AircraftPhase.Completed);
                 Require(!page.HasDialog && page.Game.Phase == AircraftPhase.Completed, "Outside a win preserves the completed game for review");
                 f.Click("Aircraft pause"); f.Click("主菜单"); f.Click("经典模式");
                 f.Click("Aircraft pause"); f.Click("重开选项");
                 f.CheckActionColumn(f.Find("Aircraft dialog"), "重新开始", "疯狂进攻", "返回暂停菜单");
-                f.Capture("restart"); f.ClickOutside("Aircraft Restart overlay");
+                f.Capture("restart"); DialogScreenshotAudit.TapBackdrop(f.Find("Aircraft Restart overlay"), "返回当前暂停菜单", () => page.HasDialog && page.Game.Phase == AircraftPhase.Paused);
                 Require(page.HasDialog && page.Game.Phase == AircraftPhase.Paused, "Backing from restart options keeps the same game paused");
                 f.Click("重开选项"); f.Click("疯狂进攻");
                 Require(page.Game.Mode == AircraftMode.Classic && page.Game.Crazy, "Pause choice starts crazy classic difficulty");
@@ -158,6 +180,10 @@ namespace XanaduYonder.EditorTools
                 f.CheckScoreRows(new[] { "本局得分", "最高纪录" }, page.Game.Score.ToString("N0"), page.BestScore.ToString("N0"));
                 f.CheckActionColumn(f.Find("Aircraft dialog"), "继续挑战 · 本局复活一次", "再来一局", "主菜单");
                 f.Capture("result");
+                var ended = page.Game;
+                DialogScreenshotAudit.TapBackdrop(f.Find("Aircraft Result overlay"), "回看本次坠机，保留复活机会",
+                    () => !page.HasDialog && page.Game == ended && ended.CanRevive && ended.Phase == AircraftPhase.GameOver);
+                f.Click("Aircraft pause");
                 f.Click("继续挑战 · 本局复活一次"); Require(page.Game.Phase == AircraftPhase.Running && page.Game.Lives == 3, "Offline revive starts real gameplay");
                 typeof(AircraftGame).GetProperty("Lives").SetValue(page.Game, 1);
                 typeof(AircraftGame).GetProperty("HeroInvulnerability").SetValue(page.Game, 0f);
@@ -168,7 +194,13 @@ namespace XanaduYonder.EditorTools
                 f.CheckActionColumn(f.Find("Aircraft dialog"), "再来一局", "主菜单");
                 f.Capture("result-after-revive", "复活已用尽");
                 f.Click("主菜单"); f.Click("Aircraft home"); Require(home == 1, "Entry home reaches host exactly once");
+                var sources = page.GetComponents<AudioSource>();
+                foreach (var source in sources) source.mute = true;
+                soundEnabled = true;
+                f.Click("经典模式"); page.Advance(1f / 60);
+                Require(sources.Any(source => source.loop && source.isPlaying), "The active run starts its own music source.");
                 page.Leave(); Require(!page.gameObject.activeSelf, "Leave deactivates full-screen page");
+                Require(sources.All(source => !source.isPlaying), "Leaving stops every game-owned audio source.");
             }
             CheckRecoveredRecords(size);
         }
@@ -262,7 +294,10 @@ namespace XanaduYonder.EditorTools
                 foreach (RectTransform rect in Root.GetComponentsInChildren<RectTransform>()) if (rect.name == name) return rect;
                 throw new InvalidOperationException("Missing active UI: " + name);
             }
-            private void Flush() { Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
+            private void Flush() {
+                DialogSheetGeometryChecks.CompleteRetiredSheets(Root);
+                DialogSheetGeometryChecks.CompletePresentation(Root);
+             Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
             internal Rect Bounds(RectTransform rect)
             {
                 Flush(); var corners = new Vector3[4]; rect.GetWorldCorners(corners);
@@ -300,6 +335,7 @@ namespace XanaduYonder.EditorTools
                     Require(AssistiveSupport.activeHierarchy != tree && !entry.Activate(records),
                         "Only the foreground score card accepts a reader action");
                     Require(dialogReader.Activate(Find("返回").GetComponent<Button>()), "The reader closes records");
+                    Flush();
                     entry.Refresh();
                     Require(AssistiveSupport.activeHierarchy == tree && events.currentSelectedGameObject == records.gameObject,
                         "Closing records returns the reader hierarchy and focus to the originating history button");
@@ -356,8 +392,11 @@ namespace XanaduYonder.EditorTools
                 }
                 if (owner.name == "Aircraft dialog")
                 {
-                    var panel = Bounds(owner);
-                    Require(panel.yMin >= -.5f && panel.yMax <= size.y + .5f && previous.yMin > panel.yMin,
+                    var sheet = owner.GetComponentInParent<DialogSheetLayout>();
+                    if (sheet != null) sheet.Reveal((RectTransform)buttons[buttons.Length - 1].transform);
+                    var panel = Bounds(sheet == null ? owner : (RectTransform)sheet.transform);
+                    var last = Bounds((RectTransform)buttons[buttons.Length - 1].transform);
+                    Require(panel.yMin >= -.5f && panel.yMax <= size.y + .5f && last.yMin >= panel.yMin && last.yMax <= size.y,
                         "All dialog actions fit the visible window: " + string.Join(", ", expected));
                 }
             }
@@ -394,19 +433,6 @@ namespace XanaduYonder.EditorTools
                 }
             }
 
-            internal void ClickOutside(string overlayName)
-            {
-                Flush();
-                var overlay = Find(overlayName);
-                var data = new PointerEventData(events) { position = new Vector2(3, size.y * .65f), button = PointerEventData.InputButton.Left };
-                var hits = new List<RaycastResult>(); events.RaycastAll(data, hits);
-                Require(hits.Count > 0 && ExecuteEvents.GetEventHandler<IPointerClickHandler>(hits[0].gameObject) == overlay.gameObject,
-                    "Actual screen edge hits the dialog scrim: " + overlayName);
-                data.pointerCurrentRaycast = data.pointerPressRaycast = hits[0];
-                ExecuteEvents.ExecuteHierarchy(hits[0].gameObject, data, ExecuteEvents.pointerDownHandler);
-                ExecuteEvents.Execute(overlay.gameObject, data, ExecuteEvents.pointerUpHandler);
-                ExecuteEvents.Execute(overlay.gameObject, data, ExecuteEvents.pointerClickHandler);
-            }
             internal void Capture(string name, string section = null)
             {
                 if (section != null) DialogScreenshotAudit.CaptureSection(Find("Aircraft dialog"), section);

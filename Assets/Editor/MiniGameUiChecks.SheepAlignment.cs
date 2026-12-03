@@ -54,6 +54,13 @@ namespace XanaduYonder.EditorTools
             }
             f.Click(SheepText(sheet.Content, "旸了个旸 · 选择模式").rectTransform);
             Require(!sheet.IsDismissing, "Tapping the nonselectable sheet heading leaves its menu open");
+            DialogScreenshotAudit.TapBackdrop(owner.transform, "入场选择保持打开，未发牌", () =>
+                Get<GameObject>(shell, "modal") == owner && !sheet.IsDismissing && !Get<GameObject>(page, "playArea").activeSelf);
+            f.Click((RectTransform)FindCaption(sheet.Content, "玩法设置").transform);
+            DialogScreenshotAudit.TapBackdrop(owner.transform, "入场展开设置保持打开，未发牌", () =>
+                Get<GameObject>(shell, "modal") == owner && !sheet.IsDismissing &&
+                sheet.Content.GetComponentsInChildren<Text>().Any(label => label.text == "第二关难度") &&
+                !Get<GameObject>(page, "playArea").activeSelf);
             Invoke(shell, "HandleBack");
             Require(!sheet.IsDismissing, "A single system back cannot exit the game");
             Invoke(shell, "HandleBack");
@@ -63,6 +70,12 @@ namespace XanaduYonder.EditorTools
             Invoke(shell, "ResetBackExitConfirmation");
             int returns = 0;
             Set(page, "returnLobby", (Action)(() => { returns++; Invoke(shell, "CloseModal"); }));
+            Invoke(page, "ShowModes");
+            owner = Get<GameObject>(shell, "modal");
+            sheet = owner.GetComponentInChildren<DialogSheetLayout>();
+            DialogScreenshotAudit.TapBackdrop(owner.transform, "返回大厅且未开启任何牌局", () =>
+                returns == 1 && Get<GameObject>(shell, "modal") == null && !Get<GameObject>(page, "playArea").activeSelf);
+            returns = 0;
             Invoke(page, "ShowModes");
             owner = Get<GameObject>(shell, "modal");
             sheet = owner.GetComponentInChildren<DialogSheetLayout>();
@@ -140,6 +153,11 @@ namespace XanaduYonder.EditorTools
         private static void CheckSheepRulesLayout(RectTransform panel)
         {
             var body = SheepText(panel, "只取未被盖住的牌");
+            Canvas.ForceUpdateCanvases();
+            var reader = body.GetComponentInParent<DialogReadingArea>();
+            var shortcut = panel.GetComponentInChildren<DialogReadingHeader>().transform.Find("关闭玩法说明");
+            Require(!reader.CanScroll && !panel.GetComponentInParent<DialogSheetLayout>().CanScroll && !shortcut.gameObject.activeSelf,
+                "All eight sheep rules fit the available portrait space before offering a scrolling shortcut.");
             CheckSheepLeft(panel, SheepText(panel, "旸了个旸 · 玩法"), body);
             var viewport = (RectTransform)body.transform.parent;
             var button = (RectTransform)FindCaption(panel, "知道了").transform;

@@ -10,6 +10,7 @@ namespace XanaduYonder.Runtime.Jump
     // Owns this game's session; the app shell owns navigation, modal presentation and settings.
     internal sealed class JumpPage : MonoBehaviour
     {
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 32);
         private JumpGame game;
         private JumpSaveStore store;
         private JumpSaveData data;
@@ -20,7 +21,8 @@ namespace XanaduYonder.Runtime.Jump
         private Func<bool> soundEnabled;
         private Func<bool> hapticsEnabled;
         private Action<string> setStatus;
-        private Action<string, string, string, Action, string, Action, Action> showDialog;
+        private Action<string, string, string, Action, string, Action, Action> showDialog, showInformation;
+        private Action<string, string, string, Action, string, Action> showRules;
         private Button reviewResult;
         private Text instructions;
         private Action returnLobby;
@@ -40,7 +42,9 @@ namespace XanaduYonder.Runtime.Jump
 
         public void Initialize(RectTransform root, Action lobby, Action settings, Func<bool> acceptsInput,
             Func<bool> sound, Func<bool> haptics, GameFeedback commonFeedback, Action<string> status,
-            Action<string, string, string, Action, string, Action, Action> dialog)
+            Action<string, string, string, Action, string, Action, Action> dialog,
+            Action<string, string, string, Action, string, Action, Action> information,
+            Action<string, string, string, Action, string, Action> rules)
         {
             returnLobby = lobby;
             shellAcceptsInput = acceptsInput;
@@ -48,27 +52,29 @@ namespace XanaduYonder.Runtime.Jump
             hapticsEnabled = haptics;
             feedback = commonFeedback;
             setStatus = status;
-            showDialog = dialog;
+            showDialog = dialog; showInformation = information;
+            showRules = rules;
             store = new JumpSaveStore(Application.persistentDataPath);
             data = store.Load(out warning);
             if (data == null) data = new JumpSaveData { Game = NewGame().GetSnapshot() };
             game = new JumpGame(data.Game);
 
             var nav = UiFactory.Band(root, "Jump navigation", 0, 92, 0);
-            UiFactory.NavigationButton(nav, UiIconKind.Home, lobby);
-            UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart);
+            var slots = ContentColumn.Navigation();
+            UiFactory.NavigationButton(nav, UiIconKind.Home, lobby, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart, slots);
             UiFactory.Label(nav, "XANADU / YONDER", 210, 34, 300, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowHelp);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, settings);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowHelp, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, settings, slots);
             var heading = UiFactory.Band(root, "Jump heading", 112, 104, .08f);
-            UiFactory.Label(heading, "跳一跳", 56, 0, 400, 88, 63, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Label(heading, "02 / 轻巧向前", 440, 30, 224, 42, 22, UiFactory.Muted, TextAnchor.MiddleRight);
+            UiFactory.Label(heading, "跳一跳", ContentColumn.Inset, 0, 400, 88, 63, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Label(heading, "02 / 轻巧向前", 440, 30, ContentColumn.Right - 440, 42, 22, UiFactory.Muted, TextAnchor.MiddleRight);
             var scores = UiFactory.Band(root, "Jump scores", 230, 96, .16f);
-            score = ScorePanel(scores, "本局分数", 56);
+            score = ScorePanel(scores, "本局分数", ContentColumn.Inset);
             best = ScorePanel(scores, "最高纪录", 368);
 
             var stageBand = UiFactory.Band(root, "Jump stage", 346, 676, .45f);
-            var stage = UiFactory.Rect(stageBand, "3D play area", 32, 0, 656, 676);
+            var stage = UiFactory.Rect(stageBand, "3D play area", ContentColumn.Inset, 0, ContentColumn.Width, 676);
             var raw = stage.gameObject.AddComponent<RawImage>();
             raw.color = Color.white;
             raw.raycastTarget = true;
@@ -80,10 +86,10 @@ namespace XanaduYonder.Runtime.Jump
             hint = UiFactory.Label(stage, "按住蓄力，松手起跳", 24, 608, 608, 44, 25, UiFactory.Ink, TextAnchor.MiddleCenter);
 
             var controls = UiFactory.Band(root, "Jump charge", 1044, 28, .70f);
-            UiFactory.Panel(controls, "Charge track", 56, 0, 608, 10, UiFactory.Hex("DDE5DA"));
-            chargeFill = UiFactory.Panel(controls, "Charge amount", 56, 0, 0, 10, UiFactory.Accent);
+            UiFactory.Panel(controls, "Charge track", ContentColumn.Inset, 0, ContentColumn.Width, 10, UiFactory.Hex("DDE5DA"));
+            chargeFill = UiFactory.Panel(controls, "Charge amount", ContentColumn.Inset, 0, 0, 10, UiFactory.Accent);
             var tip = UiFactory.Band(root, "Jump instructions", 1200, 42, 1);
-            instructions = UiFactory.Label(tip, "连续落在中心，加分更多。", 56, 0, 608, 42, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
+            instructions = UiFactory.Label(tip, "连续落在中心，加分更多。", ContentColumn.Inset, 0, ContentColumn.Width, 42, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
             reviewResult = DialogUi.ActionButton(tip, "查看结算", 230, -18, 260, 78, () =>
             {
                 reviewResult.gameObject.SetActive(false);
@@ -98,7 +104,7 @@ namespace XanaduYonder.Runtime.Jump
 
         private static Text ScorePanel(Transform root, string title, float x)
         {
-            var panel = UiFactory.Panel(root, title, x, 0, 296, 96, UiFactory.Hex("E7EDE4"));
+            var panel = UiFactory.Panel(root, title, x, 0, (ContentColumn.Width - 16) / 2, 96, UiFactory.Hex("E7EDE4"));
             UiFactory.Label(panel.transform, title, 20, 8, 256, 30, 19, UiFactory.Muted);
             var value = UiFactory.Label(panel.transform, "0", 20, 36, 256, 54, 37, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
             value.resizeTextForBestFit = true;
@@ -225,13 +231,13 @@ namespace XanaduYonder.Runtime.Jump
             var amount = Mathf.Clamp01((float)((Time.realtimeSinceStartupAsDouble - chargeStarted) / JumpGame.MaxChargeSeconds));
             scene.SetCharge(amount);
             feedback.Charge(amount);
-            chargeFill.rectTransform.sizeDelta = new Vector2(608 * amount, 10);
+            chargeFill.rectTransform.sizeDelta = new Vector2(ContentColumn.Width * amount, 10);
         }
 
         public void CheckEndState()
         {
             if (!visible || animating || reviewResult.gameObject.activeSelf || !shellAcceptsInput() || !game.GetSnapshot().IsGameOver) return;
-            showDialog("下一次，再远一点。", "本局得到 " + game.GetSnapshot().Score + " 分，最高纪录为 " + data.BestScore + " 分。",
+            showInformation("下一次，再远一点。", "本局得到 " + game.GetSnapshot().Score + " 分，最高纪录为 " + data.BestScore + " 分。",
                 "再来一局", Restart, "返回大厅", returnLobby, () =>
                 {
                     hint.text = "本局已结束";
@@ -255,7 +261,7 @@ namespace XanaduYonder.Runtime.Jump
 
         private void ShowHelp()
         {
-            showDialog("找到跳跃的节奏", "按住蓄力，松手起跳；按越久跳越远。\n落台得1分；连续中心得2、4、6…分。\n落空结束，短跳留在原台可继续。\n落地或落空有短触感；说明见大厅设置。", "知道了", CheckEndState, null, null, null);
+            showRules("找到跳跃的节奏", "按住蓄力，松手起跳；按越久跳越远。\n落台得1分；连续中心得2、4、6…分。\n落空结束，短跳留在原台可继续。\n落地或落空有短触感；说明见大厅设置。", "知道了", CheckEndState, null, null);
         }
 
         private void RefreshScores()

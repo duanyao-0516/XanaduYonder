@@ -119,11 +119,14 @@ namespace XanaduYonder.EditorTools
                 double stopped = page.Session.ElapsedSeconds; int moves = page.Session.Game.Moves;
                 page.Session.Tick(5); page.Move(1);
                 Require(page.Session.ElapsedSeconds == stopped && page.Session.Game.Moves == moves, "Help blocks time and movement");
-                f.Capture("help"); page.Back(); Require(!page.HasDialog && home == 0, "Back dismisses help only");
+                f.Capture("help");
+                DialogScreenshotAudit.TapBackdrop(f.Find("SlidingPuzzle dialog overlay"), "回到同一华容道棋盘",
+                    () => !page.HasDialog && home == 0 && page.Session.Game.Moves == moves);
 
                 f.Click(f.Find("Restart"));
                 Require(page.HasDialog, "Restart opens a choice dialog"); f.Capture("restart");
-                page.Back(); Require(!page.HasDialog && page.Session.Game.Moves == moves, "Cancelling restart keeps the live attempt");
+                DialogScreenshotAudit.TapBackdrop(f.Find("SlidingPuzzle dialog overlay"), "取消重开并保留步数",
+                    () => !page.HasDialog && page.Session.Game.Moves == moves);
                 page.Restart(); page.LayoutNow(); yield return null;
                 board = f.Find("SlidingPuzzle board");
                 Require(page.Session.Game.Moves == 0 && !page.Session.Game.Assisted && page.Session.ElapsedSeconds == 0, "Restart resets counters and practice without changing the puzzle");
@@ -179,7 +182,7 @@ namespace XanaduYonder.EditorTools
                 Require(page.HasDialog && f.ContainsText("重玩本关？") && !f.ContainsText("换一题"),
                     "The campaign restart opens its own confirmation without a shuffle action");
                 f.Capture("campaign-replay-confirm");
-                f.Click(f.Find("Home"), f.Find("SlidingPuzzle dialog overlay"));
+                DialogScreenshotAudit.TapBackdrop(f.Find("SlidingPuzzle dialog overlay"), "保留当前棋盘", () => !page.HasDialog);
                 Require(!page.HasDialog && page.Session.Game.Moves == 1 && profile.CompletedCount == completedBefore,
                     "Outside tap keeps the current campaign move and unlock progress");
                 Same(played, page.Session.Game.GetCells(), "Cancel preserves the active level arrangement");
@@ -206,7 +209,7 @@ namespace XanaduYonder.EditorTools
                 f.Root.sizeDelta = originalSizeDelta; page.LayoutNow(); yield return null;
                 Require(page.HasDialog && f.ContainsText("下一关"), "Restoring the safe area preserves the win dialog");
                 f.Capture("campaign-win-after-layout");
-                f.Click(f.Find("Home"), f.Find("SlidingPuzzle dialog overlay"));
+                DialogScreenshotAudit.TapBackdrop(f.Find("SlidingPuzzle dialog overlay"), "保留当前棋盘", () => !page.HasDialog);
                 Require(!page.HasDialog && page.Session.Game.Won && profile.CompletedCount == 1,
                     "Tapping outside the result exposes the solved board");
                 f.Click(f.Find("查看结算"));
@@ -432,6 +435,9 @@ namespace XanaduYonder.EditorTools
                     Require(Get<GameObject>(host, "modal") != null && page.Session.Blocked, "Actual shared settings blocks the Sliding Puzzle session");
                     DialogSheetGeometryChecks.CompletePresentation(Get<GameObject>(host, "modal").transform);
                     f.Capture("host-settings");
+                    DialogScreenshotAudit.TapBackdrop(Get<GameObject>(host, "modal").transform, "取消设置回到当前数字盘",
+                        () => Get<GameObject>(host, "modal") == null && !page.Session.Blocked);
+                    f.Click(f.Find("Settings"));
                     Invoke(host, "OnApplicationPause", true);
                     Require(Get<GameObject>(host, "modal") == null && !page.Session.Foreground, "Host background closes shared settings and pauses the page");
                     Invoke(host, "OnApplicationPause", false);
@@ -471,6 +477,7 @@ namespace XanaduYonder.EditorTools
         {
             float scale = f.Scale, left = (f.Width - 390 * scale) * .5f;
             Rect board = f.Bounds(f.Find("SlidingPuzzle board")), title = f.Bounds(f.Find("SlidingPuzzle title"));
+            GamePageColumnChecks.Aligned(f.Find("Home"), f.Find("SlidingPuzzle board"), f.Find("Settings"));
             Near(board.xMin, left + 28 * scale, "Board left matches reference");
             Near(board.width, 334 * scale, "Board width matches reference");
             Near(f.Height - board.yMax, 384.35f * scale, "Board top matches reference");
@@ -634,7 +641,10 @@ namespace XanaduYonder.EditorTools
             }
             public bool ContainsText(string fragment)
             { foreach (Text text in Root.GetComponentsInChildren<Text>()) if (text.text.Contains(fragment)) return true; return false; }
-            public void Flush() { Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
+            public void Flush() {
+                DialogSheetGeometryChecks.CompleteRetiredSheets(Root);
+                DialogSheetGeometryChecks.CompletePresentation(Root);
+             Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
             public Vector2 Center(RectTransform rect) { return RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center)); }
             public Rect Bounds(RectTransform rect)
             {

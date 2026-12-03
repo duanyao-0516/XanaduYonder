@@ -12,16 +12,10 @@ namespace XanaduYonder.Runtime.FlappyBird
         private Button resultRestart;
         private GameObject resultRetry;
         private bool reviewingResult;
-        private const float ResultActionsTop = 168;
+        private System.Action fitResultScores;
         private const float ActionHeight = 44;
         private const float ActionGap = 8;
         private const float CardBottomInset = 20;
-
-        private static float ResultCardHeight(bool unsaved)
-        {
-            int count = unsaved ? 3 : 2;
-            return ResultActionsTop + count * ActionHeight + (count - 1) * ActionGap + CardBottomInset;
-        }
 
         private RectTransform BeginDialog(DialogKind kind,float height)
         {
@@ -30,7 +24,9 @@ namespace XanaduYonder.Runtime.FlappyBird
             DialogOutsideTap.Bind(overlay, DismissOutside);
             dialog=overlay.gameObject; dialogKind=kind;
             var panel=FlappyScene.Shape(overlay.transform,"Flappy dialog "+kind,0,0,300,height,DialogCorners.Surface * .5f,DialogUi.Surface);
-            panel.raycastTarget=true; dialogPanel=panel.rectTransform; UiFactory.Center(dialogPanel); FitDialog();
+            panel.raycastTarget=true; dialogPanel=panel.rectTransform; UiFactory.Center(dialogPanel);
+            if (kind == DialogKind.Exit) FitDialog();
+            else DialogSheetLayout.Present(dialogPanel);
             return dialogPanel;
         }
         private void DismissOutside()
@@ -43,26 +39,31 @@ namespace XanaduYonder.Runtime.FlappyBird
 
         private void FitDialog()
         {
-            if(dialogPanel==null) return;
+            if(dialogPanel==null || dialogKind != DialogKind.Exit) return;
             float s=Mathf.Min(1,(layout.rect.height-40)/dialogPanel.rect.height,(layout.rect.width-40)/300);
             dialogPanel.localScale=Vector3.one*Mathf.Max(.05f,s);
         }
         private void CloseDialog()
         {
-            if(dialog!=null) { dialog.SetActive(false); Destroy(dialog); }
-            dialog=null; dialogPanel=null; dialogKind=DialogKind.None; resultRestart=null; resultRetry=null;
+            if(dialog!=null) { DialogSheetLayout.Release(dialog); }
+            dialog=null; dialogPanel=null; dialogKind=DialogKind.None; resultRestart=null; resultRetry=null; fitResultScores=null;
         }
-        private static DialogActionGroup Actions(RectTransform panel, float top)
+        private static DialogActionGroup Actions(RectTransform panel, float top, int sampling = 1)
         {
-            return new DialogActionGroup(panel, 24, top, 252, ActionHeight, ActionGap, fontSize: 15, unitScale: .5f);
+            return new DialogActionGroup(panel, 24 * sampling, top * sampling, 252 * sampling, ActionHeight * sampling,
+                ActionGap * sampling, fontSize: 15 * sampling, unitScale: .5f * sampling);
         }
-        private Text DialogHeading(RectTransform panel,string title,float y, TextAnchor alignment = TextAnchor.MiddleCenter)
-        { return Label(panel,title,24,y,252,38,24,UiFactory.Ink,alignment,FontStyle.Bold); }
+        private Text DialogHeading(RectTransform panel,string title,float y, TextAnchor alignment = TextAnchor.MiddleCenter, int sampling = 1)
+        {
+            var heading = Label(panel, title, 24 * sampling, y * sampling, 252 * sampling, 38 * sampling, 24 * sampling, UiFactory.Ink, alignment, FontStyle.Bold);
+            panel.GetComponentInParent<DialogTypography>().SetHeading(heading);
+            return heading;
+        }
         private void ShowPause()
         {
             const float actionsTop = 62;
             var panel=BeginDialog(DialogKind.Pause,actionsTop + 3 * ActionHeight + 2 * ActionGap + CardBottomInset);
-            DialogHeading(panel,"已暂停",14);
+            DialogHeading(panel,"已暂停",14,TextAnchor.MiddleLeft);
             var actions = Actions(panel, actionsTop);
             actions.Add(session.Phase==XanaduYonder.Core.FlappyBird.FlappyPhase.Ready?"返回准备":"继续飞行", Continue, true);
             actions.Add("重新开始", Restart);
@@ -70,37 +71,35 @@ namespace XanaduYonder.Runtime.FlappyBird
         }
         private void ShowResult()
         {
-            bool unsaved=!string.IsNullOrEmpty(SaveError);
-            var panel=BeginDialog(DialogKind.Result,ResultCardHeight(unsaved));
-            FlappyScene.SpriteImage(panel,"Result bird",scene.BirdSprite,127,16,46,42);
-            DialogHeading(panel,"飞得不错",58);
-            Label(panel,"本局分数",24,102,126,20,10,UiFactory.Muted,TextAnchor.MiddleCenter);
-            Label(panel,"最高纪录",150,102,126,20,10,UiFactory.Muted,TextAnchor.MiddleCenter);
-            ResultNumber(panel,session.Game.Score.ToString(),24,UiFactory.Ink);
-            ResultNumber(panel,data.BestScore.ToString(),150,UiFactory.Ink);
-            var actions = Actions(panel, ResultActionsTop);
-            resultRestart=actions.Add("再飞一次", Restart, true);
-            resultRestart.interactable=session.CanRestart;
-            actions.Add("返回大厅", RequestHome);
-            if(unsaved)
+            var panel=BeginDialog(DialogKind.Result,300);
+            DialogSheetLayout.DrawSampledContent(panel, scale =>
             {
-                var retry=actions.Add("最高纪录未保存 · 重试", RetrySave);
-                retry.name = "Result retry save";
-                resultRetry=retry.gameObject;
-            }
-        }
-        private void ResultNumber(RectTransform parent,string value,float x,Color color)
-        {
-            var number=Label(parent,value,x,122,126,36,34,color,TextAnchor.MiddleCenter,FontStyle.Bold);
-            number.horizontalOverflow=HorizontalWrapMode.Overflow;
-            if(number.preferredWidth>126) number.fontSize=Mathf.Max(1,Mathf.FloorToInt(34*126/number.preferredWidth));
+                resultRetry = null;
+                bool unsaved = !string.IsNullOrEmpty(SaveError);
+                FlappyScene.SpriteImage(panel,"Result bird",scene.BirdSprite,127 * scale,16 * scale,46 * scale,42 * scale);
+                DialogHeading(panel,"飞得不错",58,TextAnchor.MiddleLeft,scale);
+                var scores = new DialogMetricTable(panel, 24 * scale, 252 * scale, 14 * scale,
+                    columnGap: 8 * scale, rowGap: 4 * scale, minRowHeight: 22 * scale);
+                scores.Add("本局分数", session.Game.Score.ToString());
+                scores.Add("最高纪录", data.BestScore.ToString());
+                var actions = Actions(panel, 0, scale);
+                resultRestart=actions.Add("再飞一次", Restart, true);
+                resultRestart.interactable=session.CanRestart;
+                actions.Add("返回大厅", RequestHome);
+                if(unsaved)
+                {
+                    var retry=actions.Add("最高纪录未保存 · 重试", RetrySave);
+                    retry.name = "Result retry save";
+                    resultRetry=retry.gameObject;
+                }
+                fitResultScores = scores.FitCard(100 * scale, actions, unitScale: .5f * scale, visibleOnlyActions: true);
+            });
         }
         private void ShowHelpDialog()
         {
             var panel=BeginDialog(DialogKind.Help,468);
-            DialogHeading(panel,"怎么飞？",26,TextAnchor.MiddleLeft);
-            var close=ActionButton(panel,"Close help",256,8,36,36,()=>{ CloseDialog(); Refresh(); },0,true);
-            var closeIcon=UiFactory.Rect(close.transform,"Close symbol",9,9,18,18).gameObject.AddComponent<UiIconGraphic>(); closeIcon.Kind=UiIconKind.Close; closeIcon.color=UiFactory.Muted; closeIcon.raycastTarget=false;
+            var heading = DialogHeading(panel,"怎么飞？",26,TextAnchor.MiddleLeft);
+            DialogReadingHeader.Attach(panel, title: heading);
             Rule(panel,"1","轻点场地，小鸟就向上拍翼一次。松手后自然下落。",82,48);
             Rule(panel,"2","穿过管道的空隙，每通过一组得 1 分。碰到管道或地面，本局结束。",141,48);
             Rule(panel,"3","随时暂停。回到前台后由你决定何时继续。",201,48);

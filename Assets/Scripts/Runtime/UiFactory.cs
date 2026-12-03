@@ -75,7 +75,8 @@ namespace XanaduYonder.Runtime
         public static Text Label(Transform parent, string text, float x, float y, float w, float h, int size, Color color,
             TextAnchor alignment = TextAnchor.MiddleLeft, FontStyle style = FontStyle.Normal)
         {
-            var label = Rect(parent, text, x, y, w, h).gameObject.AddComponent<Text>();
+            var holder = Rect(parent, text, x, y, w, h).gameObject;
+            Text label = DialogSheetLayout.CreatingSampledText ? holder.AddComponent<DialogSampledText>() : holder.AddComponent<Text>();
             label.font = Font;
             label.text = text;
             label.fontSize = size;
@@ -107,16 +108,12 @@ namespace XanaduYonder.Runtime
             return button;
         }
 
-        public static Button NavigationButton(Transform parent, UiIconKind kind, Action action,
-            float pageWidth = DesignWidth, float size = 58)
-        {
-            return NavigationButton(parent, kind, action, new GameNavigationLayout(pageWidth, 56, 34, size, 12));
-        }
-
         public static Button NavigationButton(Transform parent, UiIconKind kind, Action action, GameNavigationLayout layout)
         {
             Rect bounds = layout.Bounds(kind);
-            return IconButton(parent, kind, bounds.x, bounds.y, bounds.width, bounds.height, action);
+            var button = IconButton(parent, kind, bounds.x, bounds.y, bounds.width, bounds.height, action);
+            GameNavigationTarget.Bind(button, kind, layout);
+            return button;
         }
 
         public static Image CirclePanel(Transform parent, string name, float x, float y, float size, Color color)

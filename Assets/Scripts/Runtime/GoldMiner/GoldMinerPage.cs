@@ -159,14 +159,37 @@ namespace XanaduYonder.Runtime.GoldMiner
             }
         }
 
+        private void ReturnToLobby() => SaveBeforeLeaving(lobby);
+
+        private void SaveBeforeLeaving(Action destination)
+        {
+            FlushBeforePause();
+            Save();
+            // A corrupt initial load has no writable session. The original files stay
+            // untouched until the player explicitly asks to archive and rebuild them.
+            if (SaveError == null || store.RequiresRecovery)
+            {
+                destination();
+                return;
+            }
+            string stayLabel = selecting ? "留在模式选择" : renderedPhase == GoldMinerPhase.Shop ? "留在商店" : "留在本局";
+            ShowErrorDialog(SaveError, () => SaveBeforeLeaving(destination), stayLabel, () =>
+            {
+                if (selecting) BuildSelection();
+                else RebuildRun();
+            });
+        }
+
         public bool HandleBack() { return HandleSystemBack(null); }
 
         public bool HandleSystemBack(Func<bool> confirmExit)
         {
             if (!visible) return false;
             if (modal != null && modalBack != null) { var action = modalBack; action(); return true; }
-            if (selecting) { if (confirmExit == null || confirmExit()) lobby(); return true; }
-            ShowPause();
+            if (selecting) BackExitConfirmation.Navigate(confirmExit, ReturnToLobby);
+            else if (confirmExit == null) ShowPause();
+            else if (renderedPhase == GoldMinerPhase.Shop) ConfirmExit(ReturnToLobby, RebuildRun);
+            else ConfirmExit(ReturnToLobby, () => ContinueRun(false));
             return true;
         }
 

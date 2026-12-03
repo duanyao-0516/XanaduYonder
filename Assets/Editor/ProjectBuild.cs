@@ -15,8 +15,8 @@ namespace XanaduYonder.EditorTools
     {
         public const string ScenePath = "Assets/Scenes/Bootstrap.unity";
         public const string PackageName = "com.duanyao.xanaduyonder";
-        public const string Version = "0.9.8";
-        public const int VersionCode = 17;
+        public const string Version = "1.0.0";
+        public const int VersionCode = 18;
 
         [MenuItem("XanaduYonder/Prepare project")]
         public static void PrepareProject()

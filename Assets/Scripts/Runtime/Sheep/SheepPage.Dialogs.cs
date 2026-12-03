@@ -17,10 +17,13 @@ namespace XanaduYonder.Runtime.Sheep
 
         private enum ModeDetails { None, ChallengeSave, EndlessSave, ReplaceChallenge, ReplaceEndless, Difficulty, Settings }
 
-        private void ShowModes()
+        private void ShowModes() => ShowModeSheet(requireChoice: false);
+
+        private void ShowModeSheet(bool requireChoice)
         {
             Suspend(); Save();
             var panel = openSheet("旸了个旸 · 选择模式", 620, returnLobby);
+            panel.GetComponentInParent<DialogOutsideTap>().DismissOnBackdrop = !requireChoice;
             bool hasChallenge = data.Challenge != null && new SheepGame(data.Challenge).Phase != SheepPhase.Won;
             bool hasEndless = data.Endless != null;
             Draw(ModeDetails.None);

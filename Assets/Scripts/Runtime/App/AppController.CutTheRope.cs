@@ -52,7 +52,7 @@ namespace XanaduYonder.Runtime
         {
             SetCutTheRopeLobbyInput(true);
             if (activePage == Page.Lobby && !IsExternalGameRunning && !string.IsNullOrEmpty(error))
-                ShowDialog("暂时无法打开", error, "返回大厅", () => { });
+                ShowInformation("暂时无法打开", error, "返回大厅", () => { });
         }
 
         private void SetCutTheRopeLobbyInput(bool enabled)

@@ -100,7 +100,14 @@ public final class Runner extends Instrumentation {
     }
 
     private void tapBackdrop() {
-        tap(5, activity.getWindow().getDecorView().getHeight() * .5f);
+        View screen = activity.getWindow().getDecorView();
+        int[] origin = new int[2];
+        screen.getLocationOnScreen(origin);
+        // In portrait the broad scrim is above the card. In landscape it is at the side.
+        // Sample its interior so Android's edge gesture strip cannot consume this tap.
+        boolean portrait = screen.getHeight() >= screen.getWidth();
+        tap(origin[0] + screen.getWidth() * (portrait ? .5f : .12f),
+            origin[1] + screen.getHeight() * (portrait ? .18f : .5f));
     }
 
     private void screenshot(String name) throws IOException {

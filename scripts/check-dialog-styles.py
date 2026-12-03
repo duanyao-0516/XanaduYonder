@@ -99,7 +99,8 @@ def main():
         samples = folder / "unity"
         env = dict(environment, XANADU_DIALOG_AUDIT=str(samples))
         checks.append(run([sys.executable, SCRIPTS / "test.py", "--group", "unity"], folder / "unity.log", env))
-        checks.append(run([sys.executable, SCRIPTS / "dialog-audit-report.py", samples, "--require-complete"],
+        checks.append(run([sys.executable, SCRIPTS / "dialog-audit-report.py", samples,
+                           "--require-complete", "--require-backdrop-states"],
                           folder / "coverage.log", env))
     if options.only in (None, "web"):
         with offline_game() as url:

@@ -7,22 +7,25 @@ namespace XanaduYonder.Runtime.HappyBall
     {
         private RectTransform stageRect;
         private RawImage stageImage;
-        private Text scoreText, bestText, pauseText, errorText, overlayTitle, overlayDetail, resumeText;
+        private Text scoreText, bestText, pauseText, errorText, overlayTitle, resumeText;
         private GameObject pauseOverlay, errorPanel;
         private Button pauseButton;
+        private RectTransform resultSheet;
 
         private void Build(RectTransform root)
         {
             var navigation = UiFactory.Band(root, "HappyBall navigation", 0, 92, 0);
-            UiFactory.NavigationButton(navigation, UiIconKind.Home, returnLobby);
-            UiFactory.NavigationButton(navigation, UiIconKind.Restart, ConfirmRestart);
+            var column = GameContentColumn.Standard;
+            var slots = column.Navigation();
+            UiFactory.NavigationButton(navigation, UiIconKind.Home, returnLobby, slots);
+            UiFactory.NavigationButton(navigation, UiIconKind.Restart, ConfirmRestart, slots);
             var title = UiFactory.Label(navigation, "欢乐球球", 210, 34, 300, 58, 32, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
             title.horizontalOverflow = HorizontalWrapMode.Overflow;
-            UiFactory.NavigationButton(navigation, UiIconKind.Book, ShowHelp);
-            UiFactory.NavigationButton(navigation, UiIconKind.Settings, OpenSettings);
+            UiFactory.NavigationButton(navigation, UiIconKind.Book, ShowHelp, slots);
+            UiFactory.NavigationButton(navigation, UiIconKind.Settings, OpenSettings, slots);
 
             var band = UiFactory.Band(root, "HappyBall single-line score", 108, 64, 0);
-            var panel = UiFactory.Panel(band, "Score strip", 56, 0, 608, 64, UiFactory.Hex("E7EDE4"));
+            var panel = UiFactory.Panel(band, "Score strip", column.Inset, 0, column.Width, 64, UiFactory.Hex("E7EDE4"));
             UiFactory.Label(panel.transform, "本局", 22, 0, 60, 64, 23, UiFactory.Muted);
             scoreText = Number(panel.transform, "Current score", 88, 124);
             UiFactory.Panel(panel.transform, "Score divider", 218, 17, 1, 30, UiFactory.Hex("D1DCD0"), false);
@@ -43,10 +46,9 @@ namespace XanaduYonder.Runtime.HappyBall
             DialogOutsideTap.Protect(content);
             DialogOutsideTap.Bind(cover, () => { coverDismissed = true; RefreshOverlay(); });
             overlayTitle = UiFactory.Label(content, "", 0, 20, 480, 66, 40, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
-            overlayDetail = UiFactory.Label(content, "", 0, 90, 480, 44, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
             var actions = new DialogActionGroup(content, 90, 152, 300, gap: 20);
             var resume = actions.Add("开始游戏",
-                () => { if (game.GameOver) Restart(); else Resume(); }, true);
+                Resume, true);
             resumeText = resume.GetComponentInChildren<Text>();
             actions.Add("返回大厅", returnLobby);
 

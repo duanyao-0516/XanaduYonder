@@ -8,26 +8,28 @@
 | --- | --- | --- |
 | Q 版泡泡堂 · 设置 | 单张底部面板。声音、触感和手柄尺寸在本页调整，保存失败可就地重试。关闭回原菜单。 | 保持贴底，复验短横屏可以滚到最后一个手柄选项。[菜单与退出逻辑](../ThirdParty/BombItContent/adapter/host.js) |
 | Q 版泡泡堂 · 玩法说明 | 独立阅读底部面板，同一正文区可滚到最后一个道具。关闭按钮和「知道了」留在面板内。 | 点蒙层回到原菜单或原本已暂停的对局。复验短横屏末段、竖屏左右边线与底部安全区。 |
-| Q 版泡泡堂 · 返回大厅、切换模式并重开、继续闯关、存档失败 | 四种居中短确认。外点取消退出、切换或续局。存档失败时留在游戏。闯关续局会从当前关的开局恢复。 | 保留居中。仅点相应主按钮才执行动作。SWF 内的布雷、移动和对局 HUD 保留原布局。[网页回归](../scripts/bomb-it/check-feedback.cjs) |
+| Q 版泡泡堂 · 继续闯关 | 菜单主动打开底部面板，依次显示关卡、玩家生命和累计分、恢复范围。外点回原菜单并保留同一存档。 | 只在主动点击「从本关开局继续」后恢复进度。复验两项操作同宽、贴底、双向动效和安全区。 |
+| Q 版泡泡堂 · 返回大厅、切换模式并重开、存档失败 | 三种居中短确认。外点取消退出或切换。存档失败时留在游戏。 | 保留居中。仅点相应主按钮才执行动作。SWF 内的布雷、移动和对局 HUD 保留原布局。[网页回归](../scripts/bomb-it/check-feedback.cjs) |
 | 只有一道门 · 设置 | 单张底部面板，声音和触感失败时在原行重试。外点返回关卡地图。 | 保持贴底，复验短横屏滚动及失焦后的恢复。[菜单逻辑](../ThirdParty/LevelDevil/adapter/menu.js) |
 | 只有一道门 · 玩法说明 | 独立阅读底部面板，短横屏滚动到返回说明。点蒙层回到地图。 | 与泡泡堂复用贴底几何、蒙层、字号和双向动效。地图、角色及关卡内移动采用原作交互。[网页回归](../scripts/level-devil/check-menu-settings.cjs) |
 | 赵云与阿斗 · 游戏设置、头像设置 | 两个独立入口，各自贴底。游戏设置使用网页控件，头像设置保留 Laya 的头像列表、滚动和解锁动作。外点关闭当前设置。 | 保持两种实现共用的面板几何、手势区和进出场时长。头像网格保留原作交互。[设置适配](../ThirdParty/ZhaoyunAdouContent/settings-ui.js) |
 | 赵云与阿斗 · 存档管理 | 一张可滚动的底部面板，依次排列设置、段位、道具、武器、武将。选择器在当前面板展开。每个写入动作有自己的提交按钮。 | 保留单面板，复验每组入口、提交前关闭、写入失败和重试。[存档管理](../ThirdParty/ZhaoyunAdouContent/save-editor-ui.js) |
-| 赵云与阿斗 · 暂停后继续、个人段位、战斗援将 | 暂停卡外点恢复原局。个人段位外点仅关闭，领奖需主动点击。战斗援将在独立底部面板内展开选择器、检查空位并发放。外点返回同一场战斗。成功提示为短暂文字。 | 暂停和段位摘要保持居中。援将进出场复用共用动效。发放前后检查当前招募栏、角色资格和暂停恢复，空间不足时在原处说明。[生命周期](../ThirdParty/ZhaoyunAdouContent/host-bridge.js) · [段位与画布适配](../ThirdParty/ZhaoyunAdouContent/offline-adapter.js) · [战斗援将](../ThirdParty/ZhaoyunAdouContent/battle-aid-ui.js) |
+| 赵云与阿斗 · 暂停后继续、个人段位、战斗援将 | 后台恢复用底部面板，外点恢复进入后台前的状态。个人段位在底部展示，外点仅关闭，领奖需主动点击。战斗援将在独立底部面板内展开选择器、检查空位并发放。外点返回同一场战斗。成功提示为短暂文字。 | 三者都复用底部动画。返回前有援将面板时，关闭恢复面板后回到原援将选择，保持对局暂停。发放前后检查当前招募栏、角色资格和暂停恢复，空间不足时在原处说明。[生命周期](../ThirdParty/ZhaoyunAdouContent/host-bridge.js) · [段位与画布适配](../ThirdParty/ZhaoyunAdouContent/offline-adapter.js) · [战斗援将](../ThirdParty/ZhaoyunAdouContent/battle-aid-ui.js) |
 | 割绳子 · 菜单、设置、重置 | 原作 Canvas 全屏场景。设置页可切换音效和音乐，重置单独确认，选 No 返回设置，返回菜单后存档仍保留。 | 保留原作场景。若以后接管设置，须先覆盖取消、长按确认与触摸命中，避免误清进度。[原作适配](../ThirdParty/CutTheRopeContent/README.md) · [桌面及手机视口回归](../scripts/cut-the-rope/verify-language.cjs) |
 
 ### 赵云与阿斗的原作画布
 
-下表列出已接入画布蒙层处理并有独立截图断言的 13 个弹层。保留场景所有者、素材、购买和领奖的原动作。验收分别打开真实 Laya 节点，外点后比较金币、道具、星数、领奖标志、设置及装备等进度。[原作适配与弹层登记](../ThirdParty/ZhaoyunAdouContent/offline-adapter.js) · [逐个画布断言](../scripts/zhaoyun-adou/test-save-editor.cjs)
+下表列出已接入原作场景登记且各有截图断言的 13 个弹层。网页组件呈现阅读、结果和操作，原作场景继续负责数据、购买、领奖与退出。牌库与图鉴保留可触摸的原作卡牌网格。验收分别打开真实 Laya 节点，外点后比较金币、道具、星数、领奖标志、设置及装备等进度。[原作适配与弹层登记](../ThirdParty/ZhaoyunAdouContent/offline-adapter.js) · [逐个画布断言](../scripts/zhaoyun-adou/test-save-editor.cjs)
 
 | 内容 | 原作节点 | 处理与验收 |
 | --- | --- | --- |
-| 阅读 | NoticeDialog、WeaponIntroDialog | 保留原作卡片。标题与正文同一左边线，关闭按钮的触摸范围独立于标题。 |
-| 查看或选择 | DeckDialog、RecycleWeaponDialog、ReplacePropsTipDialog | 保留卡牌、回收和替换的原有命中区。外点关闭，不执行选择、回收或替换。 |
-| 提示与结果 | BossTipDialog、NewSeasonDialog、NewWeaponDialog、RankRewardDialog | 保留画面、奖励及结算时机，外点不代按领取。 |
-| 暂停与确认 | PauseDialog、DeletePropsTipDialog、SmoothModeTipDialog、WeaponResetTipDialog | 保留原作暂停和确认语义。点蒙层走关闭或取消。 |
+| 阅读 | NoticeDialog、WeaponIntroDialog、WeaponResetTipDialog | 底部面板分别展示玩法、武器介绍与属性、赛季重置规则。标题和首段同一左边线，蒙层返回打开前的页面。 |
+| 查看和选择 | DeckDialog、RecycleWeaponDialog | 牌库与图鉴沿用同一张可滚动的底部面板，两个页签响应真实触摸。回收面板显示品级、数量和金币，外点不执行回收。 |
+| 暂停与可选设置 | PauseDialog、SmoothModeTipDialog | 底部面板分别展示战利品、继续或投降，以及流畅模式建议。暂停外点走继续，建议外点保持原设置。 |
+| 结果与奖励 | NewSeasonDialog、NewWeaponDialog、RankRewardDialog | 底部面板展示赛季段位及星数、武器名称及数量、昨日段位与金币。同级数据按标签和值两列展示。手动点操作按钮才能进入下一步或领取，外点关闭。 |
+| 即时决策 | BossTipDialog、DeletePropsTipDialog、ReplacePropsTipDialog | Boss 出现在当前战场时保留应战提示；删除道具和满格替换保留当前选择的确认。外点结束战场提示或取消道具操作。 |
 
-离线适配明确停用 GM、体力获取、授权、隐私、侧栏、桌面和分享弹层。这些入口与上表的可复现画布应分别统计。上游资源清单还包含 UnitInfoDialog 等名字，仅凭资源文件无法判断存在可操作入口。[上游资源清单](../ThirdParty/ZhaoyunAdouContent/upstream-lock.json)
+离线适配明确停用 GM、体力获取、授权、隐私、侧栏、桌面和分享弹层。这些入口与上表的可复现画布应分别统计。UnitInfoDialog 在场上定位单位属性卡，预制体关闭了弹窗居中；TipDialog 是短暂的游戏提示。[上游资源清单](../ThirdParty/ZhaoyunAdouContent/upstream-lock.json)
 
 ## 原生宿主
 
@@ -40,13 +42,26 @@
 
 ## 如何复核
 
-- 网页执行 `python3 scripts/check-dialog-styles.py --only web --output artifacts/validation/web-dialog-inventory`，查阅该目录的 `index.html`、按游戏分组的 PNG 和断言日志。泡泡堂覆盖竖屏与多档短横屏，只有一道门覆盖短横屏滚动，赵云与阿斗分别覆盖 DOM 面板与 13 张画布，割绳子覆盖桌面与手机视口。
+- 网页执行 `python3 scripts/check-dialog-styles.py --only web --output artifacts/validation/web-dialog-inventory`，查阅该目录的 `index.html`、按游戏分组的 PNG 和断言日志。泡泡堂覆盖竖屏与多档短横屏，只有一道门覆盖短横屏滚动，赵云与阿斗分别覆盖 DOM 面板与 13 个原作窗口，割绳子覆盖桌面与手机视口。
 - iOS 在指定模拟器运行 `python3 scripts/check-dialog-styles.py --only ios --simulator <UDID>`，四款各有载入、保存两张错误卡截图。Android 的四款错误卡入口及运行参数见 [Android 校验入口](../Tests/AndroidDialogs/run.py)。分别保留宿主截图和操作断言，网页视口截图无法验证系统手势区或原生读写错误。
 - 修改可滚动阅读卡时，在手机竖屏和短横屏确认首段与末段可读、可以外点返回。在带奖励、重开、清档或退出的分支，对照取消前后的真实进度。记录本轮复核的平台、设备和未覆盖状态。
 
-## 帮助、援将与存档恢复的验收
+## 本轮实测 · 2026-12-02
 
-四款网页的本轮实帧共 63 张，包括泡泡堂 20 张、只有一道门 9 张、赵云与阿斗 28 张（含 13 个 Laya 画布）和割绳子 6 张。帮助和援将三个新面板分别测量竖屏及短横屏的外框、标题字号和正文左边线。对旋转后的截图检查底部两角的实际像素。快点关闭、缺少招募栏空间、后台恢复、滚到帮助末段后关闭的检查均走原有入口。[网页回归入口](../scripts/check-dialog-styles.py) · [实帧几何与像素断言](../Tests/WebDialogs/metrics.cjs)
+网页验收在无界面 Chromium 158 完成，四款共 79 帧。Q 版泡泡堂 22 帧、只有一道门 9 帧、赵云与阿斗 42 帧、割绳子 6 帧。完整图库在 `artifacts/validation/reading-sheets-20261202/release-web/index.html`。赵云的 13 个原作窗口逐一外点，比较关闭前后的金币、道具、星数、领奖标志、设置和装备，并核对当前场景。10 个底部窗口复查竖屏和 568 × 280 短横屏。需要滚动的面板另存到达末项后的画面。
+
+- 泡泡堂从原作主菜单打开「继续闯关」。在 320 × 568、740 × 328 和 844 × 390 三个视口核对贴底、正文左边线、同组操作的尺寸与文字居中。外点后原闯关进度相同，明确点继续才回到对应关卡。
+- 从赵云主菜单实际点「玩法说明」进入。在短横屏划至本机存档说明后外点，回到主菜单。个人段位外点保持奖励未领取；随后主动领取只增加一次金币。
+- 从真实战斗打开牌库，分别触摸牌库和图鉴两个原作页签，再划到最后一行。除底角像素外，还检查纸面标题区，避免战斗金币数字透到文字上。战斗暂停面板外点回到同一战场；从后台恢复时若此前正在选援将，外点后回到原来的援将面板。
+- iPhone 17 Pro 模拟器保存了四款宿主的 8 张错误状态及割绳子 2 张实际写入失败画面。Android API 36 独立模拟器另验四款原生宿主，包含割绳子 1-1 关的真实保存故障。Android 宿主通过 64 个断言，7 次实际坐标外点，保留 12 张截图。iOS 的 8 种卡片通过 UIKit 命中测试触发蒙层控件并核对关闭结果。模拟器测试包使用隔离数据。原生宿主的截图分别在同批次的 `ios/` 和 `android-delivered/`。
+
+签名 APK 的 SHA-256 为 `fbc699d229d1b75b42a4a45cd34ab1cb29dfdd61f03b7b6e7450e24e8557e191`。安装包内 551 个游戏载荷文件和 1 个宿主清单与本轮 AAR 的路径、内容散列逐项一致。完整清单位于同批次的 `android-delivered-assets.json`。
+
+复核输入与触摸断言见[组件实帧检查](../Tests/WebDialogs/metrics.cjs)、[赵云原作窗口与存档回归](../scripts/zhaoyun-adou/test-save-editor.cjs)和[交付包宿主回归](../Tests/AndroidDialogs/run.py)。
+
+## 历史批次的帮助、援将与存档恢复验收
+
+四款网页的本轮实帧共 63 张，包括泡泡堂 20 张、只有一道门 9 张、赵云与阿斗 28 张（含 13 个原作窗口）和割绳子 6 张。帮助和援将三个新面板分别测量竖屏及短横屏的外框、标题字号和正文左边线。对旋转后的截图检查底部两角的实际像素。快点关闭、缺少招募栏空间、后台恢复、滚到帮助末段后关闭的检查均走原有入口。[网页回归入口](../scripts/check-dialog-styles.py) · [实帧几何与像素断言](../Tests/WebDialogs/metrics.cjs)
 
 Android API 36 模拟器从四款游戏的 Activity 入口验证宿主。割绳子通过 Play 进入 1-1，再令存档目录不可写，确认外点收起、重新打开、重复写入失败后原存档完好。恢复写入后，后台失败的关卡在同一 WebView 继续，退出失败的关卡才返回大厅。测试还覆盖横竖屏和原生存储类型错误。签名版本 0.9.8（APK SHA-256 `8d469b986992416b0b64518b1178700f065273e80905c914bf09e891b41ff602`）通过 57 个断言，12 张截图和运行日志在 `artifacts/validation/web-recovery/android-production/`。仪器运行时为安装包的临时副本和测试包使用同一测试证书。对原签名 APK 和四个离线 AAR 的 551 个文件逐项核对路径及 SHA-256：割绳子 195 个、只有一道门 30 个、赵云 309 个、泡泡堂 17 个，均一致。哈希清单在 `artifacts/validation/web-recovery/mobile-assets-production.json`，三端图库在 `artifacts/validation/web-recovery/platforms/index.html`。
 

@@ -12,17 +12,17 @@ namespace XanaduYonder.Runtime.Gomoku
         private bool dialogResume;
         private bool dialogBackLeavesGame;
 
-        private RectTransform Overlay(string title, float height, Action setupCancel = null, bool reading = false)
+        private RectTransform Overlay(string title, float height, Action sheetBack = null)
         {
             CloseDialog();
             dialogResume = session != null && !session.Paused;
             CancelSearch(); board.CancelInput(); session?.SetBlocked(true);
             var overlay = DialogUi.ModalOverlay(root, "Gomoku dialog overlay");
             dialog = overlay.gameObject;
-            if (setupCancel != null)
+            if (sheetBack != null)
             {
-                var body = DialogSheetLayout.Create(overlay, "Gomoku setup sheet", 596, height, setupCancel);
-                dismissDialog = DialogSheetLayout.AfterClose(body, setupCancel);
+                var body = DialogSheetLayout.Create(overlay, "Gomoku sheet", 596, height, sheetBack);
+                dismissDialog = DialogSheetLayout.AfterClose(body, sheetBack);
                 UiFactory.Label(body, title, 32, 18, 532, 64, 33, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
                 Refresh();
                 return body;
@@ -31,7 +31,7 @@ namespace XanaduYonder.Runtime.Gomoku
             var panel = DialogCorners.Panel(overlay.transform, "Gomoku dialog", 0, 0, 596, height, DialogUi.Surface, DialogCorners.Surface);
             UiFactory.Center(panel.rectTransform); panel.raycastTarget = true;
             UiFactory.Label(panel.transform, title, 32, 24, 532, 70, 33, UiFactory.Ink,
-                reading ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, FontStyle.Bold);
+                TextAnchor.MiddleLeft, FontStyle.Bold);
             Refresh();
             return panel.rectTransform;
         }
@@ -47,7 +47,7 @@ namespace XanaduYonder.Runtime.Gomoku
         private void ShowDialog(string title, string body, string primary, Action action, string secondary = null,
             Action cancel = null, string tertiary = null, Action third = null)
         {
-            var panel = Overlay(title, 400, reading: true);
+            var panel = Overlay(title, 400);
             var message = UiFactory.Label(panel, body, 32, 110, 532, 1, 24, UiFactory.Muted, TextAnchor.MiddleLeft);
             message.supportRichText = false;
             Action<Action> finish = callback => { CloseDialog(); callback?.Invoke(); Refresh(); EnsureSearch(); };
@@ -112,8 +112,20 @@ namespace XanaduYonder.Runtime.Gomoku
             if(!results.Gate(ended,()=>Allowed&&session==ended&&session.Game.State!=GomokuState.Playing,ShowResult))return;
             resultShown = true;
             var game = session.Game;
-            ShowDialog(ResultTitle(), "本局共 " + game.MoveCount + " 手\n" + (game.State == GomokuState.Draw ? "棋盘已满，双方都未连成五子。" : "获胜连线已在棋盘上标记。"),
-                "再来一局", () => ShowSetup(true), "查看棋盘", () => results.Inspect(()=>CloseDialog(false)), "返回大厅", RequestLeave);
+            void Inspect()
+            {
+                results.Inspect(() => CloseDialog(false));
+                Refresh();
+            }
+            var sheet = Overlay(ResultTitle(), 400, Inspect);
+            var rows = new DialogSheetSections(sheet, 110, 32, 74, 16);
+            rows.Body("本局共 " + game.MoveCount + " 手\n" + (game.State == GomokuState.Draw
+                ? "棋盘已满，双方都未连成五子。" : "获胜连线已在棋盘上标记。"));
+            var actions = rows.ActionGroup(3);
+            actions.Add("再来一局", DialogSheetLayout.AfterClose(sheet, () => ShowSetup(true)), true);
+            actions.Add("查看棋盘", dismissDialog);
+            actions.Add("返回大厅", DialogSheetLayout.AfterClose(sheet, () => { CloseDialog(false); RequestLeave(); }));
+            rows.Finish();
         }
         private void ShowInvalidSave()
         {
@@ -122,14 +134,13 @@ namespace XanaduYonder.Runtime.Gomoku
         private void ShowRules()
         {
             if (!Allowed) return;
-            var panel = Overlay("五子棋玩法", 820, reading: true);
-            var rules = DialogUi.ScrollText(panel, "黑棋先手，双方轮流在交叉点落子。\n横、竖、斜方向连续五子或更多即获胜。\n采用自由规则，无禁手；满盘未分胜负为和棋。\n\n点击预选，再按确认；落子前可取消或换点。\n坐标从左到右 A–O，从下到上 1–15。\n\n人机悔棋撤回你上一回合；双人需对方同意。\n两种模式分别保存一局，恢复后点击继续。", 32, 114, 532, 524, 24, fitHeight: true);
-            Action finish = () => { CloseDialog(); Refresh(); EnsureSearch(); };
-            float top = 114 + ((RectTransform)rules.transform.parent).rect.height + 24;
-            var actions = new DialogActionGroup(panel, 32, top, 532, 74);
-            actions.Add("知道了", finish, true);
-            panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, actions.Bottom + 28);
-            dismissDialog = finish;
+            void Finish() { CloseDialog(); Refresh(); EnsureSearch(); }
+            var sheet = Overlay("五子棋玩法", 400, Finish);
+            var rows = new DialogSheetSections(sheet, 96);
+            var instructions = rows.Body("黑棋先手，双方轮流在交叉点落子。\n横、竖、斜方向连续五子或更多即获胜。\n采用自由规则，无禁手；满盘未分胜负为和棋。\n\n点击预选，再按确认；落子前可取消或换点。\n坐标从左到右 A–O，从下到上 1–15。\n\n人机悔棋撤回你上一回合；双人需对方同意。\n两种模式分别保存一局，恢复后点击继续。");
+            DialogReadingHeader.Attach(sheet, instructions);
+            rows.ActionGroup(1).Add("知道了", dismissDialog, true);
+            rows.Finish();
         }
     }
 }

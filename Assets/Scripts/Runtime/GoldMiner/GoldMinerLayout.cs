@@ -28,9 +28,10 @@ namespace XanaduYonder.Runtime.GoldMiner
             Height = height;
             Safe = safe;
             Cooperative = mode == GoldMinerMode.Coop;
-            Hud = new Rect(safe.x + 14, safe.y + 12, safe.width - 28, Cooperative ? 64 : 82);
+            var column = new GameContentColumn(safe.width, 22);
+            Hud = new Rect(safe.x + column.Inset, safe.y + 12, column.Width, Cooperative ? 64 : 82);
             var mineTop = safe.y + (Cooperative ? 174 : Mathf.Clamp(safe.height * .17f, 208, 270));
-            var available = new Rect(safe.x + 22, mineTop, safe.width - 44,
+            var available = new Rect(Hud.x, mineTop, column.Width,
                 Mathf.Max(120, safe.yMax - 96 - mineTop));
             float worldWidth = (float)(SourceCampaign ? GoldMinerSourceRules.Width(mode, catalogVersion) : GoldMinerRules.Width(mode));
             float worldHeight = (float)(SourceCampaign ? GoldMinerSourceRules.Height(mode, catalogVersion) : GoldMinerRules.Height(mode));

@@ -83,7 +83,7 @@ namespace XanaduYonder.Core.Feihualing
 
         private void MarkGroup(string text, int group, int lineLimit, ref bool[] mask)
         {
-            for (var id = groupHeads[group]; id >= 0; id = nextInGroup[id])
+            for (var id = FirstInGroup(group); id >= 0; id = nextInGroup[id])
             {
                 if (!HasLine(id, lineLimit))
                     continue;

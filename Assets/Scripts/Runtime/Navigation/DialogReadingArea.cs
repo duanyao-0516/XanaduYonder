@@ -13,6 +13,7 @@ namespace XanaduYonder.Runtime
         private RectMask2D mask;
         private Image hitArea;
         private float height, maximumHeight, savedPosition = 1;
+        internal bool CanScroll => scroll != null && scroll.isActiveAndEnabled;
         internal float ReadingPosition => scroll != null && scroll.enabled ? Mathf.Clamp01(scroll.verticalNormalizedPosition) : savedPosition;
         private bool measuring, queued, centeredWhenShort;
 
@@ -90,7 +91,7 @@ namespace XanaduYonder.Runtime
                 if (Mathf.Abs(rect.rect.height - contentHeight) > .01f)
                     rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, contentHeight);
                 var alignment = overflow ? TextAnchor.UpperLeft :
-                    centeredWhenShort && label.text.IndexOf('\n') < 0 && label.preferredWidth <= rect.rect.width ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
+                    centeredWhenShort && GetComponentInParent<DialogSheetLayout>() == null && label.text.IndexOf('\n') < 0 && label.preferredWidth <= rect.rect.width ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
                 if (label.alignment != alignment) label.alignment = alignment;
                 if (heading != null)
                 {

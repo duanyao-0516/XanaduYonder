@@ -160,8 +160,11 @@ namespace XanaduYonder.EditorTools
                 fixture.CheckInlineHelp(mode);
                 Require(Get<RectTransform>(page, "modal") != null && session.IsSuspended, prefix + " illustrated inline help stays paused");
                 fixture.Capture(prefix + "-help");
-                yield return fixture.Click(fixture.Button("返回暂停菜单"));
-                yield return fixture.Click(fixture.Button("继续游戏"));
+                yield return fixture.TapScrim("回到暂停菜单", () =>
+                    session.IsSuspended && fixture.Button("继续游戏") != null && session.GetStateSnapshot().SimulationTick == pausedTick);
+                Require(session.IsSuspended && fixture.Button("继续游戏") != null && session.GetStateSnapshot().SimulationTick == pausedTick,
+                    prefix + " closing options returns to the same paused mine.");
+                yield return fixture.TapScrim("恢复原矿场", () => !session.IsSuspended && Get<RectTransform>(page, "modal") == null);
                 Require(!session.IsSuspended, prefix + " continue resumes");
                 page.SetForeground(false, false);
                 Require(session.IsSuspended, prefix + " focus loss suspends");
@@ -174,12 +177,19 @@ namespace XanaduYonder.EditorTools
                 page.enabled = false;
                 Invoke(page, "ShowPause");
                 yield return fixture.Click(fixture.Button("重新开始"));
+                var retryAttempt = session.GetRunSnapshot().AttemptIndex;
+                yield return fixture.TapScrim("保留原尝试并回到暂停菜单", () =>
+                    session.GetRunSnapshot().AttemptIndex == retryAttempt && session.IsSuspended && fixture.Button("继续游戏") != null);
+                Require(session.GetRunSnapshot().AttemptIndex == retryAttempt && session.IsSuspended &&
+                    fixture.Button("继续游戏") != null, prefix + " canceling retry leaves the paused attempt intact.");
+                yield return fixture.Click(fixture.Button("重新开始"));
                 yield return fixture.Click(fixture.Button("重试本关", Get<RectTransform>(page, "modal")));
                 Require(session.GetStateSnapshot().Phase == GoldMinerPhase.Ready && session.GetRunSnapshot().AttemptIndex == 1, prefix + " confirmed retry restores checkpoint");
                 yield return fixture.Click(fixture.Button("开始采矿"));
                 yield return fixture.CheckDeadlineGuards(mode);
                 yield return fixture.CheckPointerRouting(mode);
                 fixture.CheckAutosaveFailure();
+                yield return fixture.CheckPersistentExitFailure(false);
                 fixture.CheckFrameClockIndependence();
                 page.Save();
                 string warning;
@@ -201,10 +211,12 @@ namespace XanaduYonder.EditorTools
                 fixture.Capture(prefix + "-result");
                 fixture.CheckHeaderArtworkGeometry();
                 yield return fixture.CheckResponsiveHeaderArtwork(mode, "result");
+                yield return fixture.InspectAndReopenResult();
                 yield return fixture.Click(fixture.Button("进入商店"));
                 Require(session.GetStateSnapshot().Phase == GoldMinerPhase.Shop, prefix + " result enters shop");
                 Require(page.HandleBack(), prefix + " shop opens its mode-exit confirmation");
-                yield return fixture.Click(fixture.Button("返回商店"));
+                yield return fixture.TapScrim("留在同一商店", () =>
+                    Get<RectTransform>(page, "modal") == null && session.GetStateSnapshot().Phase == GoldMinerPhase.Shop);
                 Require(Get<RectTransform>(page, "modal") == null && session.GetStateSnapshot().Phase == GoldMinerPhase.Shop,
                     prefix + " canceling shop exit returns to the same shop");
                 fixture.CheckShopStock();
@@ -219,6 +231,7 @@ namespace XanaduYonder.EditorTools
                 int bombs = session.GetStateSnapshot().Players[player].Bombs;
                 long transaction = session.GetSnapshot().TxnSeq;
                 fixture.CheckPurchaseFailure(GoldMinerItem.Dynamite, player);
+                yield return fixture.CheckPersistentExitFailure(true);
                 Invoke(page, "Purchase", GoldMinerItem.Dynamite, player);
                 Require(session.GetStateSnapshot().Cash == cash - GoldMinerRules.Price(GoldMinerItem.Dynamite, 1, session.GetRunSnapshot().BalanceProfile), prefix + " shop deducts exact price");
                 Require(session.GetStateSnapshot().Players[player].Bombs == bombs + 1, prefix + " shop credits chosen inventory");
@@ -236,9 +249,11 @@ namespace XanaduYonder.EditorTools
                 fixture.Capture(prefix + "-failed");
                 fixture.CheckFailureArtGeometry();
                 yield return fixture.CheckResponsiveHeaderArtwork(mode, "failed");
+                yield return fixture.InspectAndReopenResult();
                 yield return fixture.Click(fixture.Button("重新挑战"));
                 Require(session.GetStateSnapshot().Phase == GoldMinerPhase.Ready, prefix + " failed round retries");
-                yield return fixture.Click(fixture.Button("返回模式"));
+                yield return fixture.TapScrim("回模式选择并保留关卡", () =>
+                    Get<bool>(page, "selecting") && session.GetSnapshot().GetRun(mode).Current.LevelIndex == 2);
                 fixture.Size(720, 1320);
                 page.enabled = true;
                 for (int i = 0; i < 10; i++) yield return null;
@@ -252,7 +267,7 @@ namespace XanaduYonder.EditorTools
             yield return fixture.CheckSourceEnd(GoldMinerMode.Solo);
             var root = Get<GoldMinerSession>(page, "session").GetSnapshot();
             Require(root.Solo != null && root.Coop != null && root.Solo.RunId != root.Coop.RunId, "Both modes preserve independent challenges");
-            yield return fixture.Click(fixture.Button("‹ 大厅"));
+            yield return fixture.Click(fixture.HomeButton());
             Require(!Get<bool>(page, "visible") && fixture.Frame.gameObject.activeSelf && fixture.Lobby.activeSelf, "Real return callback restores the lobby");
             Require(Screen.orientation == fixture.PriorOrientation, "Leave restores prior screen orientation");
             DateTime savedAt = File.GetLastWriteTimeUtc(fixture.Store.SavePath);
@@ -327,7 +342,7 @@ namespace XanaduYonder.EditorTools
             private readonly Canvas canvas;
             private readonly EventSystem events;
             private readonly Camera camera;
-            private readonly GameViewSizeScope sizes = new GameViewSizeScope();
+            private readonly DialogGameViewSize sizes = new DialogGameViewSize();
             private readonly Dictionary<string, Rect> sourceAlphaBounds = new Dictionary<string, Rect>();
             private AppController shell;
             private Canvas lobbyCanvas;
@@ -483,7 +498,7 @@ namespace XanaduYonder.EditorTools
 
                 string title = solo ? "已达本轮关卡上限" : "满载而归！";
                 var modal = Get<RectTransform>(Page, "modal");
-                Require(modal.Find("Dialog panel/Result heading").GetComponent<Text>().text == title,
+                Require(SheetBody(modal).Find("Result heading").GetComponent<Text>().text == title,
                     "The source end state renders its own title: " + title);
                 yield return null;
                 CheckSettledResultFrame(mode, solo ? 720 : 1320, solo ? 1320 : 720);
@@ -504,7 +519,9 @@ namespace XanaduYonder.EditorTools
                     CheckResultDigits(modal, session.GetStateSnapshot());
                 }
                 string committed = GoldMinerSaveCodec.Encode(session.GetSnapshot());
-                using (var driver = new LobbyInputTestDriver(events)) driver.Tap(new Vector2(8, 8));
+                yield return TapScrim("回看已完成的原版矿场", () => Get<RectTransform>(Page, "modal") == null &&
+                    Get<RectTransform>(Page, "view").Find("Mine world").gameObject.activeInHierarchy &&
+                    GoldMinerSaveCodec.Encode(session.GetSnapshot()) == committed && File.ReadAllText(Store.SavePath) == committed);
                 Require(Get<RectTransform>(Page, "modal") == null && Get<RectTransform>(Page, "view").Find("Mine world").gameObject.activeInHierarchy &&
                     GoldMinerSaveCodec.Encode(session.GetSnapshot()) == committed && File.ReadAllText(Store.SavePath) == committed,
                     "Tapping outside returns to the same final mine and retains the exact saved game");
@@ -514,7 +531,7 @@ namespace XanaduYonder.EditorTools
                 yield return Click(Button(solo ? "返回模式" : "再开一轮"));
                 for (int frame = 0; frame < 12; frame++) yield return null;
                 if (solo)
-                    Require(Get<bool>(Page, "selecting") && Button("‹ 大厅").isActiveAndEnabled &&
+                    Require(Get<bool>(Page, "selecting") && HomeButton().isActiveAndEnabled &&
                         GoldMinerSaveCodec.Encode(session.GetSnapshot()) == committed && File.ReadAllText(Store.SavePath) == committed,
                         "The cap shop returns to mode selection without replacing the source run");
                 else
@@ -541,12 +558,20 @@ namespace XanaduYonder.EditorTools
                     "The result page layout and its drawing canvas cover the same physical frame: " + mode);
             }
 
+            private static RectTransform SheetBody(RectTransform modal)
+            {
+                var sheet = modal.GetComponentInChildren<DialogSheetLayout>();
+                Require(sheet != null, "The active Gold Miner presentation uses the shared bottom sheet.");
+                DialogSheetGeometryChecks.CompletePresentation(modal);
+                return sheet.Content;
+            }
+
             private static void CheckResultDigits(RectTransform modal, GoldMinerState state)
             {
                 foreach (long amount in new[] { state.Cash, state.Target })
                 {
                     string digits = amount.ToString();
-                    var value = modal.Find("Dialog panel/Result amounts/" + digits).GetComponent<Text>();
+                    var value = SheetBody(modal).Find("Result amounts/" + digits).GetComponent<Text>();
                     var glyphs = value.cachedTextGenerator;
                     Require(glyphs.lineCount == 1 && glyphs.characterCountVisible == digits.Length,
                         "Every digit of the terminal amount renders on one line: " + digits);
@@ -699,7 +724,8 @@ namespace XanaduYonder.EditorTools
                 yield return null;
                 yield return null;
                 Require(Button("返回大厅").isActiveAndEnabled, "The failure offers a route independent of rotation");
-                using (var driver = new LobbyInputTestDriver(events)) driver.Tap(new Vector2(8, 8));
+                yield return TapScrim("返回大厅并停止方向重试", () => !Get<bool>(Page, "visible") && Frame.gameObject.activeSelf &&
+                    Lobby.activeSelf && scope.Generation == failedGeneration + 1);
                 Require(!Get<bool>(Page, "visible") && Frame.gameObject.activeSelf && Lobby.activeSelf &&
                     scope.Generation == failedGeneration + 1,
                     "Tapping the orientation error shade returns to the lobby without requesting rotation again");
@@ -757,7 +783,7 @@ namespace XanaduYonder.EditorTools
                     {
                         yield return Click(Button("返回模式"));
                         for (int i = 0; i < 6; i++) yield return null;
-                        Require(Get<bool>(Page, "selecting") && Button("‹ 大厅").isActiveAndEnabled,
+                        Require(Get<bool>(Page, "selecting") && HomeButton().isActiveAndEnabled,
                             "Returning from a missing saved mine reopens mode selection");
                     }
                     else
@@ -792,8 +818,19 @@ namespace XanaduYonder.EditorTools
                 missing = null;
                 yield return Click(Button("重试"));
                 for (int i = 0; i < 6; i++) yield return null;
-                Require(Button("‹ 大厅").isActiveAndEnabled && Get<RectTransform>(Page, "modal") == null,
+                Require(HomeButton().isActiveAndEnabled && Get<RectTransform>(Page, "modal") == null,
                     "Retry renders the repaired production mode selector.");
+                // Even the frame or the primary action skin can be the asset that failed.
+                var missingSkins = new GoldMinerArtwork(key => key.StartsWith("GoldMiner/ui/", StringComparison.Ordinal)
+                    ? Array.Empty<Sprite>() : Resources.LoadAll<Sprite>(key));
+                Set(Page, "art", missingSkins);
+                Invoke(Page, "ShowSelection");
+                Invoke(orientation, "Complete", true);
+                yield return null;
+                Require(Button("重试").isActiveAndEnabled && Button("返回大厅").isActiveAndEnabled,
+                    "Missing mine frame and button textures still expose usable retry and return actions.");
+                Set(Page, "art", art);
+                missingSkins.Dispose();
                 missing = "GoldMiner/backgrounds/bg-mode-select";
                 Invoke(Page, "ShowSelection");
                 yield return null;
@@ -819,11 +856,21 @@ namespace XanaduYonder.EditorTools
                     yield return Click(Button("开始原版矿场", solo));
                     Require(Button("归档并重建") != null, "Trying to play with both files unreadable offers explicit archive and rebuild");
                     Capture("save-recovery");
-                    yield return Click(Button("取消"));
+                    yield return TapScrim("保留损坏的主档与备份", () =>
+                        damagedStore.RequiresRecovery && Get<RectTransform>(Page, "modal") == null &&
+                        File.ReadAllText(damagedStore.SavePath) == "unreadable test save" &&
+                        File.ReadAllText(damagedStore.SavePath + ".bak") == "unreadable backup");
                     Require(Get<RectTransform>(Page, "modal") == null && damagedStore.RequiresRecovery &&
                         File.ReadAllText(damagedStore.SavePath) == "unreadable test save" &&
                         File.ReadAllText(damagedStore.SavePath + ".bak") == "unreadable backup",
                         "Cancelling recovery returns to the mode selector and preserves both files");
+                    Page.HandleSystemBack(() => true);
+                    Require(!Get<bool>(Page, "visible") && Lobby.activeSelf && damagedStore.RequiresRecovery &&
+                        File.ReadAllText(damagedStore.SavePath) == "unreadable test save" &&
+                        File.ReadAllText(damagedStore.SavePath + ".bak") == "unreadable backup",
+                        "An unreadable initial load can leave without changing either original file");
+                    yield return EnterGoldCard();
+                    for (int frame = 0; frame < 8; frame++) yield return null;
                 }
                 finally
                 {
@@ -840,7 +887,9 @@ namespace XanaduYonder.EditorTools
                 yield return Click(Button(run.BalanceProfile == GoldMinerBalanceProfile.Source ? "重新开始" : "开始原版矿场", card));
                 Require(Button("开始新挑战") != null, "Starting over opens the mode confirmation");
                 Capture("confirm-new-challenge");
-                yield return Click(Button("取消"));
+                yield return TapScrim("回到原模式并保留存档", () =>
+                    Get<RectTransform>(Page, "modal") == null && session.GetSnapshot().GetRun(mode).RunId == run.RunId &&
+                    session.GetSnapshot().GetRun(mode).Current.LevelIndex == run.Current.LevelIndex);
                 var retained = session.GetSnapshot().GetRun(mode);
                 Require(Get<RectTransform>(Page, "modal") == null && retained.RunId == run.RunId &&
                     retained.Current.LevelIndex == run.Current.LevelIndex, "Cancelling a new challenge retains its original run and level");
@@ -853,6 +902,15 @@ namespace XanaduYonder.EditorTools
                 sizes.Set(width, height);
             }
 
+            public Button HomeButton()
+            {
+                var button = Get<RectTransform>(Page, "view").Find("Home button").GetComponent<Button>();
+                Require(button.GetComponentInChildren<UiIconGraphic>().Kind == UiIconKind.Home &&
+                    button.GetComponent<GameNavigationTarget>().Hit != null && button.GetComponentInChildren<Text>() == null,
+                    "Mode selection uses the shared home glyph and hit area.");
+                return button;
+            }
+
             public Button Button(string title, Transform scope = null)
             {
                 if (scope == null) scope = Page.transform;
@@ -863,6 +921,27 @@ namespace XanaduYonder.EditorTools
                     if (label != null && label.text == title) return button;
                 }
                 throw new InvalidOperationException("Missing button: " + title);
+            }
+
+            public IEnumerator TapScrim(string destination, Func<bool> reached)
+            {
+                yield return null;
+                DialogScreenshotAudit.TapBackdrop(Get<RectTransform>(Page, "modal"), destination, reached);
+            }
+
+            public IEnumerator InspectAndReopenResult()
+            {
+                var session = Get<GoldMinerSession>(Page, "session");
+                string saved = GoldMinerSaveCodec.Encode(session.GetSnapshot());
+                yield return TapScrim("回看原终局，保留本局成绩", () =>
+                    Get<RectTransform>(Page, "modal") == null &&
+                    Get<RectTransform>(Page, "view").Find("Mine world").gameObject.activeInHierarchy &&
+                    GoldMinerSaveCodec.Encode(session.GetSnapshot()) == saved);
+                Require(Get<RectTransform>(Page, "modal") == null && Get<RectTransform>(Page, "view").Find("Mine world").gameObject.activeInHierarchy &&
+                    GoldMinerSaveCodec.Encode(session.GetSnapshot()) == saved, "The score sheet returns to the same terminal mine.");
+                yield return Click(Get<RectTransform>(Page, "view").Find("Mine HUD/Pause button").GetComponent<Button>());
+                Require(Get<RectTransform>(Page, "modal").GetComponentInChildren<DialogSheetLayout>() != null &&
+                    GoldMinerSaveCodec.Encode(session.GetSnapshot()) == saved, "Reopening the score sheet keeps the terminal save.");
             }
 
             public IEnumerator Click(Button button, bool checkOpening = false)
@@ -890,6 +969,7 @@ namespace XanaduYonder.EditorTools
                 ExecuteEvents.Execute(clicked, data, ExecuteEvents.pointerClickHandler);
                 if (checkOpening)
                 {
+                    if (sheet != null && sheet.IsDismissing) sheet.AdvanceDismissal(1f);
                     var overlay = Get<RectTransform>(Page, "modal");
                     var opening = overlay.GetComponentInChildren<DialogSheetLayout>();
                     var shade = overlay.GetComponent<Image>();
@@ -962,14 +1042,38 @@ namespace XanaduYonder.EditorTools
                 }
                 Require(available == 3, "The new first shop offers exactly three product categories");
                 var view = Get<RectTransform>(Page, "view");
+                if (run.Mode == GoldMinerMode.Coop)
+                {
+                    CheckShopButtonSkin(Button("给 P1", view), "button-p1-amber");
+                    CheckShopButtonSkin(Button("给 P2", view), "button-p2-teal");
+                }
+                else CheckShopButtonSkin(Button("购买", view), "button-primary-green");
                 foreach (string name in new[] { "石头收藏书", "钻石油" })
                 {
                     var card = view.Find(name);
                     bool marked = false;
                     foreach (var text in card.GetComponentsInChildren<Text>()) marked |= text.text == "本店未售";
                     Require(marked, name + " is marked unavailable, not purchased");
-                    foreach (var button in card.GetComponentsInChildren<Button>()) Require(!button.interactable, name + " cannot be bought");
+                    foreach (var button in card.GetComponentsInChildren<Button>())
+                    {
+                        Require(!button.interactable, name + " cannot be bought");
+                        CheckShopButtonSkin(button, "button-primary-green");
+                    }
                 }
+            }
+
+            private void CheckShopButtonSkin(Button button, string spriteName)
+            {
+                var image = (Image)button.targetGraphic;
+                Require(image.sprite.name == spriteName && image.type == Image.Type.Sliced &&
+                    button.GetComponentInChildren<Text>().alignment == TextAnchor.MiddleCenter,
+                    button.name + " uses its original painted button and a centered label.");
+                var pointer = new PointerEventData(events) { button = PointerEventData.InputButton.Left };
+                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerDownHandler);
+                Require(button.transform.localScale == Vector3.one * (button.interactable ? .97f : 1f),
+                    button.name + " shrinks only when the item is available.");
+                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerUpHandler);
+                Require(button.transform.localScale == Vector3.one, button.name + " restores its size on release.");
             }
 
             public IEnumerator CheckDeadlineGuards(GoldMinerMode mode)
@@ -1035,6 +1139,66 @@ namespace XanaduYonder.EditorTools
                 Require(GoldMinerSaveCodec.Encode(session.GetSnapshot()) == unsavedRoot && File.ReadAllText(Store.SavePath) == unsavedRoot,
                     "Recovered autosave stores precisely the retained live root");
                 Report.AppendLine("PASS " + session.ActiveMode + " real Page.Save write failure: retained live state/dirty/error and old file; next successful save persists it and clears error.");
+            }
+
+            public IEnumerator CheckPersistentExitFailure(bool shop)
+            {
+                var session = Get<GoldMinerSession>(Page, "session");
+                var phase = shop ? GoldMinerPhase.Shop : GoldMinerPhase.Running;
+                if (!shop) Require(session.Step().Advanced && session.Dirty, "The running mine has an unsaved tick");
+                else Require(Page.SaveError != null, "The shop retains the failed purchase warning");
+                var expectedRun = session.GetRunSnapshot();
+                (string Bytes, DateTime Modified) FileState(string path) => File.Exists(path)
+                    ? (Convert.ToBase64String(File.ReadAllBytes(path)), File.GetLastWriteTimeUtc(path))
+                    : (null, default);
+                string backupPath = Store.SavePath + ".bak";
+                var main = FileState(Store.SavePath);
+                var backup = FileState(backupPath);
+                var originalLobby = Get<Action>(Page, "lobby");
+                bool enabled = Page.enabled;
+                int lobbyVisits = 0;
+                string stay = shop ? "留在商店" : "留在本局";
+                bool SameRun()
+                {
+                    var run = session.GetRunSnapshot();
+                    return lobbyVisits == 0 && !Get<bool>(Page, "selecting") && Get<bool>(Page, "visible") &&
+                        run.RunId == expectedRun.RunId && run.AttemptIndex == expectedRun.AttemptIndex &&
+                        run.Current.Phase == phase && run.Current.Cash == expectedRun.Current.Cash;
+                }
+                Page.enabled = false;
+                Set(Page, "lobby", (Action)(() => lobbyVisits++));
+                files.FailWrites = true;
+                try
+                {
+                    Require(Page.HandleSystemBack(() => true), "System Back opens the exit decision");
+                    yield return Click(Button("返回大厅", Get<RectTransform>(Page, "modal")));
+                    Require(!string.IsNullOrEmpty(Page.SaveError) && SameRun(), "A failed exit save keeps the active mine or shop");
+                    Capture(session.ActiveMode.ToString().ToLowerInvariant() + (shop ? "-shop" : "-running") + "-exit-save-error");
+                    yield return TapScrim("保留本局并可重试保存", SameRun);
+                    Page.HandleSystemBack(() => true);
+                    Page.HandleSystemBack(() => true);
+                    Require(SameRun(), "Two consecutive system backs cannot bypass a persistent write failure");
+                    Invoke(Page, "ShowSelection");
+                    yield return Click(Button("重试"));
+                    Require(SameRun() && Page.SaveError != null, "Mode selection and retry both use the write gate");
+                    yield return Click(Button(stay));
+                    Require(SameRun() && main == FileState(Store.SavePath) && backup == FileState(backupPath),
+                        "Staying preserves the same gameplay phase and the exact bytes and timestamps of main and backup");
+                    Invoke(Page, "ReturnToLobby");
+                    string retained = GoldMinerSaveCodec.Encode(session.GetSnapshot());
+                    files.FailWrites = false;
+                    yield return Click(Button("重试"));
+                    Require(lobbyVisits == 1 && Page.SaveError == null && !session.Dirty &&
+                        retained == File.ReadAllText(Store.SavePath), "Recovered storage saves the retained session before the original lobby callback");
+                }
+                finally
+                {
+                    files.FailWrites = false;
+                    Set(Page, "lobby", originalLobby);
+                    Page.enabled = enabled;
+                }
+                if (shop) Invoke(Page, "RebuildRun");
+                else Invoke(Page, "ContinueRun", false);
             }
 
             public void CheckPurchaseFailure(GoldMinerItem item, int player)
@@ -1159,6 +1323,7 @@ namespace XanaduYonder.EditorTools
 
             public void CheckButtonsInsideSafeArea()
             {
+                DialogSheetGeometryChecks.CompletePresentation(Owner.transform);
                 Canvas.ForceUpdateCanvases();
                 foreach (var button in Page.GetComponentsInChildren<Button>())
                 {
@@ -1207,8 +1372,8 @@ namespace XanaduYonder.EditorTools
                 var sheet = modal.GetComponentInChildren<DialogSheetLayout>();
                 var panel = sheet != null ? (RectTransform)sheet.transform : modal.Find("Dialog panel") as RectTransform;
                 Require(panel != null, context + " has a real dialog panel");
-                Require(modal.GetComponent<Image>().color == DialogUi.Scrim && panel.GetComponent<Image>().color == DialogUi.Surface,
-                    context + " uses the shared management dialog colors");
+                Require(modal.GetComponent<Image>().color == DialogUi.Scrim && panel.GetComponent<Image>().sprite.name == "panel-ivory",
+                    context + " uses the mine ivory frame over the shared scrim");
                 Require(Get<RectTransform>(Page, "view").GetComponentsInChildren<DialogFocusScope>().Length == 1,
                     context + " replaces the previous modal layer");
                 var buttons = panel.GetComponentsInChildren<Button>();
@@ -1224,8 +1389,21 @@ namespace XanaduYonder.EditorTools
                         if (!string.IsNullOrEmpty(labels[j].text))
                             RequireNoOverlap(ScreenRect(labels[i].rectTransform), ScreenRect(labels[j].rectTransform),
                                 context + " text " + labels[i].text + " versus " + labels[j].text);
-                    CheckCompleteText(labels[i], context);
                 }
+                float previousPosition = sheet != null ? sheet.NormalizedPosition : 1;
+                foreach (var label in labels)
+                {
+                    if (string.IsNullOrEmpty(label.text)) continue;
+                    // A masked row below the fold does not have a live text mesh until revealed.
+                    if (sheet != null && sheet.CanScroll)
+                    {
+                        sheet.Reveal(label.rectTransform);
+                        Canvas.ForceUpdateCanvases();
+                    }
+                    CheckCompleteText(label, context);
+                }
+                if (sheet != null) sheet.NormalizedPosition = previousPosition;
+                Canvas.ForceUpdateCanvases();
                 CheckButtonsInsideSafeArea();
             }
 
@@ -1269,6 +1447,9 @@ namespace XanaduYonder.EditorTools
                     session.IsSuspended && session.GetStateSnapshot().SimulationTick == pausedTick,
                     prefix + " system Back returns to more options and preserves the paused tick");
                 yield return Click(Button("返回大厅"));
+                yield return TapScrim("回到暂停选项", () => session.IsSuspended && Button("返回暂停菜单") != null);
+                Require(session.IsSuspended && Button("返回暂停菜单") != null, prefix + " the exit scrim restores its options source.");
+                yield return Click(Button("返回大厅"));
                 yield return Click(Button("继续游戏"));
                 Require(!session.IsSuspended && Get<RectTransform>(Page, "modal") == null,
                     prefix + " continue from exit confirmation resumes the mine");
@@ -1292,6 +1473,7 @@ namespace XanaduYonder.EditorTools
 
             public void CheckReadyArtwork(GoldMinerMode mode)
             {
+                SheetBody(Get<RectTransform>(Page, "modal"));
                 CheckPeerActions("开始采矿", "返回模式");
                 var view = Get<RectTransform>(Page, "view");
                 Require(Get<RectTransform>(Page, "modal").GetComponent<Image>().color == DialogUi.Scrim,
@@ -1301,16 +1483,16 @@ namespace XanaduYonder.EditorTools
                 if (mode == GoldMinerMode.Solo)
                 {
                     var modal = Get<RectTransform>(Page, "modal");
-                    var panel = (RectTransform)modal.Find("Dialog panel");
+                    var panel = SheetBody(modal);
                     var art = panel.Find("Ready miner").GetComponent<Image>();
                     Require(art.sprite.name == "ready-thumbsup-miner-v2" && art.raycastTarget,
                         "Portrait Ready uses and protects the thumbs-up miner artwork");
                     Rect visible = CheckArtworkInsideSafeArea(art);
                     float panelTop = ScreenRect(panel).yMax;
-                    Require(visible.yMax > panelTop, "The illustrated miner extends above the card");
-                    var point = new Vector2(visible.center.x, (panelTop + visible.yMax) * .5f);
+                    Require(visible.yMax <= panelTop + 1, "The illustrated miner stays inside the reading sheet.");
+                    var point = visible.center;
                     using (var driver = new LobbyInputTestDriver(events)) driver.Tap(point);
-                    Require(Get<RectTransform>(Page, "modal") == modal, "Tapping the miner above the panel leaves Ready open");
+                    Require(Get<RectTransform>(Page, "modal") == modal, "Tapping the miner inside the sheet leaves Ready open");
                 }
             }
 
@@ -1329,27 +1511,28 @@ namespace XanaduYonder.EditorTools
 
             public void CheckFailureArtGeometry()
             {
-                var panel = Get<RectTransform>(Page, "modal").Find("Dialog panel");
+                var panel = SheetBody(Get<RectTransform>(Page, "modal"));
                 var miner = panel.Find("Retry miner").GetComponent<Image>();
                 Require(miner.sprite.name == "result-failed-miner-sign-v2" && miner.raycastTarget, "Failure uses the approved miner and blank wooden sign artwork");
                 var heading = panel.Find("Result heading") as RectTransform;
                 Rect imageRect = FittedImageRect(miner);
                 Rect visible = CheckArtworkInsideSafeArea(miner);
-                RequireNoOverlap(visible, ScreenRect(panel.Find("这次还差一点") as RectTransform),
-                    "Failure visible artwork versus subtitle");
+                RequireNoOverlap(visible, ScreenRect(heading), "Failure visible artwork versus the sheet heading");
                 // Authored blank board: x 11%-89%, top-down y 73.5%-95%.
                 // The gloved hands finish above this rectangle; the dynamic title belongs inside it.
                 var board = new Rect(imageRect.x + imageRect.width * .11f, imageRect.y + imageRect.height * .05f,
                     imageRect.width * .78f, imageRect.height * .215f);
-                Rect text = ScreenRect(heading);
+                var sign = (RectTransform)miner.transform.Find("这次还差一点");
+                Rect text = ScreenRect(sign);
                 Require(text.xMin >= board.xMin - 1 && text.xMax <= board.xMax + 1 && text.yMin >= board.yMin - 1 && text.yMax <= board.yMax + 1,
-                    "Failure heading remains entirely inside the wooden sign below the miner's hands");
-                CheckCompleteText(heading.GetComponent<Text>(), "Failure sign title");
+                    "The illustrated message remains entirely inside the wooden sign below the miner's hands");
+                CheckCompleteText(sign.GetComponent<Text>(), "Failure sign text");
+                CheckCompleteText(heading.GetComponent<Text>(), "Result sheet heading");
             }
 
             public void CheckHeaderArtworkGeometry()
             {
-                var panel = Get<RectTransform>(Page, "modal").Find("Dialog panel");
+                var panel = SheetBody(Get<RectTransform>(Page, "modal"));
                 var state = Get<GoldMinerSession>(Page, "session").GetStateSnapshot();
                 if (state.Phase == GoldMinerPhase.Failed) { CheckFailureArtGeometry(); return; }
                 if (state.Phase == GoldMinerPhase.Ready)
@@ -1622,6 +1805,18 @@ namespace XanaduYonder.EditorTools
             public void Capture(string name)
             {
                 DialogSheetGeometryChecks.CompletePresentation(Owner.transform);
+                var modal = Get<RectTransform>(Page, "modal");
+                if (modal != null)
+                {
+                    foreach (var button in modal.GetComponentsInChildren<Button>())
+                    {
+                        if (button.GetComponent<DialogSwitch>() != null) continue;
+                        var face = (Image)button.targetGraphic;
+                        Require(DialogActionGroup.Owns(button) && button.GetComponent<GoldMinerButtonFeedback>() != null &&
+                            (face.sprite.name == "button-primary-green" || face.transform.Find("Cream inset") != null),
+                            name + " keeps the actual mine button artwork and shared action geometry: " + button.name);
+                    }
+                }
                 int width = Screen.width, height = Screen.height;
                 var texture = new RenderTexture(width, height, 24); texture.Create();
                 var image = new Texture2D(width, height, TextureFormat.RGB24, false);
@@ -1703,52 +1898,6 @@ namespace XanaduYonder.EditorTools
 
         // Fixed-resolution GameView drives the real Screen API in editor tests.
         // Added sizes and the selected index are restored when the fixture exits.
-        private sealed class GameViewSizeScope : IDisposable
-        {
-            private readonly EditorWindow window;
-            private readonly object group;
-            private readonly Type groupType;
-            private readonly PropertyInfo selected;
-            private readonly int oldIndex;
-            private readonly List<int> added = new List<int>();
-
-            public GameViewSizeScope()
-            {
-                var assembly = typeof(Editor).Assembly;
-                var viewType = assembly.GetType("UnityEditor.GameView", true);
-                window = EditorWindow.GetWindow(viewType); window.Show();
-                selected = viewType.GetProperty("selectedSizeIndex", Instance);
-                oldIndex = (int)selected.GetValue(window, null);
-                var sizesType = assembly.GetType("UnityEditor.GameViewSizes", true);
-                var singleton = typeof(ScriptableSingleton<>).MakeGenericType(sizesType);
-                var sizes = singleton.GetProperty("instance", BindingFlags.Static | BindingFlags.Public).GetValue(null, null);
-                var enumType = assembly.GetType("UnityEditor.GameViewSizeGroupType", true);
-                string target = BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget).ToString();
-                object enumValue = Enum.Parse(enumType, Enum.IsDefined(enumType, target) ? target : "Standalone");
-                group = sizesType.GetMethod("GetGroup").Invoke(sizes, new[] { enumValue });
-                groupType = group.GetType();
-            }
-
-            public void Set(int width, int height)
-            {
-                var assembly = typeof(Editor).Assembly;
-                var sizeType = assembly.GetType("UnityEditor.GameViewSize", true);
-                var enumType = assembly.GetType("UnityEditor.GameViewSizeType", true);
-                var value = Activator.CreateInstance(sizeType, Instance, null,
-                    new[] { Enum.Parse(enumType, "FixedResolution"), (object)width, height, "Gold Miner UI " + width + "x" + height }, null);
-                int index = (int)groupType.GetMethod("GetTotalCount").Invoke(group, null);
-                groupType.GetMethod("AddCustomSize").Invoke(group, new[] { value }); added.Add(index);
-                selected.SetValue(window, index, null); window.Repaint();
-            }
-
-            public void Dispose()
-            {
-                selected.SetValue(window, oldIndex, null);
-                for (int i = added.Count - 1; i >= 0; i--) groupType.GetMethod("RemoveCustomSize").Invoke(group, new object[] { added[i] });
-                window.Repaint();
-            }
-        }
-
         private static object Invoke(object target, string name, params object[] args)
         {
             try { return target.GetType().GetMethod(name, Instance).Invoke(target, args); }

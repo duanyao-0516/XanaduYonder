@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Rect;
 import android.os.Handler;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import java.util.Locale;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
@@ -15,6 +18,61 @@ import java.util.ArrayList;
 
 /** Observe only the game under test, and invoke controls through Android's screen-reader API. */
 public final class Reader extends AccessibilityService {
+    /** Reads one real game node aloud using the installed Android speech engine. */
+    public static final class Observer extends AccessibilityService {
+        private final Handler handler = new Handler();
+        private TextToSpeech voice;
+        private long timeout;
+        private final String session = java.util.UUID.randomUUID().toString();
+
+        @Override protected void onServiceConnected() {
+            timeout = SystemClock.uptimeMillis() + 25000;
+            handler.post(this::readLobby);
+        }
+
+        private void readLobby() {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null && "com.duanyao.xanaduyonder".contentEquals(root.getPackageName())) {
+                ArrayList<AccessibilityNodeInfo> nodes = new ArrayList<>();
+                collect(root, nodes);
+                AccessibilityNodeInfo target = named(nodes, "大厅设置");
+                if (target != null) {
+                    String label = target.getContentDescription() == null
+                        ? String.valueOf(target.getText()) : target.getContentDescription().toString();
+                    Log.i("MenuVoiceQA", session + " node=" + label);
+                    voice = new TextToSpeech(this, status -> handler.post(() -> say(label, status)));
+                    return;
+                }
+            }
+            if (SystemClock.uptimeMillis() < timeout) handler.postDelayed(this::readLobby, 200);
+            else Log.e("MenuVoiceQA", session + " failed to find lobby settings");
+        }
+
+        private void say(String label, int status) {
+            if (voice == null) return;
+            if (status != TextToSpeech.SUCCESS || voice.setLanguage(Locale.SIMPLIFIED_CHINESE) < 0) {
+                Log.e("MenuVoiceQA", session + " Chinese speech unavailable: " + status);
+                return;
+            }
+            Log.i("MenuVoiceQA", session + " engine=" + voice.getDefaultEngine());
+            voice.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                public void onStart(String id) { Log.i("MenuVoiceQA", id + " start=" + SystemClock.elapsedRealtimeNanos()); }
+                public void onDone(String id) { Log.i("MenuVoiceQA", id + " done=" + SystemClock.elapsedRealtimeNanos()); }
+                public void onError(String id) { Log.e("MenuVoiceQA", id + " speech failed"); }
+            });
+            if (voice.speak(label, TextToSpeech.QUEUE_FLUSH, null, session) != TextToSpeech.SUCCESS)
+                Log.e("MenuVoiceQA", session + " engine rejected utterance");
+        }
+
+        @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
+        @Override public void onInterrupt() { if (voice != null) voice.stop(); }
+        @Override public void onDestroy() {
+            handler.removeCallbacksAndMessages(null);
+            if (voice != null) voice.shutdown();
+            super.onDestroy();
+        }
+    }
+
     private final Handler handler = new Handler();
     private int step;
     private long started;
@@ -68,7 +126,7 @@ public final class Reader extends AccessibilityService {
         super.onDestroy();
     }
 
-    private void collect(AccessibilityNodeInfo node, ArrayList<AccessibilityNodeInfo> result) {
+    static void collect(AccessibilityNodeInfo node, ArrayList<AccessibilityNodeInfo> result) {
         if (node == null) return;
         if (node.isVisibleToUser()) result.add(node);
         for (int i=0; i<node.getChildCount(); i++) collect(node.getChild(i), result);
@@ -79,7 +137,7 @@ public final class Reader extends AccessibilityService {
                (n.getContentDescription() == null ? "" : n.getContentDescription().toString());
     }
 
-    private static AccessibilityNodeInfo named(ArrayList<AccessibilityNodeInfo> nodes, String label) {
+    static AccessibilityNodeInfo named(ArrayList<AccessibilityNodeInfo> nodes, String label) {
         for (AccessibilityNodeInfo n : nodes) {
             String text = name(n).trim();
             if (text.equals(label) || (n.isClickable() && text.startsWith(label))) return n;
@@ -87,7 +145,7 @@ public final class Reader extends AccessibilityService {
         return null;
     }
 
-    private static boolean click(AccessibilityNodeInfo n) {
+    static boolean click(AccessibilityNodeInfo n) {
         return n != null && n.isEnabled() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
 

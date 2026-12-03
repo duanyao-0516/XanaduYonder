@@ -20,17 +20,17 @@ namespace XanaduYonder.Runtime.Feihualing
         private PoetrySession anchoredHintMatch;
         private int anchoredHintTurn, anchoredHintLine;
         private float anchoredHintOffset;
-        private Action modalBack, topicDismiss;
-        private RectTransform poemScreen;
+        private Action modalBack, sheetDismiss;
 
-        private RectTransform OpenDialog(string title, float height, Action back = null)
+        private RectTransform OpenDialog(string title, float height, Action back = null, bool decision = false, bool rules = false)
         {
             HideKeyboard();
             CloseDialog();
             var panel = openModal(title, height, DismissDialog);
+            if (!decision) DialogSheetLayout.Present(panel);
             modalOpen = true;
             modalBack = back;
-            UiFactory.CircleButton(panel, UiIconKind.Close, panel.rect.width - 72, 43, 48, DismissDialog);
+            if (!rules) UiFactory.CircleButton(panel, UiIconKind.Close, panel.rect.width - 72, 43, 48, DismissDialog);
             RefreshSend();
             return panel;
         }
@@ -54,7 +54,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 anchoredHintOffset = hintContent.anchoredPosition.y;
             }
             modalOpen = false;
-            modalBack = topicDismiss = null;
+            modalBack = sheetDismiss = null;
             notebookList = null;
             hintCandidates = null;
             hintRefresh = null;
@@ -63,14 +63,7 @@ namespace XanaduYonder.Runtime.Feihualing
             hintScroll = null;
             hintViewport = null;
             expandedLine = -1;
-            if (poemScreen != null)
-            {
-                poemScreen.gameObject.SetActive(false);
-                if (Application.isPlaying) Destroy(poemScreen.gameObject);
-                else DestroyImmediate(poemScreen.gameObject);
-                poemScreen = null;
-            }
-            else closeModal();
+            closeModal();
             RefreshSend();
             RefreshHintAction();
         }
@@ -79,9 +72,9 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             if (!CanInteract) return;
             SuspendForMenu();
-            var panel = OpenDialog("飞花令 · 玩法说明", DetailHeight());
+            var panel = OpenDialog("飞花令 · 玩法说明", DetailHeight(), rules: true);
             DialogUi.AlignReadingTitle(panel, ModalMargin);
-            IdiomUi.ScrollText(panel,
+            var body = DialogUi.ScrollText(panel,
                 "先选人数、目标和令题。每次只发送一个诗词分句，例如「床前明月光」。句末标点可省略。同一小局已答过的诗句不能重复，收录的繁简或异文写法也算同一句。\n\n" +
                 "四种令题\n" +
                 "单字令 · 诗句包含指定字，位置不限。\n" +
@@ -98,15 +91,17 @@ namespace XanaduYonder.Runtime.Feihualing
                 "竞技每场共 " + PoetrySession.CompetitionHintLimit + " 条提示，双人共享。每条只显示线索，同一回合重开已看的线索不扣额度。竞速没有提示。\n\n" +
                 "点开历史里的任意答句即可阅读完整原诗并收藏。单机竞技也可长按电脑答句直接收藏。已收藏的诗词在答句末尾标有黄星，右上角可打开收藏。\n\n" +
                 "竞速中打开说明或原诗会暂停，返回后点「继续」再计时。",
-                ModalMargin, 116, ModalWidth, panel.rect.height - 218);
+                ModalMargin, 116, ModalWidth, panel.rect.height - 218, 24);
+            DialogReadingHeader.Attach(panel, body);
             DialogUi.ActionButton(panel, "知道了", ModalMargin, panel.rect.height - 84, ModalWidth, 62, CloseDialog, true);
         }
 
         private void Confirm(string title, string description, string caption, Action confirm, bool destructive = false)
         {
-            var panel = OpenDialog(title, 398);
+            var panel = OpenDialog(title, 398, decision: true);
             var message = IdiomUi.Label(panel, description, ModalMargin, 110, ModalWidth, 1,
                 DialogTypography.FitSize(panel, 24, DialogTypography.Note), UiFactory.Muted, TextAnchor.MiddleCenter);
+            DialogTypography.AlignDecisionText(panel.GetComponentInChildren<Text>(true), message);
             var actions = new DialogActionGroup(panel, ModalMargin, 0, ModalWidth);
             actions.Add(caption, () =>
             {
@@ -169,7 +164,7 @@ namespace XanaduYonder.Runtime.Feihualing
             var panel = openSheet("选择令题", 500, CloseDialog);
             modalOpen = true;
             RefreshSend();
-            topicDismiss = DialogSheetLayout.AfterClose(panel, CloseDialog);
+            sheetDismiss = DialogSheetLayout.AfterClose(panel, CloseDialog);
             var rows = new DialogSheetSections(panel);
             RectTransform selectedRow = null;
             foreach (var candidate in catalog.Cards)
@@ -192,7 +187,7 @@ namespace XanaduYonder.Runtime.Feihualing
                     ((DialogMenuButton)row).Chosen = true;
                 }
             }
-            rows.Action("关闭", topicDismiss);
+            rows.Action("关闭", sheetDismiss);
             rows.Finish();
             if (selectedRow != null) panel.GetComponentInParent<DialogSheetLayout>().Reveal(selectedRow);
         }
@@ -291,10 +286,10 @@ namespace XanaduYonder.Runtime.Feihualing
                     var label = targetIndex > 0 && workLines[targetIndex - 1] == clueId ? "上句" :
                         targetIndex + 1 < workLines.Count && workLines[targetIndex + 1] == clueId ? "下句" : "相关句";
                     clueY = AddOriginalText(card.transform, label + " · " + match.MaskClue(catalog.Text(clueId), lineId),
-                        clueY, 492, 23, UiFactory.Ink);
+                        clueY, 492, 23, UiFactory.Ink, inset: 18);
                 }
                 if (context.Count == 0)
-                    clueY = AddOriginalText(card.transform, "可展开原诗查看上下文。", clueY, 492, 23, UiFactory.Muted);
+                    clueY = AddOriginalText(card.transform, "可展开原诗查看上下文。", clueY, 492, 23, UiFactory.Muted, inset: 18);
                 var expanded = lineId == expandedLine;
                 DialogUi.ActionButton(card.transform, expanded ? "收起原诗" : "展开原诗", 16, clueY + 8, 220, 49,
                     () => ToggleOriginal(lineId), false, 21);
@@ -352,44 +347,46 @@ namespace XanaduYonder.Runtime.Feihualing
             SuspendForMenu();
             EnsureNotebookLoaded();
             CloseDialog();
-            var paper = UiFactory.Panel(root, "Feihualing full poem", 0, 0, 720, 1320, UiFactory.Paper, false);
-            paper.raycastTarget = true;
-            poemScreen = paper.rectTransform;
-            poemScreen.gameObject.AddComponent<DialogFocusScope>().BlockBackground(root);
-            UiFactory.Stretch(poemScreen);
+            var panel = openSheet("原诗", 500, DismissDialog);
             modalOpen = true;
             modalBack = back;
+            sheetDismiss = DialogSheetLayout.AfterClose(panel, DismissDialog);
             RefreshSend();
 
-            var panel = UiFactory.Rect(poemScreen, "Poem reading column", 0, 0, 720, 1320);
-            panel.anchorMin = new Vector2(.5f, 0);
-            panel.anchorMax = new Vector2(.5f, 1);
-            panel.pivot = new Vector2(.5f, .5f);
-            panel.anchoredPosition = Vector2.zero;
-            panel.sizeDelta = new Vector2(720, 0);
-            UiFactory.IconButton(panel, UiIconKind.Close, 630, 34, 58, 58, DismissDialog);
-            IdiomUi.Label(panel, "原诗", 50, 31, 556, 66, 35, UiFactory.Ink, TextAnchor.MiddleLeft, true);
-
-            IdiomUi.Scroll(panel, "Scrollable poem", out var viewport, out var content);
-            UiFactory.Stretch(viewport);
-            viewport.offsetMin = new Vector2(32, 139);
-            viewport.offsetMax = new Vector2(-32, -112);
-            var height = render(content, BodyWidth - 4);
-            IdiomUi.Place(content, 0, 0, BodyWidth, Mathf.Max(viewport.rect.height, height));
-
-            var feedback = IdiomUi.Label(panel, "", 32, 0, BodyWidth, 34, 20, Red, TextAnchor.MiddleCenter);
-            AnchorPoemFooter(feedback.rectTransform, 32, 96);
-            var currentScreen = poemScreen;
+            var rows = new DialogSheetSections(panel, inset: 40);
+            DialogUi.AlignReadingTitle(panel, rows.Inset);
+            UiFactory.CircleButton(panel, UiIconKind.Close, panel.rect.width - rows.Inset - 58, 22, 58, sheetDismiss);
+            var verses = UiFactory.Rect(panel, "Poem verses", rows.Inset, rows.Top, rows.Width, 1);
+            var height = render(verses, rows.Width);
+            verses.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            rows.Reserve(height);
+            Text error = null;
             Button collect = null;
-            collect = DialogUi.ActionButton(panel, "", 32, 0, BodyWidth, 68, () =>
-            {
-                if (!modalOpen || poemScreen != currentScreen) return;
-                var result = CollectPoem(work, out var message);
-                feedback.text = result == FeihualingNotebookAddResult.Failed ? message : "";
-                ShowCollectionState(collect, work.Id);
-            }, true, 24);
-            AnchorPoemFooter((RectTransform)collect.transform, 32, 24);
+            float normalHeight = 0;
+            collect = rows.Action("收藏整首", Collect, true);
             ShowCollectionState(collect, work.Id);
+            rows.Finish();
+            normalHeight = panel.rect.height;
+
+            void Collect()
+            {
+                if (!modalOpen || !panel.gameObject.activeInHierarchy) return;
+                var result = CollectPoem(work, out var message);
+                if (result == FeihualingNotebookAddResult.Failed)
+                {
+                    if (error == null) error = rows.Body(message);
+                    error.text = message;
+                    error.color = Red;
+                    rows.Finish();
+                    panel.GetComponentInParent<DialogSheetLayout>().Reveal(error.rectTransform);
+                }
+                else if (error != null)
+                {
+                    error.gameObject.SetActive(false);
+                    DialogSheetLayout.SetContentHeight(panel, normalHeight);
+                }
+                ShowCollectionState(collect, work.Id);
+            }
         }
 
         private void ShowCollectionState(Button button, string workId)
@@ -397,12 +394,6 @@ namespace XanaduYonder.Runtime.Feihualing
             var saved = notebookStore.Contains(workId);
             IdiomUi.Caption(button, saved ? "已收藏" : "收藏整首");
             button.interactable = !saved;
-        }
-
-        private static void AnchorPoemFooter(RectTransform rect, float left, float bottom)
-        {
-            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
-            rect.anchoredPosition = new Vector2(left, bottom);
         }
 
         private float AddOriginal(Transform parent, int lineId, float y, float width, bool maskTargets = false)
@@ -413,24 +404,28 @@ namespace XanaduYonder.Runtime.Feihualing
                     match.MaskClue(work.Body, lineId), y, width, "待答诗句已遮盖", UiFactory.Muted);
             match.Card.Reasons.TryGetValue(lineId, out var reason);
             return AddPoem(parent, work.Title, work.Author, work.Body, y, width, "原句 · " + catalog.Text(lineId),
-                UiFactory.Accent, reason);
+                UiFactory.Accent, reason, flat: true);
         }
 
         private float AddPoem(Transform parent, string title, string author, string body, float y, float width,
-            string note = null, Color? noteColor = null, string reason = null)
+            string note = null, Color? noteColor = null, string reason = null, bool flat = false)
         {
-            var original = UiFactory.Panel(parent, "Expanded original", 0, y, width, 1, Pale);
-            var contentWidth = width - 36;
-            var at = AddOriginalText(original.transform, "《" + title + "》", 15, contentWidth, 27, UiFactory.Ink, true);
-            at = AddOriginalText(original.transform, author, at + 2, contentWidth, 20, UiFactory.Muted);
+            var original = flat
+                ? UiFactory.Rect(parent, "Original poem", 0, y, width, 1)
+                : UiFactory.Panel(parent, "Expanded original", 0, y, width, 1, Pale).rectTransform;
+            float inset = flat ? 0 : 18;
+            var contentWidth = width - 2 * inset;
+            var column = UiFactory.Rect(original, "Poem text", inset, 0, contentWidth, 1);
+            var at = AddOriginalText(column, "《" + title + "》", flat ? 0 : 15, contentWidth, 27, UiFactory.Ink, true);
+            at = AddOriginalText(column, author, at + 2, contentWidth, 20, UiFactory.Muted);
             if (!string.IsNullOrEmpty(note))
             {
                 var highlight = noteColor == UiFactory.Accent;
-                at = AddOriginalText(original.transform, note, at + 12, contentWidth, highlight ? 23 : 20,
+                at = AddOriginalText(column, note, at + 12, contentWidth, highlight ? 23 : 20,
                     noteColor ?? UiFactory.Muted, highlight);
             }
             if (!string.IsNullOrEmpty(reason))
-                at = AddOriginalText(original.transform, "归类依据 · " + reason, at + 8, contentWidth, 20, UiFactory.Accent);
+                at = AddOriginalText(column, "归类依据 · " + reason, at + 8, contentWidth, 20, UiFactory.Accent);
 
             // Keep long source text scrollable without asking legacy UGUI Text to
             // put a whole unusually long poem into one vertex buffer.
@@ -441,19 +436,20 @@ namespace XanaduYonder.Runtime.Feihualing
                 {
                     var count = Mathf.Min(420, stanza.Length - start);
                     if (start + count < stanza.Length && char.IsHighSurrogate(stanza[start + count - 1])) count--;
-                    at = AddOriginalText(original.transform, stanza.Substring(start, count), at, contentWidth, 25, UiFactory.Ink);
+                    at = AddOriginalText(column, stanza.Substring(start, count), at, contentWidth, 25, UiFactory.Ink);
                     start += count;
                 }
             }
-            IdiomUi.Place(original.rectTransform, 0, y, width, at + 18);
-            return at + 18;
+            column.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, at);
+            IdiomUi.Place(original, 0, y, width, at + inset);
+            return at + inset;
         }
 
-        private static float AddOriginalText(Transform parent, string text, float y, float width, int size, Color color, bool bold = false)
+        private static float AddOriginalText(Transform parent, string text, float y, float width, int size, Color color, bool bold = false, float inset = 0)
         {
-            var label = IdiomUi.Label(parent, text, 18, y, width, 1, size, color, TextAnchor.UpperLeft, bold);
+            var label = IdiomUi.Label(parent, text, inset, y, width, 1, size, color, TextAnchor.UpperLeft, bold);
             var height = Mathf.Max(size * 1.45f, label.preferredHeight);
-            IdiomUi.Place(label.rectTransform, 18, y, width, height);
+            IdiomUi.Place(label.rectTransform, inset, y, width, height);
             return y + height;
         }
 

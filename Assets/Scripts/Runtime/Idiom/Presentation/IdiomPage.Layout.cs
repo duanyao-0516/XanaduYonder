@@ -7,6 +7,7 @@ namespace XanaduYonder.Runtime.Idiom
 {
     internal sealed partial class IdiomPage
     {
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 32);
         private RectTransform gameRoot, bookRoot, footer, inputRow, endedRow, starter, messagePanel;
         private Text countText, inlineError, messageTitle, messageBody, bookCount, bookEmpty;
         private Text pageNotice, notebookNotice, composerRule, starterRule, starterDescription;
@@ -15,7 +16,8 @@ namespace XanaduYonder.Runtime.Idiom
         private Button notebookRecovery;
         private InputField input;
         private IdiomVirtualList chat, bookList;
-        private float layoutWidth, layoutHeight, layoutInset = -1;
+        private float layoutWidth, layoutHeight, layoutInset = -1, headerShift;
+        private GameNavigationTarget headerTarget;
         private float composerPosition, composerFrom, composerTarget, composerElapsed = .2f;
         private bool composerInitialized;
         private float chatRowHeight = 118;
@@ -24,13 +26,15 @@ namespace XanaduYonder.Runtime.Idiom
         {
             gameRoot = UiFactory.Rect(root, "Idiom game", 0, 0, 720, 1320); UiFactory.Stretch(gameRoot);
             bookRoot = UiFactory.Rect(root, "Idiom notebook", 0, 0, 720, 1320); UiFactory.Stretch(bookRoot);
-            UiFactory.NavigationButton(gameRoot, UiIconKind.Home, () => { if (CanNavigate) goLobby(); });
+            var slots = ContentColumn.Navigation(headingWidth: 192);
+            UiFactory.NavigationButton(gameRoot, UiIconKind.Home, () => { if (CanNavigate) goLobby(); }, slots);
             var title = IdiomUi.Label(gameRoot, "成语接龙", 264, 30, 192, 66, 35, UiFactory.Ink, TextAnchor.MiddleCenter, true);
             title.name = "Idiom centered title";
-            bookButton = UiFactory.NavigationButton(gameRoot, UiIconKind.Notebook, () => { if (CanNavigate) OpenNotebook(false); });
-            UiFactory.NavigationButton(gameRoot, UiIconKind.Book, () => { if (CanNavigate) ShowHelp(null); });
-            UiFactory.NavigationButton(gameRoot, UiIconKind.Settings, () => { if (CanNavigate) ShowMenu(); });
-            computerMatch = IdiomUi.PageButton(gameRoot, "人机对战", 32, 108, 320, 58, () => ChangeMatchKind(IdiomMatchKind.Computer));
+            bookButton = UiFactory.NavigationButton(gameRoot, UiIconKind.Notebook, () => { if (CanNavigate) OpenNotebook(false); }, slots);
+            headerTarget = bookButton.GetComponent<GameNavigationTarget>();
+            UiFactory.NavigationButton(gameRoot, UiIconKind.Book, () => { if (CanNavigate) ShowHelp(null); }, slots);
+            UiFactory.NavigationButton(gameRoot, UiIconKind.Settings, () => { if (CanNavigate) ShowMenu(); }, slots);
+            computerMatch = IdiomUi.PageButton(gameRoot, "人机对战", ContentColumn.Inset, 108, 320, 58, () => ChangeMatchKind(IdiomMatchKind.Computer));
             localMatch = IdiomUi.PageButton(gameRoot, "双人本地对战", 368, 108, 320, 58, () => ChangeMatchKind(IdiomMatchKind.Local));
             countText = IdiomUi.Label(gameRoot, "", 210, 184, 300, 52, 23, UiFactory.Muted, TextAnchor.MiddleCenter);
             countText.name = "Idiom centered count";
@@ -97,10 +101,10 @@ namespace XanaduYonder.Runtime.Idiom
                 else BeginLoad();
             }, true);
 
-            IdiomUi.PageButton(bookRoot, "‹ 返回", 56, 34, 130, 58, () => { if (CanNavigate) ReturnFromNotebook(); });
+            IdiomUi.PageButton(bookRoot, "‹ 返回", ContentColumn.Inset, 34, 130, 58, () => { if (CanNavigate) ReturnFromNotebook(); });
             IdiomUi.Label(bookRoot, "生词本", 210, 30, 300, 66, 35, UiFactory.Ink, TextAnchor.MiddleCenter, true);
             bookCount = IdiomUi.Label(bookRoot, "", 500, 40, 188, 50, 22, UiFactory.Accent, TextAnchor.MiddleRight);
-            IdiomUi.Label(bookRoot, "适时复习 · 点开后可标记“我记住了”", 32, 108, 656, 50, 23, UiFactory.Muted);
+            IdiomUi.Label(bookRoot, "适时复习 · 点开后可标记“我记住了”", ContentColumn.Inset, 108, ContentColumn.Width, 50, 23, UiFactory.Muted);
             bookList = new IdiomVirtualList(bookRoot, "Saved idiom list", 158, BindNotebookRow, index =>
             {
                 if (CanNavigate && notebookVisible && index < notebookItems.Count)
@@ -146,13 +150,20 @@ namespace XanaduYonder.Runtime.Idiom
             var width = root.rect.width > 0 ? root.rect.width : 720;
             var height = root.rect.height > 0 ? root.rect.height : 1320;
             var inset = keyboard == null ? 0 : keyboard.BottomInset;
-            if (Mathf.Abs(width - layoutWidth) < .1f && Mathf.Abs(height - layoutHeight) < .1f && Mathf.Abs(inset - layoutInset) < .5f) return;
+            float shift = Mathf.Max(0, headerTarget.BottomInset + 2 - 108);
+            if (Mathf.Abs(shift - headerShift) < .1f && Mathf.Abs(width - layoutWidth) < .1f && Mathf.Abs(height - layoutHeight) < .1f && Mathf.Abs(inset - layoutInset) < .5f) return;
             layoutWidth = width; layoutHeight = height; layoutInset = inset;
             // The design frame is at least 720 wide. Keep controls in its centered
             // 720-unit column while giving the conversation all vertical space.
             var left = (width - 720) * .5f;
             gameRoot.offsetMin = new Vector2(left, 0); gameRoot.offsetMax = new Vector2(-left, 0);
             bookRoot.offsetMin = new Vector2(left, 0); bookRoot.offsetMax = new Vector2(-left, 0);
+            headerShift = shift;
+            IdiomUi.Place((RectTransform)computerMatch.transform, ContentColumn.Inset, 108 + shift, 320, 58);
+            IdiomUi.Place((RectTransform)localMatch.transform, 368, 108 + shift, 320, 58);
+            IdiomUi.Place(countText.rectTransform, 210, 184 + shift, 300, 52);
+            IdiomUi.Place((RectTransform)ruleSwitch.transform, 552, 184 + shift, 136, 52);
+            if (composerInitialized) ApplyComposerGeometry();
             var bottom = Mathf.Max(64, inset + 14);
             var composerTop = Mathf.Max(0, height - bottom - 156);
             if (!composerInitialized)
@@ -169,7 +180,7 @@ namespace XanaduYonder.Runtime.Idiom
             IdiomUi.Place(starter, 32, Mathf.Min(360, Mathf.Max(270, height * .27f)), 656, 320);
             IdiomUi.Place(messagePanel, 32, Mathf.Min(360, height * .28f), 656, 330);
             var recoveringBook = notebook != null && store != null && store.NeedsRecovery;
-            IdiomUi.Place(bookList.Viewport, 32, 180, 656, height - (recoveringBook ? 328 : 248));
+            IdiomUi.Place(bookList.Viewport, ContentColumn.Inset, 180, ContentColumn.Width, height - (recoveringBook ? 328 : 248));
             IdiomUi.Place(notebookRecovery.GetComponent<RectTransform>(), 160, recoveringBook ? height - 140 : 510, 400, 70);
             IdiomUi.Place(pageNotice.rectTransform, 32, height - 48, 656, 40);
             IdiomUi.Place(notebookNotice.rectTransform, 32, height - 48, 656, 40);
@@ -189,8 +200,8 @@ namespace XanaduYonder.Runtime.Idiom
 
         private void ApplyComposerGeometry()
         {
-            IdiomUi.Place(footer, 32, composerPosition, 656, 156);
-            IdiomUi.Place(chat.Viewport, 24, 244, 672, Mathf.Max(1, composerPosition - 258));
+            IdiomUi.Place(footer, ContentColumn.Inset, composerPosition, ContentColumn.Width, 156);
+            IdiomUi.Place(chat.Viewport, 24, 244 + headerShift, 672, Mathf.Max(1, composerPosition - 258 - headerShift));
             IdiomUi.Place(newReplies.GetComponent<RectTransform>(), 260, composerPosition - 58, 200, 48);
         }
 

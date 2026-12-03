@@ -7,6 +7,7 @@ using UnityEngine.EventSystems;
 namespace XanaduYonder.Runtime
 {
     // A sheet paints to the edge of its own Canvas. Its content stops above the home gesture.
+    [ExecuteAlways]
     internal sealed class DialogSheetLayout : MonoBehaviour
     {
         private RectTransform surface;
@@ -17,6 +18,18 @@ namespace XanaduYonder.Runtime
         private readonly Vector3[] selectionCorners = new Vector3[4];
         private float designWidth, contentHeight;
         private float extraTextHeight;
+        private bool authoredContent, wideContent;
+        private bool dismissed, registeredDismissal;
+        private static int activeDismissals;
+        private static EventSystem navigationEvents;
+        private static bool restoreNavigation;
+        internal static bool BlocksNavigation => activeDismissals > 0;
+        internal bool IsRetired { get; private set; }
+        private Canvas retiringCanvas;
+        private static readonly List<DialogSheetLayout> retiring = new List<DialogSheetLayout>();
+        private event Action retired;
+        private DialogOutsideTap backdrop;
+        internal bool UsesAuthoredContent => authoredContent;
         private readonly Dictionary<RectTransform, Vector2> textOffsets = new Dictionary<RectTransform, Vector2>();
         private readonly List<KeyValuePair<float, float>> textGrowth = new List<KeyValuePair<float, float>>();
         [Serializable]
@@ -48,10 +61,47 @@ namespace XanaduYonder.Runtime
         internal bool IsPresenting { get; private set; }
         internal bool IsDismissing => didDismiss != null;
         internal RectTransform Content => content;
+        internal bool CanScroll => scroll != null && scroll.isActiveAndEnabled;
         internal float NormalizedPosition
         {
             get => scroll != null && scroll.enabled ? scroll.verticalNormalizedPosition : 1;
-            set { if (scroll != null && scroll.enabled) scroll.verticalNormalizedPosition = Mathf.Clamp01(value); }
+            set
+            {
+                readingPosition = Mathf.Clamp01(value);
+                if (scroll != null && scroll.enabled) scroll.verticalNormalizedPosition = readingPosition;
+            }
+        }
+
+        internal static bool CreatingSampledText { get; private set; }
+        private RectTransform samplingCanvas;
+        private Vector2 lastSampledBounds;
+        private float readingPosition = 1;
+        private int resizeFrame = -1;
+        private bool restoreAfterResize;
+        private GameObject directionalSelection;
+
+        // Give low-resolution game grids an initial density close to the actual screen. Text
+        // keeps the same objects and recalculates its glyph mesh if the window subsequently grows.
+        internal static void DrawSampledContent(RectTransform panel, Action<int> draw)
+        {
+            var sheet = panel.GetComponentInParent<DialogSheetLayout>();
+            if (sheet == null || sheet.content != panel || sheet.samplingCanvas != null || panel.childCount != 0)
+                throw new ArgumentException("Sampling must start on an empty sheet body.");
+            sheet.samplingCanvas = (RectTransform)panel.GetComponentInParent<Canvas>().rootCanvas.transform;
+            var bounds = sheet.samplingCanvas.rect;
+            sheet.lastSampledBounds = bounds.size;
+            Canvas.willRenderCanvases += sheet.KeepPositionOnResize;
+            int density = Mathf.Max(1, Mathf.CeilToInt(Mathf.Min(bounds.width, bounds.height) / panel.rect.width));
+            sheet.designWidth = panel.rect.width * density;
+            sheet.contentHeight = panel.rect.height * density;
+            panel.sizeDelta = new Vector2(sheet.designWidth, sheet.contentHeight);
+            DialogCorners.ApplyTop(sheet.surface.GetComponent<Image>(),
+                DialogCorners.Sheet * sheet.designWidth / (sheet.wideContent ? 1280f : 720f));
+            sheet.Refresh();
+            bool previous = CreatingSampledText;
+            CreatingSampledText = true;
+            try { draw(density); }
+            finally { CreatingSampledText = previous; }
         }
 
         internal static void SetContentHeight(Transform content, float height)
@@ -67,21 +117,97 @@ namespace XanaduYonder.Runtime
         private volatile float androidBottomFraction;
 #endif
 
-        internal static RectTransform Create(Image overlay, string name, float designWidth, float height, Action back)
+        internal static RectTransform Create(Image overlay, string name, float designWidth, float height, Action back, bool wide = false)
         {
             var surface = UiFactory.Panel(overlay.transform, name, 0, 0, designWidth, height, DialogUi.Surface, false);
-            DialogCorners.ApplyTop(surface, DialogCorners.Sheet * designWidth / 720f);
+            DialogCorners.ApplyTop(surface, DialogCorners.Sheet * designWidth / (wide ? 1280f : 720f));
             surface.raycastTarget = true;
             var body = UiFactory.Rect(surface.transform, "Sheet content", 0, 0, designWidth, height);
             Attach(surface.rectTransform, body, designWidth, height);
+            var layout = surface.GetComponent<DialogSheetLayout>();
+            layout.wideContent = wide;
+            layout.Refresh();
             DialogOutsideTap.Bind(overlay, AfterClose(body, back));
             return body;
+        }
+
+        internal static bool WaitForOutgoing(Canvas canvas, Action released)
+        {
+            if (canvas == null) return false;
+            foreach (var layout in retiring)
+            {
+                if (layout.retiringCanvas != canvas.rootCanvas) continue;
+                layout.retired += released;
+                return true;
+            }
+            return false;
+        }
+
+        // Games retain their illustrations, dynamic score rows and callbacks. The shared surface
+        // owns the screen edges, safe area, viewport and motion for all of them.
+        internal static RectTransform Present(RectTransform panel, bool wide = false)
+        {
+            var width = panel.rect.width;
+            var height = panel.rect.height;
+            var surface = UiFactory.Panel(panel.parent, "Bottom sheet", 0, 0, width, height, DialogUi.Surface, false);
+            surface.transform.SetSiblingIndex(panel.GetSiblingIndex());
+            surface.raycastTarget = true;
+            DialogCorners.ApplyTop(surface, DialogCorners.Sheet * width / (wide ? 1280f : 720f));
+            panel.SetParent(surface.transform, false);
+            panel.localScale = Vector3.one;
+            panel.anchoredPosition = Vector2.zero;
+            if (panel.TryGetComponent<Graphic>(out var paint)) paint.enabled = false;
+            Attach(surface.rectTransform, panel, width, height);
+            var layout = surface.GetComponent<DialogSheetLayout>();
+            layout.authoredContent = true;
+            layout.wideContent = wide;
+            layout.Refresh();
+            return panel;
+        }
+
+        // Button and platform-back paths may close a game before navigating or rebuilding it.
+        // Keep only its outgoing visuals and hit shield alive until they have cleared the screen.
+        internal static void Release(GameObject overlay)
+        {
+            var layout = overlay.GetComponentInChildren<DialogSheetLayout>();
+            if (Application.isPlaying && layout != null && layout.authoredContent && !layout.dismissed &&
+                overlay.activeInHierarchy && overlay.GetComponentInParent<Canvas>() is Canvas canvas)
+            {
+                if (layout.IsRetired) return;
+                if (layout.IsDismissing || layout.WaitingForOutgoing())
+                {
+                    // A superseded callback or still-hidden replacement has no remaining visible exit.
+                    // The preceding sheet continues to own the scrim and input until it releases them.
+                    layout.didDismiss = null;
+                    overlay.SetActive(false);
+                    Destroy(overlay);
+                    return;
+                }
+                layout.IsRetired = true;
+                layout.retiringCanvas = canvas.rootCanvas;
+                retiring.Add(layout);
+                Dismiss(overlay, () => { overlay.SetActive(false); Destroy(overlay); });
+                var shield = (RectTransform)overlay.transform;
+                shield.SetParent(canvas.rootCanvas.transform, true);
+                shield.SetAsLastSibling();
+                return;
+            }
+            overlay.SetActive(false);
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                DestroyImmediate(overlay);
+                return;
+            }
+#endif
+            Destroy(overlay);
         }
 
         // Sheets use absolute top-aligned rows. Grow wrapped reading text and move only the rows below it.
         internal void FitReadingRows(float scale)
         {
             if (content == null || (scale <= 1 && textOffsets.Count == 0)) return;
+            if (authoredContent) contentHeight = Mathf.Max(1, content.rect.height - extraTextHeight);
             foreach (var pair in textOffsets)
             {
                 if (pair.Key == null) continue;
@@ -145,8 +271,9 @@ namespace XanaduYonder.Runtime
             content.SetParent(layout.viewport, false);
             content.anchorMin = content.anchorMax = content.pivot = new Vector2(.5f, 1);
             content.sizeDelta = new Vector2(designWidth, contentHeight);
-            var focus = surface.parent.GetComponentInParent<DialogFocusScope>();
+            var focus = surface.parent.GetComponentInParent<DialogOutsideTap>();
             layout.shade = focus != null ? focus.GetComponent<Image>() : surface.parent.GetComponent<Image>();
+            layout.backdrop = focus;
             if (layout.shade != null) layout.initialShade = layout.shade.color;
             if (Application.isPlaying)
             {
@@ -171,6 +298,16 @@ namespace XanaduYonder.Runtime
             }
             layout.IsPresenting = false;
             layout.didDismiss = finished;
+            layout.registeredDismissal = true;
+            if (activeDismissals++ == 0)
+            {
+                navigationEvents = EventSystem.current;
+                if (navigationEvents != null)
+                {
+                    restoreNavigation = navigationEvents.sendNavigationEvents;
+                    navigationEvents.sendNavigationEvents = false;
+                }
+            }
             layout.motionFrame = Time.frameCount;
             // Preserve the resting appearance as the entire sheet becomes non-interactive.
             foreach (var button in overlay.GetComponentsInChildren<Button>())
@@ -184,9 +321,16 @@ namespace XanaduYonder.Runtime
             group.interactable = false;
         }
 
+        private bool WaitingForOutgoing()
+        {
+            // Some games bind the scrim after authoring the sheet and its actions.
+            if (backdrop == null) backdrop = GetComponentInParent<DialogOutsideTap>();
+            return backdrop != null && backdrop.WaitingForExit;
+        }
+
         private void Update()
         {
-            if ((!IsPresenting && !IsDismissing) || motionFrame == Time.frameCount) return;
+            if ((!IsPresenting && !IsDismissing) || motionFrame == Time.frameCount || WaitingForOutgoing()) return;
             float step = Time.unscaledDeltaTime;
             // The frame that constructed a large settings list may also have loaded its game assets.
             // Always paint a moving frame before an unusually long first update can finish the entrance.
@@ -205,7 +349,7 @@ namespace XanaduYonder.Runtime
 
         internal void AdvanceMotion(float unscaledSeconds)
         {
-            if (!IsPresenting && !IsDismissing) return;
+            if ((!IsPresenting && !IsDismissing) || WaitingForOutgoing()) return;
             float target = IsPresenting ? 1f : 0f;
             SetVisibility(Mathf.MoveTowards(visibility, target, Mathf.Max(0, unscaledSeconds) / TransitionDuration));
             Refresh();
@@ -217,6 +361,8 @@ namespace XanaduYonder.Runtime
             }
             var finish = didDismiss;
             didDismiss = null;
+            dismissed = true;
+            EndInputGuard();
             finish();
         }
 
@@ -227,12 +373,36 @@ namespace XanaduYonder.Runtime
             travel = hidden * (.4f + .6f * hidden);
             if (shade == null) return;
             var color = initialShade;
-            color.a *= value;
+            if (initialShade.a < 1f) color.a *= value;
             shade.color = color;
         }
 
-        private void OnEnable() { Canvas.preWillRenderCanvases += Refresh; }
-        private void OnDisable() { Canvas.preWillRenderCanvases -= Refresh; }
+        private void OnEnable()
+        {
+            Canvas.preWillRenderCanvases += Refresh;
+            if (samplingCanvas != null) Canvas.willRenderCanvases += KeepPositionOnResize;
+        }
+        private void OnDisable()
+        {
+            Canvas.preWillRenderCanvases -= Refresh;
+            Canvas.willRenderCanvases -= KeepPositionOnResize;
+            EndInputGuard();
+            if (retiring.Remove(this))
+            {
+                var release = retired;
+                retired = null;
+                release?.Invoke();
+            }
+        }
+
+        private void EndInputGuard()
+        {
+            if (!registeredDismissal) return;
+            registeredDismissal = false;
+            if (--activeDismissals != 0) return;
+            if (navigationEvents != null) navigationEvents.sendNavigationEvents = restoreNavigation;
+            navigationEvents = null;
+        }
 
         private void Refresh()
         {
@@ -266,8 +436,13 @@ namespace XanaduYonder.Runtime
                 }
             }
 
+            if (authoredContent)
+            {
+                designWidth = Mathf.Max(1, content.rect.width);
+                contentHeight = Mathf.Max(1, content.rect.height - extraTextHeight);
+            }
             float totalHeight = contentHeight + extraTextHeight;
-            var body = ContentBounds(bounds, safe, designWidth, totalHeight);
+            var body = ContentBounds(bounds, safe, designWidth, totalHeight, wideContent);
             float scale = body.width / designWidth;
             Vector2 dimensions = new Vector2(bounds.width / scale, (body.yMax - bounds.yMin) / scale);
             if (surface.sizeDelta != dimensions) surface.sizeDelta = dimensions;
@@ -305,10 +480,14 @@ namespace XanaduYonder.Runtime
             if (!overflow && content.anchoredPosition != Vector2.zero) content.anchoredPosition = Vector2.zero;
         }
 
+        internal void KeepScrollForInitialSelection(Selectable control) => lastSelection = control.gameObject;
+
         // Directional navigation keeps the newly selected action visible without snapping a touch drag back.
         private void LateUpdate()
         {
             if (IsDismissing) return;
+            if (directionalSelection != null && (Input.touchCount > 0 || Input.GetMouseButton(0)))
+                directionalSelection = null;
             var selected = EventSystem.current?.currentSelectedGameObject;
             if (selected == lastSelection) return;
             lastSelection = selected;
@@ -316,9 +495,40 @@ namespace XanaduYonder.Runtime
             Reveal(item);
         }
 
+        private void KeepPositionOnResize()
+        {
+            if (samplingCanvas == null || IsDismissing || IsRetired) return;
+            var size = samplingCanvas.rect.size;
+            if (lastSampledBounds != size)
+            {
+                lastSampledBounds = size;
+                restoreAfterResize = true;
+            }
+            // A resizing window can briefly fit the whole list before the final insets arrive.
+            if (!CanScroll) return;
+            if (restoreAfterResize)
+            {
+                resizeFrame = Time.frameCount;
+                restoreAfterResize = false;
+            }
+            if (resizeFrame != Time.frameCount)
+            {
+                readingPosition = NormalizedPosition;
+                return;
+            }
+            // ScrollRect can clamp to the top while the viewport and typography rebuild. Restore
+            // after both have their final dimensions; deliberate directional focus takes priority.
+            if (directionalSelection != null && directionalSelection == EventSystem.current?.currentSelectedGameObject)
+                Reveal((RectTransform)directionalSelection.transform);
+            else scroll.verticalNormalizedPosition = readingPosition;
+        }
+
         internal void Reveal(RectTransform item)
         {
             if (item == null || content == null || !item.IsChildOf(content)) return;
+            if (samplingCanvas != null && DialogMenuButton.UsingDirectionalInput &&
+                item.gameObject == EventSystem.current?.currentSelectedGameObject)
+                directionalSelection = item.gameObject;
             // A horizontal chapter strip can sit inside the sheet's vertical viewport.
             for (var parent = item.parent; parent != null && parent != transform; parent = parent.parent)
             {
@@ -338,7 +548,7 @@ namespace XanaduYonder.Runtime
         }
 
         // Inputs are in the same Canvas coordinate system. The safe rectangle already includes platform insets.
-        internal static Rect ContentBounds(Rect canvas, Rect safe, float designWidth, float contentHeight)
+        internal static Rect ContentBounds(Rect canvas, Rect safe, float designWidth, float contentHeight, bool wide = false)
         {
             float shortSide = Mathf.Min(safe.width, safe.height);
             // The sheet's existing button/footer padding is inside the body. Keep a separate 12-point minimum
@@ -347,8 +557,9 @@ namespace XanaduYonder.Runtime
             float bottom = Mathf.Max(safe.yMin, canvas.yMin + clearance);
             // Even a long settings list leaves a reachable band of scrim above the sheet.
             float available = Mathf.Max(.001f, safe.yMax - bottom - shortSide * (48f / 390f));
-            float height = Mathf.Min(contentHeight * shortSide / designWidth, available);
-            return new Rect(safe.center.x - shortSide * .5f, bottom, shortSide, height);
+            float width = wide ? Mathf.Min(safe.width, shortSide * 1.85f) : shortSide;
+            float height = Mathf.Min(contentHeight * width / designWidth, available);
+            return new Rect(safe.center.x - width * .5f, bottom, width, height);
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR

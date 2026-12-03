@@ -87,13 +87,13 @@ namespace XanaduYonder.Runtime.Snake
         public void Leave()
         {
             if(session==null)return;
-            InvalidateOverlayReturn();visible=false; levelDropdown?.Hide(); input?.Cancel(); session.Pause(); board?.FinishAnimation();
+            InvalidateOverlayReturn();visible=false; levelDropdown?.HideForDialog(); input?.Cancel(); session.Pause(); board?.FinishAnimation();
             CloseDialog(); Save(); gameObject.SetActive(false);
         }
         public void Suspend()
         {
             if(session==null)return;
-            returnFromDropdown=null;levelDropdown?.Hide(); input?.Cancel(); session.Pause(); board?.FinishAnimation();
+            returnFromDropdown=null;levelDropdown?.HideForDialog(); input?.Cancel(); session.Pause(); board?.FinishAnimation();
             countdown?.SetActive(false); Save();
         }
         public void SetForeground(bool value)
@@ -277,12 +277,23 @@ namespace XanaduYonder.Runtime.Snake
             // A preview can already be visible while UGUI is still fading its old picker.
             if(dialog!=null)
             {
-                if(!dialogBackReturnsToLobby||confirmExit==null||confirmExit())dismissDialog?.Invoke();
+                if (confirmExit != null && dismissDialog == InspectResult)
+                    BackExitConfirmation.Navigate(confirmExit, returnLobby, InspectResult);
+                else if (!dialogBackReturnsToLobby || confirmExit == null || confirmExit())
+                    dismissDialog?.Invoke();
                 return;
             }
             if(levelDropdown.IsExpanded){levelDropdown.Hide();ReturnFromDropdown();return;}
-            if(ResultPresentation.IsInspecting(this)){ResultPresentation.For(this,root).Reopen();return;}
-            ShowPause();
+            if (ResultPresentation.IsInspecting(this))
+            {
+                if (confirmExit == null) ResultPresentation.For(this,root).Reopen();
+                else BackExitConfirmation.Navigate(confirmExit, returnLobby);
+                return;
+            }
+            if (session.Game.State == SnakeState.Playing)
+                BackExitConfirmation.Navigate(confirmExit, returnLobby, ShowPause);
+            else
+                ShowPause();
         }
     }
 }

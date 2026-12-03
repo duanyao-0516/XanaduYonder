@@ -15,7 +15,8 @@ namespace XanaduYonder.Runtime.BoardGames
         private float Width => layoutSize.x;
         private float Height => layoutSize.y;
         private const float Margin = 24;
-        private float ContentWidth => Width - 2 * Margin;
+        private GameContentColumn ContentColumn => new GameContentColumn(Width, Margin);
+        private float ContentWidth => ContentColumn.Width;
         private PanelKind renderedPanel;
         private readonly Dictionary<PanelKind, string> dialogFocus = new Dictionary<PanelKind, string>();
 
@@ -79,19 +80,20 @@ namespace XanaduYonder.Runtime.BoardGames
 
         private void Navigation()
         {
-            var nav = UiFactory.Band(view, "Board navigation", 0, 92, 0);
+            var nav = UiFactory.Rect(view, "Board navigation", 0, 0, Width, 92);
+            var slots = ContentColumn.Navigation();
             string title = BoardCatalog.Name(game) + (screen == ScreenKind.Replay ? "复盘" : "");
-            UiFactory.Label(nav, title, 226, 34, 268, 58, 36, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
+            UiFactory.Label(nav, title, (Width - 268) / 2, 34, 268, 58, 36, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
             if (screen == ScreenKind.Setup || screen == ScreenKind.Tutorial || screen == ScreenKind.Replay || trainingFormation)
             {
-                UiFactory.NavigationButton(nav, UiIconKind.Back, () => Back(() => true));
+                UiFactory.NavigationButton(nav, UiIconKind.Back, () => Back(() => true), slots);
                 if (screen == ScreenKind.Tutorial)
-                    GameButton(nav, "教程目录", 536, 34, 128, 58, () => OpenPanel(PanelKind.Lessons));
+                    GameButton(nav, "教程目录", ContentColumn.Right - 128, 34, 128, 58, () => OpenPanel(PanelKind.Lessons));
                 return;
             }
-            UiFactory.NavigationButton(nav, UiIconKind.Home, RequestLeave);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, () => OpenPanel(PanelKind.Rules));
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, () => OpenPanel(PanelKind.Settings));
+            UiFactory.NavigationButton(nav, UiIconKind.Home, RequestLeave, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, () => OpenPanel(PanelKind.Rules), slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, () => OpenPanel(PanelKind.Settings), slots);
         }
 
         private void DrawSetup()

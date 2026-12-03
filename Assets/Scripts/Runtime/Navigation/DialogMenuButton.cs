@@ -7,8 +7,10 @@ namespace XanaduYonder.Runtime
     internal sealed class DialogMenuButton : Button
     {
         private static EventSystem navigationSystem;
+        internal static bool UsingDirectionalInput => navigationSystem != null && navigationSystem == EventSystem.current;
         private bool touchHover;
         internal string ReaderName { get; set; }
+        internal bool SkipInitialFocus { get; set; }
         internal DialogActionGroup ActionGroup { get; set; }
         internal bool? Chosen { get; set; }
 
@@ -50,7 +52,10 @@ namespace XanaduYonder.Runtime
             if (!IsActive() || !IsInteractable()) return;
             navigationSystem = EventSystem.current;
             base.OnMove(data);
-            // Repaint even if already on the last button in this direction.
+            // A reading sheet can have just one button. A deliberate move still reveals it
+            // when UGUI keeps the same selection at the end of the navigation chain.
+            if (data.selectedObject != null && data.selectedObject.transform is UnityEngine.RectTransform rect)
+                rect.GetComponentInParent<DialogSheetLayout>()?.Reveal(rect);
             DoStateTransition(currentSelectionState, false);
         }
 

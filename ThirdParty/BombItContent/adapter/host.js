@@ -12,6 +12,7 @@
   let player=null, ready=false, error=null, active=true, audible=true, resumeRequired=false;
   let controls=null, game=null, modalKind=null, exitRequest=null, exited=false, generation=0;
   let bootTimer=null, applying=false, scheduled=false, resumePointerArmed=false;
+  let setReadingHeader;
   let gestures={left:0,top:0,right:0,bottom:0};
   const keys=new Set();
   const phases=new Set(['loading','menu','difficulty','select','game','gameover']);
@@ -158,7 +159,7 @@
   }
   function closeModal(){
     const modal=document.getElementById('modal');
-    XanaduDialogs.finishSheet(modal,()=>{modalKind=null;modal.hidden=true;apply();if(!blocked())focus();});
+    XanaduDialogs.finishSheet(modal,()=>{modalKind=null;modal.hidden=true;setReadingHeader(false);apply();if(!blocked())focus();});
   }
   function showModal(kind,target){
     if(exited || exitRequest)return;
@@ -167,7 +168,7 @@
     const confirm=document.getElementById('modal-confirm'),cancel=document.getElementById('modal-cancel');
     const modeName=target==='duo'?'双人':'单人';
     XanaduDialogs.reset(modal);
-    modal.classList.toggle('xy-sheet',kind==='settings'||kind==='help');
+    modal.classList.toggle('xy-sheet',kind==='settings'||kind==='help'||kind==='continue');
     modal.dataset.kind=kind;
     title.textContent=kind==='exit'?'返回大厅？':kind==='settings'?'设置':kind==='mode'?'切换为'+modeName+'并重新开始？':kind==='continue'?'继续闯关':kind==='save-error'?'进度尚未保存':'玩法说明';
     copy.replaceChildren();
@@ -189,13 +190,16 @@
     confirm.onclick=()=>{
       if(kind==='mode'){modalKind=null;modal.hidden=true;startPlayer(target);}
       else if(kind==='continue'){
-        modalKind=null;modal.hidden=true;
-        try{invoke('xanaduSetHostPaused',false);invoke('xanaduContinue');apply();}catch(cause){fail(cause);}
+        XanaduDialogs.finishSheet(modal,()=>{
+          modalKind=null;modal.hidden=true;
+          try{invoke('xanaduSetHostPaused',false);invoke('xanaduContinue');apply();}catch(cause){fail(cause);}
+        });
       }
       else if(kind==='exit'){post({type:'exit-intent'});if(!window.BombItNative&&!/Android|iPhone|iPad|iPod/.test(navigator.userAgent))closeModal();}
       else closeModal();
     };
     modal.hidden=false;
+    setReadingHeader(kind==='help');
     document.querySelector('.sheet-scroll').scrollTop=0;feedback.render();
   }
   function requestMode(mode){
@@ -300,6 +304,7 @@
   },true);
   document.addEventListener('contextmenu',event=>event.preventDefault());
   document.addEventListener('DOMContentLoaded',()=>{
+    setReadingHeader=XanaduDialogs.readingHeader(document.getElementById('modal-close'),document.querySelector('.sheet-scroll'));
     const resumeHit=document.createElement('button');resumeHit.id='original-pause-resume';resumeHit.type='button';
     resumeHit.hidden=true;resumeHit.setAttribute('aria-label','继续游戏');
     resumeHit.style.cssText='position:fixed;z-index:6;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;';

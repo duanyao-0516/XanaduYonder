@@ -24,7 +24,7 @@ namespace XanaduYonder.Runtime
                     var page = root.gameObject.AddComponent<HappyBallPage>();
                     page.Initialize(root, ShowLobby, after => OpenSettings(after),
                         () => activePage == Page.HappyBall && modal == null && !paused && focused,
-                        () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog);
+                        () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog, information: ShowRulesSheet);
                     page.Changed += RefreshHappyBallRecord;
                     happyBallPage = page;
                 })) return;

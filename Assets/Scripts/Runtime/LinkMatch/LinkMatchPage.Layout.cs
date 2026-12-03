@@ -24,8 +24,8 @@ namespace XanaduYonder.Runtime.LinkMatch
             content=UiFactory.Rect(root,"LinkMatch content",0,0,root.rect.width,root.rect.height);UiFactory.Stretch(content);
             float s=S,w=root.rect.width,margin=(float)layout.Margin;
             Shape(content,"LinkMatch paper",0,0,w,root.rect.height,0,UiFactory.Paper);
-            float navInset=layout.CssWidth<=370?8:13.5f,ny=layout.Compact?2:8;
-            var slots = new GameNavigationLayout((float)layout.Width, navInset * s, ny * s, 44 * s, layout.CssWidth <= 370 ? 0 : 4 * s);
+            float ny=layout.Compact?2:8;
+            var slots = new GameContentColumn(w, margin).Navigation(ny * s, 44 * s, layout.CssWidth <= 370 ? 0 : 4 * s, hitPadding: 6 * s);
             Nav("Home", UiIconKind.Home, slots, Home);
             Nav("Book", UiIconKind.Book, slots, ShowRules);
             Nav("Settings", UiIconKind.Settings, slots, Settings);
@@ -117,6 +117,7 @@ namespace XanaduYonder.Runtime.LinkMatch
         {
             Rect bounds = slots.Bounds(kind);
             var button=Button(content,name,bounds.x,bounds.y,bounds.width,bounds.height,action,0,Color.clear);
+            GameNavigationTarget.Bind(button, kind, slots);
             Shape(button.transform,name+" background",6*S,6*S,32*S,32*S,10*S,UiFactory.Hex("E7EDE4"));
             var icon=UiFactory.Rect(button.transform,name+" icon",12*S,12*S,20*S,20*S).gameObject.AddComponent<UiIconGraphic>();icon.Kind=kind;icon.color=UiFactory.Ink;icon.raycastTarget=false;
         }

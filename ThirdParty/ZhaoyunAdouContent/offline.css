@@ -203,3 +203,8 @@ body::before { padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) 
 .xanadu-setting-options h3:first-child { margin-top:0; }
 .xanadu-settings h2, .xanadu-settings button { flex:none; }
 .xanadu-avatar-backdrop { position:fixed; inset:0 0 auto; z-index:2147483001; touch-action:manipulation; }
+
+.xanadu-reading .xanadu-setting-options p:first-child { margin-top:0; }
+.xanadu-reading dl { display:grid; grid-template-columns:1fr auto; gap:8px; }
+.xanadu-reading dd { text-align:end; margin:0; }
+#xanadu-personal-rank > section { overflow-y:auto; }

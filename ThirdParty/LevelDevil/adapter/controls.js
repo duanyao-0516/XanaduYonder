@@ -38,7 +38,8 @@
         // Actor scaling is centered on its original eight-pixel origin. Offset
         // the unscaled position so the visible 48 CSS-pixel target stays safe.
         const originOffset=8*(scale-1);
-        place(hallButton,g.left+10+originOffset,g.top+10+originOffset);
+        const inset=runtime.viewport().menuInset;
+        place(hallButton,g.left+inset+originOffset,g.top+inset+originOffset);
       }
     }
     function visual(manager,key,down,duo) {

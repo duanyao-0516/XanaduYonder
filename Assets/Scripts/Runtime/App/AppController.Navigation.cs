@@ -27,7 +27,7 @@ namespace XanaduYonder.Runtime
                 var safeFrame = frame == null ? null : frame.GetComponent<SafeDesignFrame>();
                 if (safeFrame != null && activePage == Page.Lobby) safeFrame.WidthOnly = true;
                 Debug.LogWarning("Could not create game page: " + error);
-                ShowDialog("暂时无法打开", "玩法资源未能加载，请返回大厅后重试。", "返回大厅", null);
+                ShowInformation("暂时无法打开", "玩法资源未能加载，请返回大厅后重试。", "返回大厅", null);
                 return false;
             }
         }

@@ -12,43 +12,40 @@ namespace XanaduYonder.Runtime.BoardGames
         private Action dismissSheet;
         private DialogSheetLayout activeSheet;
         private RectTransform settingsBody;
-        private bool confirmSettingsUndo;
+        private bool confirmSettingsUndo, showSettingsResult;
         private float settingsPosition = 1;
 
         private void DrawPanel()
         {
             var block = DialogUi.ModalOverlay(view, "Board modal backdrop");
-            if (panel == PanelKind.Settings || panel == PanelKind.Lessons)
+            if (panel == PanelKind.Settings || panel == PanelKind.Lessons || panel == PanelKind.Rules || panel == PanelKind.Result)
             {
                 const float sheetWidth = 540;
-                var body = DialogSheetLayout.Create(block, "Board modal sheet", sheetWidth, 540, ClosePanelImmediately);
+                Action back = panel == PanelKind.Result ? () => result.Inspect(ClosePanelImmediately) : (Action)ClosePanelImmediately;
+                var body = DialogSheetLayout.Create(block, "Board modal sheet", sheetWidth, 540, back);
                 activeSheet = body.GetComponentInParent<DialogSheetLayout>();
-                dismissSheet = DialogSheetLayout.AfterClose(body, ClosePanelImmediately);
-                if (panel == PanelKind.Lessons) DrawLessonDirectory(body, sheetWidth);
-                else
+                dismissSheet = DialogSheetLayout.AfterClose(body, back);
+                switch (panel)
                 {
-                    settingsBody = body;
-                    DrawSettings();
+                    case PanelKind.Settings:
+                        settingsBody = body;
+                        DrawSettings();
+                        break;
+                    case PanelKind.Lessons: DrawLessonDirectory(body, sheetWidth); break;
+                    case PanelKind.Rules: DrawRules(body, sheetWidth); break;
+                    case PanelKind.Result: DrawResult(body, sheetWidth); break;
                 }
                 return;
             }
             float width = Mathf.Min(644, ContentWidth);
-            float height = panel == PanelKind.Rules ? Mathf.Min(980, Height - 80) :
-                panel == PanelKind.Result && CanReplay ? 500 : 340;
-            DialogOutsideTap.Bind(block, () =>
-            {
-                if (panel == PanelKind.Result) result.Inspect(ClosePanelImmediately);
-                else ClosePanelImmediately();
-            });
+            const float height = 340;
+            DialogOutsideTap.Bind(block, ClosePanelImmediately);
             var surface = DialogCorners.Panel(block.transform, "Board modal sheet", (Width - width) * .5f,
                 (Height - height) * .5f, width, height, DialogUi.Surface, DialogCorners.Surface);
             surface.raycastTarget = true;
             var sheet = surface.rectTransform;
             switch (panel)
             {
-                case PanelKind.Rules:
-                    DrawRules(sheet, width, height);
-                    break;
                 case PanelKind.Replace:
                     DialogTitle(sheet, width, "开始新一局？");
                     DialogText(sheet, width, 108, 92, store.ProtectDamaged ? "确认后，该棋种将开始新的存档。" :
@@ -71,21 +68,6 @@ namespace XanaduYonder.Runtime.BoardGames
                     }
                     new DialogActionGroup(sheet, 26, height - 101, width - 52, 75).Add("取消", ClosePanel);
                     break;
-                case PanelKind.Result:
-                    DialogTitle(sheet, width, Outcome());
-                    DialogText(sheet, width, 111, 83,
-                        match.Position.Status + " · 共 " + match.MoveCount + " 手");
-                    Action inspect = () => result.Inspect(ClosePanel);
-                    Action playAgain = () => { panel = PanelKind.None; OpenSetup(); };
-                    if (CanReplay)
-                    {
-                        var actions = new DialogActionGroup(sheet, 26, 209, width - 52, 80);
-                        actions.Add("复盘本局", StartReplay);
-                        actions.Add("回看棋盘", inspect);
-                        actions.Add("再来一局", playAgain, true);
-                    }
-                    else DialogPair(sheet, width, height, "回看棋盘", inspect, "再来一局", playAgain);
-                    break;
                 case PanelKind.Leave:
                     DialogTitle(sheet, width, "棋局尚未保存");
                     DialogText(sheet, width, 108, 90, "可重试保存，也可以直接返回大厅。");
@@ -96,6 +78,20 @@ namespace XanaduYonder.Runtime.BoardGames
                     });
                     break;
             }
+        }
+
+        private string ResultSummary => match.Position.Status + " · 共 " + match.MoveCount + " 手";
+
+        private void DrawResult(RectTransform body, float width)
+        {
+            DialogTitle(body, width, Outcome());
+            var rows = new DialogSheetSections(body, 96, 30, 66, 8);
+            rows.Body(ResultSummary);
+            var actions = rows.ActionGroup(CanReplay ? 3 : 2);
+            if (CanReplay) actions.Add("复盘本局", DialogSheetLayout.AfterClose(body, StartReplay));
+            actions.Add("回看棋盘", ClosePanel);
+            actions.Add("再来一局", DialogSheetLayout.AfterClose(body, () => { panel = PanelKind.None; OpenSetup(); }), true);
+            rows.Finish();
         }
 
         private void DrawSettings()
@@ -159,7 +155,19 @@ namespace XanaduYonder.Runtime.BoardGames
                         rows.Action("悔棋", () => { confirmSettingsUndo = true; DrawSettings(); }, enabled: match.CanUndo);
                     else Command("悔棋", Undo, match.CanUndo);
                 }
-                if (match.Terminal) Command("查看结算", () => OpenPanel(PanelKind.Result));
+                if (match.Terminal)
+                {
+                    rows.Entry(showSettingsResult ? "收起结算" : "查看结算", () =>
+                    {
+                        showSettingsResult = !showSettingsResult;
+                        DrawSettings();
+                    }).name = "Settings result disclosure";
+                    if (showSettingsResult)
+                    {
+                        rows.Heading(Outcome());
+                        rows.Body(ResultSummary);
+                    }
+                }
                 else Command("暂停", Pause, !paused);
             }
             if (CanClaimDraw) Command("申请和棋", ClaimDraw);

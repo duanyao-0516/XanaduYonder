@@ -40,7 +40,7 @@ namespace XanaduYonder.Runtime
             RestoreWebGamePendingPreferences();
             SetExternalGameLobbyInput(!IsExternalGameRunning);
             if (activePage == Page.Lobby && !string.IsNullOrEmpty(error))
-                ShowDialog("暂时无法打开", error, "返回大厅", () => { });
+                ShowInformation("暂时无法打开", error, "返回大厅", () => { });
         }
 
         private void ReleaseBombItLauncher()

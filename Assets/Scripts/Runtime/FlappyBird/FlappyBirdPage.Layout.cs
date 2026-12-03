@@ -69,7 +69,7 @@ namespace XanaduYonder.Runtime.FlappyBird
         {
             bool narrow = width <= 350;
             float size = narrow ? 36 : 40;
-            return new GameNavigationLayout(width, narrow ? 16 : 19.5f, (68 - size) / 2, size, narrow ? 6 : 8);
+            return new GameContentColumn(width, narrow ? 16 : 19.5f).Navigation((68 - size) / 2, size, narrow ? 6 : 8);
         }
 
         private Button NavButton(string name, UiIconKind kind, GameNavigationLayout layout, Action action)
@@ -81,11 +81,13 @@ namespace XanaduYonder.Runtime.FlappyBird
             UiFactory.Center(symbol.rectTransform); return button;
         }
 
-        private static void PlaceNavigation(Button button, Rect bounds)
+        private static void PlaceNavigation(Button button, UiIconKind kind, GameNavigationLayout layout)
         {
+            Rect bounds = layout.Bounds(kind);
             var rect = (RectTransform)button.transform;
             rect.anchoredPosition = new Vector2(bounds.x, -bounds.y);
             rect.sizeDelta = bounds.size;
+            GameNavigationTarget.Bind(button, kind, layout);
         }
         private static Text Label(Transform parent,string value,float x,float y,float w,float h,int size,Color color,TextAnchor align=TextAnchor.MiddleLeft,FontStyle weight=FontStyle.Normal)
         {
@@ -143,8 +145,7 @@ namespace XanaduYonder.Runtime.FlappyBird
             if(resultRetry!=null && resultRetry.activeSelf != unsaved)
             {
                 resultRetry.SetActive(unsaved);
-                dialogPanel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,ResultCardHeight(unsaved));
-                FitDialog();
+                fitResultScores?.Invoke();
             }
         }
         internal void LayoutNow() { Layout(true); }
@@ -165,9 +166,9 @@ namespace XanaduYonder.Runtime.FlappyBird
             Rect home = slots.Bounds(UiIconKind.Home), rules = slots.Bounds(UiIconKind.Book), settings = slots.Bounds(UiIconKind.Settings);
             float inset = home.x, inner = cssWidth - inset * 2, gap = settings.xMin - rules.xMax;
             navigation.sizeDelta=new Vector2(cssWidth,68);
-            PlaceNavigation(homeNavigation, home);
-            PlaceNavigation(rulesNavigation, rules);
-            PlaceNavigation(settingsNavigation, settings);
+            PlaceNavigation(homeNavigation, UiIconKind.Home, slots);
+            PlaceNavigation(rulesNavigation, UiIconKind.Book, slots);
+            PlaceNavigation(settingsNavigation, UiIconKind.Settings, slots);
             float brandLeft=home.xMax+gap;
             brandText.rectTransform.anchoredPosition=new Vector2(brandLeft,-14); brandText.rectTransform.sizeDelta=new Vector2(rules.xMin-gap-brandLeft,40); brandText.fontSize=narrow?9:10;
             titleText.fontSize=narrow?26:28; titleText.rectTransform.anchoredPosition=new Vector2(inset,-68);

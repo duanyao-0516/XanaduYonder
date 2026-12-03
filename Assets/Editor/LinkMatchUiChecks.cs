@@ -104,6 +104,8 @@ namespace XanaduYonder.EditorTools
                 DialogScreenshotAudit.CaptureCurrent(f.Root);
                 Require(page.IsEntry && page.HasDialog && HasText(f,"再选一些图案"),"Insufficient category pool explains requirement without starting or replacing a run");
                 DialogTypographyChecks.CheckCompactText(f.Find("LinkMatch dialog"), "这一关需要", .5f * (float)page.Layout.Scale);
+                DialogScreenshotAudit.TapBackdrop(f.Find("LinkMatch dialog shade"), "返回图案选择并保留已有进度",
+                    () => page.IsEntry && !page.HasDialog && profile.GetSlot(LinkMatchMode.Relaxed,"level-01").AttemptId == attempt);
                 Require(profile.GetSlot(LinkMatchMode.Relaxed,"level-01").AttemptId==attempt,"Insufficient selection preserves existing attempt");
             }
             foreach (Vector2Int size in new[] { new Vector2Int(388, 784), new Vector2Int(360, 640), new Vector2Int(720, 1455) })
@@ -164,7 +166,6 @@ namespace XanaduYonder.EditorTools
                 f.Click(f.Find("Pause")); RequireConcealed(f, page, "pause"); before = page.Session.ElapsedSeconds;
                 yield return new WaitForSecondsRealtime(.12f);
                 Require(page.Session.ElapsedSeconds == before, "Pause excludes elapsed frame time"); f.Capture("pause");
-                page.Back(); RequireConcealed(f, page, "pause Back");
                 string pausedAttempt = page.Session.AttemptId; f.Click(f.Find("Dialog close"));
                 Require(page.IsEntry && !page.Session.CanInteract && page.Session.AttemptId == pausedAttempt, "Pause close returns to entry without resuming or replacing progress");
                 page.ContinueGame(); page.ShowPause(); page.ResumeGame();
@@ -172,7 +173,9 @@ namespace XanaduYonder.EditorTools
                 f.Click(f.Find("Book")); RequireConcealed(f, page, "help"); before = page.Session.ElapsedSeconds;
                 yield return new WaitForSecondsRealtime(.12f);
                 Require(page.Session.ElapsedSeconds == before, "Help excludes elapsed frame time"); f.Capture("help");
-                f.Click(f.Find("Dialog close")); RequireConcealed(f, page, "help close"); page.ResumeGame();
+                DialogScreenshotAudit.TapBackdrop(f.Find("LinkMatch dialog shade"), "回到原暂停菜单",
+                    () => page.HasDialog && page.BoardConcealed && page.Session.AttemptId == pausedAttempt);
+                RequireConcealed(f, page, "help close"); page.ResumeGame();
                 f.Click(f.Find("Settings")); Require(finishSettings != null, "Production Settings invokes the shared settings callback");
                 RequireConcealed(f, page, "settings"); before = page.Session.ElapsedSeconds;
                 yield return new WaitForSecondsRealtime(.12f);
@@ -188,7 +191,8 @@ namespace XanaduYonder.EditorTools
                 Require(page.Session.ShufflesUsed == 2 && page.Session.ShufflesRemaining == 0 && page.Session.Game.Remaining == remaining - 2, "Challenge shuffle quota is real and retains remaining count");
                 string attempt = page.Session.AttemptId; page.ShowPause(); page.ConfirmRestart();
                 Require(page.Session.AttemptId == attempt && page.HasDialog, "Restart opens confirmation before replacing progress");
-                f.Click(f.Find("Dialog secondary"));
+                DialogScreenshotAudit.TapBackdrop(f.Find("LinkMatch dialog shade"), "取消重开并返回原暂停菜单",
+                    () => page.HasDialog && page.BoardConcealed && page.Session.AttemptId == attempt);
                 Require(page.Session.AttemptId == attempt, "Cancelling restart retains the attempt"); page.ResumeGame();
                 int hostRetries = 0; page.RetryHostSave = () => { hostRetries++; page.SetHostSaveWarning(null); };
                 page.SetHostSaveWarning("公共设置尚未保存"); page.LayoutNow();
@@ -205,6 +209,26 @@ namespace XanaduYonder.EditorTools
                 Require(page.Session.Game.Remaining == remaining && page.Session.ElapsedSeconds == before, "Leaving during path feedback cancels future input and clock work");
                 page.Enter(); page.ContinueGame(); page.LayoutNow(); yield return null; f.Click(f.Find("Home"));
                 Require(home == 1, "Home invokes the lobby route once");
+                page.Enter(); page.ContinueGame();
+                string backAttempt = page.Session.AttemptId;
+                var backGate = new BackExitConfirmation();
+                double backTime = 100;
+                bool ConfirmBack() => backGate.TryConfirm(1, backTime);
+                page.ShowPause();
+                page.HandleSystemBack(ConfirmBack);
+                Require(page.IsEntry && !page.HasDialog && page.Session.AttemptId == backAttempt && home == 1,
+                    "System Back leaves pause for the level list and preserves the attempt");
+                backTime += .5;
+                page.HandleSystemBack(ConfirmBack);
+                Require(home == 2, "Second system Back reaches the lobby from a paused attempt");
+                page.Enter(); page.ContinueGame();
+                page.HandleSystemBack(ConfirmBack);
+                backTime += 2;
+                page.HandleSystemBack(ConfirmBack);
+                Require(page.IsEntry && home == 2, "An expired second press asks again on the level list");
+                backTime += .1;
+                page.HandleSystemBack(ConfirmBack);
+                Require(home == 3, "A fresh confirmed pair leaves the level list");
                 Report.AppendLine("PASS " + size.x + "x" + size.y + ": actual entry/game controls, board geometry, modal concealment, frame clock, quotas, persistent save and lifecycle");
             }
 
@@ -295,6 +319,9 @@ namespace XanaduYonder.EditorTools
                 var page = f.MakePage(profile); page.Enter(); page.StartLevel(LinkMatchMode.Relaxed, level.Id);
                 f.ClickTile(page, 0); f.ClickTile(page, 1); yield return new WaitForSecondsRealtime(.3f); page.CheckEndState();
                 Require(HasText(f, "继续下一关"), "Completed level " + number + " now offers the existing next attempt");
+                DialogScreenshotAudit.TapBackdrop(f.Find("LinkMatch dialog shade"), "回看完成关卡，下一关进度仍在",
+                    () => !page.HasDialog && page.Session.Game.Level.Number == number);
+                f.Click(f.Find("Pause"));
                 f.Click(f.Find("Dialog primary"));
                 Require(page.Session.Game.Level.Number == number + 1 && page.Session.AttemptId == attempt, "Next action preserves the larger level's existing slot");
             }
@@ -391,6 +418,10 @@ namespace XanaduYonder.EditorTools
                     Require(f.Bounds(f.Find("Settings")).xMax <= f.Width && f.Bounds(f.Find("Pause")).xMax <= f.Width, "Host-built page keeps right controls inside final safe width");
                     f.CheckHit(f.Find("Settings")); f.CheckHit(f.Find("Pause")); f.Capture("host-short-screen");
                     f.Click(f.Find("Settings"));
+                    DialogScreenshotAudit.TapBackdrop(Get<GameObject>(host, "modal").transform, "回到原关卡的暂停菜单",
+                        () => Get<GameObject>(host, "modal") == null && page.HasDialog && page.BoardConcealed);
+                    page.ResumeGame();
+                    f.Click(f.Find("Settings"));
                     DialogSheetGeometryChecks.CompletePresentation(Get<GameObject>(host, "modal").transform);
                     Require(Get<GameObject>(host, "modal") != null, "Real AppController creates shared settings"); RequireConcealed(f, page, "host settings"); f.Capture("host-settings");
                     Invoke(host, "OnApplicationPause", true);
@@ -434,6 +465,7 @@ namespace XanaduYonder.EditorTools
         {
             page.LayoutNow(); f.Flush(); var l = page.Layout; float s = (float)l.Scale;
             Rect board = f.Bounds(f.Find("LinkMatch board")), tools = f.Bounds(f.Find("LinkMatch operations"));
+            GamePageColumnChecks.Aligned(f.Find("Home background"), f.Find("LinkMatch board"), f.Find("Settings background"));
             Near(board.xMin, (float)l.Margin, "Board left edge matches prototype");
             Near(board.width, (float)l.BoardWidth, "Board width matches prototype");
             Near(f.Height - board.yMax, (l.Compact ? 120 : 150) * s + (warning ? 40 * s : 0), "Board top matches approved reference");
@@ -549,7 +581,10 @@ namespace XanaduYonder.EditorTools
                     if (rect.name == name && (!includeInactive || rect.parent == null || rect.parent.gameObject.activeInHierarchy)) return rect;
                 throw new InvalidOperationException("Missing production element: " + name);
             }
-            internal void Flush() { Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
+            internal void Flush() {
+                DialogSheetGeometryChecks.CompleteRetiredSheets(Root);
+                DialogSheetGeometryChecks.CompletePresentation(Root);
+             Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
             internal Rect Bounds(RectTransform rect)
             {
                 Flush(); var corners = new Vector3[4]; rect.GetWorldCorners(corners);
@@ -572,7 +607,13 @@ namespace XanaduYonder.EditorTools
                 scroll.content.anchoredPosition = position; Flush();
             }
             internal void CheckHit(RectTransform rect) { Pointer(RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center)), rect); }
-            internal void Click(RectTransform rect) { Dispatch(Pointer(RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center)), rect)); }
+            internal void Click(RectTransform rect)
+            {
+                Flush();
+                rect.GetComponentInParent<DialogSheetLayout>()?.Reveal(rect);
+                Canvas.ForceUpdateCanvases();
+                Dispatch(Pointer(RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center)), rect));
+            }
             internal void ClickTile(LinkMatchPage page, int tile)
             {
                 Dispatch(Pointer(TilePoint(page, tile), page.Surface));
@@ -598,7 +639,7 @@ namespace XanaduYonder.EditorTools
             }
             internal void ClickBackdrop()
             {
-                Dispatch(Pointer(new Vector2(2, 2), Find("LinkMatch dialog shade")));
+                DialogScreenshotAudit.TapBackdrop(Find("LinkMatch dialog shade"), "收起并返回当前玩法", () => !Root.GetComponentsInChildren<DialogOutsideTap>().Any(t => t.gameObject.name == "LinkMatch dialog shade"));
             }
             private static void Dispatch(PointerEventData data)
             {

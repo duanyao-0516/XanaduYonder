@@ -1,6 +1,6 @@
 # 架构与存档契约
 
-Android 与 iOS 共用 Unity 工程。源码版本为 **0.9.8 / build 17**，大厅有 25 个 Unity 原生入口与 4 个离线网页入口，共 29 个。大厅管理设置、路由和生命周期。每款游戏拥有自身规则、表现与存档。版本号取自 [ProjectBuild](../Assets/Editor/ProjectBuild.cs)，平台宿主与打包边界见[构建说明](building.md)。
+Android 与 iOS 共用 Unity 工程。源码版本为 **1.0.0 / build 18**，大厅有 25 个 Unity 原生入口与 4 个离线网页入口，共 29 个。大厅管理设置、路由和生命周期。每款游戏拥有自身规则、表现与存档。版本号取自 [ProjectBuild](../Assets/Editor/ProjectBuild.cs)，平台宿主与打包边界见[构建说明](building.md)。
 
 仓库记录的正式附件分别为 [Android v0.9.8-r2](releases/v0.9.8-r2.md) 和 [iOS v0.9.6](releases/v0.9.6.md)。各版本源码、实测设备及发布内容见[历史验证与发布](README.md#历史验证与发布)。
 

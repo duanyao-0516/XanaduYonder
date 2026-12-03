@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -193,7 +194,7 @@ namespace XanaduYonder.EditorTools
                 var bookTitle = (RectTransform)book.Find("生词本");
                 Near(Center(bookTitle).x, Center(fixture.Root).x, label + " notebook title centered in actual canvas");
                 var back = (RectTransform)book.Find("‹ 返回");
-                CheckScreenRect(fixture, back, 56, 34, 130, 58, label + " notebook back");
+                CheckScreenRect(fixture, back, 32, 34, 130, 58, label + " notebook back");
                 CheckScreenRect(fixture, bookTitle, 210, 30, 300, 66, label + " notebook title");
                 CheckScreenRect(fixture, Get<Text>(page, "bookCount").rectTransform, 500, 40, 188, 50,
                     label + " notebook count");
@@ -224,10 +225,11 @@ namespace XanaduYonder.EditorTools
             var rules = (RectTransform)gameRoot.Find("Book button");
             var settings = (RectTransform)gameRoot.Find("Settings button");
             var title = (RectTransform)gameRoot.Find("Idiom centered title");
-            CheckScreenRect(fixture, home, 56, 34, 58, 58, label + " home");
-            CheckScreenRect(fixture, notebook, 466, 34, 58, 58, label + " notebook");
-            CheckScreenRect(fixture, rules, 536, 34, 58, 58, label + " rules");
-            CheckScreenRect(fixture, settings, 606, 34, 58, 58, label + " settings");
+            CheckScreenRect(fixture, home, 32, 34, 58, 58, label + " home");
+            GamePageColumnChecks.NavigationTargets(home.GetComponent<Button>(), notebook.GetComponent<Button>(),
+                rules.GetComponent<Button>(), settings.GetComponent<Button>());
+            Require(rules.anchoredPosition.x < settings.anchoredPosition.x && rules.rect.size == settings.rect.size, label + " rules share the trailing group");
+            CheckScreenRect(fixture, settings, 630, 34, 58, 58, label + " settings");
             CheckScreenRect(fixture, title, 264, 30, 192, 66, label + " title");
             Require(title.GetComponent<Text>().fontSize == 35 && Get<Text>(page, "countText").fontSize == 23,
                 label + " game title and count retain their font sizes");
@@ -241,7 +243,8 @@ namespace XanaduYonder.EditorTools
                 foreach (var mode in new[] { Get<Button>(page, "computerMatch"), Get<Button>(page, "localMatch") })
                 {
                     var modeBounds = ScreenRect(fixture, (RectTransform)mode.transform);
-                    Near(fixture.Height - modeBounds.yMax, 108, label + " mode row retains top position");
+                    Require(fixture.Height - modeBounds.yMax >= 108 && modeBounds.yMax < ScreenRect(fixture, button.GetComponent<GameNavigationTarget>().Hit).yMin,
+                        label + " mode row clears the entire touch target");
                     Require(bounds.yMin > modeBounds.yMax && titleBounds.yMin > modeBounds.yMax,
                         label + " navigation and title stay above mode row");
                 }
@@ -437,7 +440,8 @@ namespace XanaduYonder.EditorTools
                 var settings = gameRoot.Find("Settings button").GetComponent<Button>();
                 fixture.Click(Center((RectTransform)gameRoot.Find("Book button")));
                 Require(!settings.IsInteractable(), "Rules block the settings button behind the modal");
-                fixture.Click(Center((RectTransform)FindNamedButton(Get<GameObject>(shell, "modal"), "知道了").transform));
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(shell, "modal").transform, "回到同一接龙和聊天记录", () =>
+                    Get<GameObject>(shell, "modal") == null && game.History.Count == historyCount && !game.IsEnded);
                 Require(Get<GameObject>(shell, "modal") == null, "Closing rules opened from the game returns to the conversation");
                 Require(settings.IsInteractable(), "Closing rules restores the conversation settings button");
                 fixture.Click(Center((RectTransform)settings.transform));
@@ -498,7 +502,9 @@ namespace XanaduYonder.EditorTools
                 Require(!game.IsEnded && game.History.Count == historyCount, "Cancelling an end-of-round confirmation preserves play");
                 Require(Get<GameObject>(shell, "modal") == settingsOwner && finishRound.gameObject.activeInHierarchy,
                     "Cancelling restores the action in place");
-                Invoke(page, "ReturnFromDialog");
+                DialogScreenshotAudit.TapBackdrop(settingsOwner.transform, "返回原会话并保留各项设置", () =>
+                    Get<GameObject>(shell, "modal") == null && game.History.Count == historyCount && !data.ShowPinyin &&
+                    !data.CloseKeyboardAfterSend && !data.FixedLocalActionSides);
                 data.ActiveMatchKind = IdiomMatchKind.Local;
                 var local = Get<IdiomGame>(page, "localCharacterGame");
                 Require(local.Start(IdiomActor.Left).Success, "Local preference fixture starts");
@@ -518,7 +524,9 @@ namespace XanaduYonder.EditorTools
                 Require(restart != null && Array.Exists(restart.GetComponentsInChildren<Text>(), label => label.text == "开始新的一局？"), "An active local match confirms before replacing its progress.");
                 DialogTypographyChecks.CheckCompactText(restart.transform, "当前这一局将结束");
                 DialogScreenshotAudit.CaptureCurrent(restart.transform);
-                fixture.Click(Center((RectTransform)FindNamedButton(restart, "取消").transform));
+                var priorHistory = local.History.Count;
+                DialogScreenshotAudit.TapBackdrop(restart.transform, "保留同机双人对局及轮次", () =>
+                    Get<GameObject>(shell, "modal") == null && local.History.Count == priorHistory && !local.IsEnded);
                 var damagedDirectory = Path.Combine(directory, "protected");
                 Directory.CreateDirectory(damagedDirectory);
                 var damaged = new IdiomSaveStore(damagedDirectory, lexicon);
@@ -529,7 +537,8 @@ namespace XanaduYonder.EditorTools
                 Invoke(page, "ConfirmGameRecovery");
                 var dialog = Get<GameObject>(shell, "modal");
                 DialogScreenshotAudit.CaptureCurrent(dialog.transform);
-                fixture.Click(Center((RectTransform)FindNamedButton(dialog, "取消").transform));
+                DialogScreenshotAudit.TapBackdrop(dialog.transform, "保留受保护的历史文件", () =>
+                    Get<GameObject>(shell, "modal") == null && damaged.NeedsRecovery && File.ReadAllText(damaged.SavePath) == "unreadable-history");
                 Require(File.ReadAllText(damaged.SavePath) == "unreadable-history", "Cancelling leaves the protected history untouched.");
             }
             finally
@@ -723,7 +732,8 @@ namespace XanaduYonder.EditorTools
                 Require(returned == 1 && Get<GameObject>(shell, "modal") == null,
                     "Production X closes the dialog and returns through its back callback");
                 Invoke(page, "Dialog", "真实外侧点击", 560f, (Action)(() => returned++));
-                fixture.Click(fixture.Root.TransformPoint(new Vector2(fixture.Root.rect.xMin + 10, fixture.Root.rect.yMin + 10)));
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(shell, "modal").transform, "回到发起查看的词条",
+                    () => returned == 2 && Get<GameObject>(shell, "modal") == null);
                 Require(returned == 2 && Get<GameObject>(shell, "modal") == null,
                     "Production outside click follows the same dialog close/back chain");
 
@@ -810,7 +820,8 @@ namespace XanaduYonder.EditorTools
                 Require(disk.NeedsRecovery, "Protected file triggers recovery flow");
                 var recoveryReturns = 0;
                 Invoke(page, "ConfirmNotebookRecovery", (Action)(() => recoveryReturns++));
-                Invoke(page, "ReturnFromDialog");
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(shell, "modal").transform, "取消恢复并返回来源", () =>
+                    recoveryReturns == 1 && disk.NeedsRecovery && File.ReadAllText(disk.SavePath) == "broken during UI transaction test");
                 Require(recoveryReturns == 1, "Cancel notebook recovery returns to its originating detail dialog");
                 Invoke(page, "ConfirmNotebookRecovery", (Action)(() => recoveryReturns++));
                 foreach (var button in Get<GameObject>(shell, "modal").GetComponentsInChildren<Button>())
@@ -881,6 +892,14 @@ namespace XanaduYonder.EditorTools
                     Require(candidate != null && candidate.EntryIds.Count > 0 && !game.IsEnded, match + "/" + mode + " hint remains playable at turn " + turn);
                     IdiomEntry chosen; Get<IdiomLexicon>(page, "lexicon").TryGetById(candidate.EntryIds[0], out chosen);
                     var modal = Get<GameObject>(shell, "modal");
+                    if (turn == 0)
+                    {
+                        int spent = game.HintCountFor(game.NextActor);
+                        DialogScreenshotAudit.TapBackdrop(modal.transform, "回到同一回合，保留提示次数", () =>
+                            Get<GameObject>(shell, "modal") == null && game.HintCountFor(game.NextActor) == spent && !game.IsEnded);
+                        fixture.Click(Center((RectTransform)Get<Button>(page, "hint").transform));
+                        modal = Get<GameObject>(shell, "modal");
+                    }
                     Button choose = null;
                     foreach (var button in modal.GetComponentsInChildren<Button>())
                     foreach (var text in button.GetComponentsInChildren<Text>())
@@ -897,7 +916,9 @@ namespace XanaduYonder.EditorTools
                         fixture.Click(new Vector2(meaningBounds.xMin + meaningBounds.width * .05f, meaningBounds.center.y));
                         Require(Get<GameObject>(shell, "modal") != modal && Get<InputField>(page, "input").text == originalDraft,
                             "Reading the selected word leaves the draft intact.");
-                        Invoke(page, "ReturnFromDialog");
+                        DialogScreenshotAudit.TapBackdrop(Get<GameObject>(shell, "modal").transform, "返回原词语线索并保留草稿", () =>
+                            Get<GameObject>(shell, "modal") != null && FindButton(Get<GameObject>(shell, "modal"), chosen.Word) != null &&
+                            Get<InputField>(page, "input").text == originalDraft);
                         choose = FindButton(Get<GameObject>(shell, "modal"), chosen.Word);
                     }
                     wordBounds = WorldRect((RectTransform)choose.transform);
@@ -923,6 +944,11 @@ namespace XanaduYonder.EditorTools
                 DialogScreenshotAudit.CaptureCurrent(summary.transform);
                 Require(summary != null && FindButton(summary, "再来一局") != null, "Surrender opens a round summary");
                 var restartRect = (RectTransform)FindButton(summary, "再来一局").transform;
+                fixture.Flush();
+                var summarySurface = WorldRect((RectTransform)summary.GetComponentInChildren<DialogSheetLayout>().transform);
+                var footerGap = WorldRect(restartRect).yMin - summarySurface.yMin;
+                Require(footerGap > 0 && footerGap <= summarySurface.width * .12f,
+                    "The fitted summary leaves only action padding and gesture clearance beneath the footer");
                 foreach (var caption in new[] { "生词本", "回看本轮" })
                 {
                     var peer = FindButton(summary, caption);
@@ -935,7 +961,8 @@ namespace XanaduYonder.EditorTools
                 var explained = false;
                 foreach (var text in summary.GetComponentsInChildren<Text>()) if (text.text.Contains("选择认输")) explained = true;
                 Require(explained, "Summary names the actual surrender reason");
-                Invoke(page, "ReturnFromDialog");
+                DialogScreenshotAudit.TapBackdrop(summary.transform, "返回已经结束的同一轮", () =>
+                    Get<GameObject>(shell, "modal") == null && game.IsEnded && game.EndReason == IdiomEndReason.Surrendered);
                 var finalEntry = new IdiomEntry("last", "一心一意", "yī xīn yī yì", "yi", "yi", "sense-last", "fixture", true);
                 Set(page, "lexicon", new IdiomLexicon(new[] { finalEntry }, "last-word-fixture"));
                 data = (IdiomSaveData)Invoke(page, "NewSave"); data.ActiveMatchKind = match; data.ActiveMode = mode;
@@ -1049,7 +1076,7 @@ namespace XanaduYonder.EditorTools
                 loader.ClearDetails(); Set(loader, "lexicon", null);
                 Invoke(page, "ShowDefinition", definition.Id, null, notebook.Entries[0], false);
                 modal = Get<GameObject>(shell, "modal");
-                var fallback = modal.GetComponentInChildren<ScrollRect>();
+                var fallback = modal.GetComponentsInChildren<ScrollRect>().Single(scrollArea => scrollArea.name == "Scrollable explanation");
                 var fallbackText = new StringBuilder();
                 foreach (var text in fallback.content.GetComponentsInChildren<Text>()) fallbackText.Append(text.text);
                 Require(fallbackText.ToString().Contains(fullText), "Resource failure fallback retains every saved source character");
@@ -1057,7 +1084,7 @@ namespace XanaduYonder.EditorTools
                 Invoke(page, "ShowDefinition", definition.Id, null, null, false);
                 modal = Get<GameObject>(shell, "modal");
                 fixture.Flush();
-                var shortText = modal.GetComponentInChildren<ScrollRect>();
+                var shortText = modal.GetComponentsInChildren<ScrollRect>().Single(scrollArea => scrollArea.name == "Scrollable explanation");
                 var shortPanel = (RectTransform)shortText.transform.parent;
                 var retry = (RectTransform)FindButton(modal, "重新读取资料").transform;
                 var lastAction = (RectTransform)FindButton(modal, "移出生词本").transform;
@@ -1077,7 +1104,7 @@ namespace XanaduYonder.EditorTools
         private static ScrollRect CheckSourceScroll(Fixture fixture, GameObject modal, string expectedText)
         {
             fixture.Flush();
-            var scroll = modal.GetComponentInChildren<ScrollRect>();
+            var scroll = modal.GetComponentsInChildren<ScrollRect>().Single(scrollArea => scrollArea.name == "Scrollable explanation");
             Require(scroll != null, "Source details have a real scroll viewport");
             var actual = new StringBuilder();
             foreach (var segment in scroll.content.GetComponentsInChildren<Text>())
@@ -1265,6 +1292,8 @@ namespace XanaduYonder.EditorTools
 
             public void Flush()
             {
+                DialogSheetGeometryChecks.CompleteRetiredSheets(Root);
+                DialogSheetGeometryChecks.CompletePresentation(Root);
                 Canvas.ForceUpdateCanvases();
                 // Actual rendering establishes Graphic.depth; testing only rectangle
                 // math would miss graphics rejected by the production raycaster.

@@ -574,7 +574,7 @@ namespace XanaduYonder.Runtime.BoardGames
             CancelSearch();
             if (kind == PanelKind.Settings)
             {
-                confirmSettingsUndo = false;
+                confirmSettingsUndo = showSettingsResult = false;
                 settingsPosition = 1;
                 recordStart = 0;
                 if (InMatch)

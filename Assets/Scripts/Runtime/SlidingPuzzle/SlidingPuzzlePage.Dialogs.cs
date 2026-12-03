@@ -11,13 +11,14 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
         private enum DialogKind { None, Rules, Restart, Result }
         private DialogKind dialogKind;
         private Action dismissDialog;
-        private RectTransform OpenDialog(string title,float height)
+        private RectTransform OpenDialog(string title,float height, bool sheet = false)
         {
             CancelInput();CloseDialog();
             var overlay = DialogUi.ModalOverlay(root, "SlidingPuzzle dialog overlay");
             DialogOutsideTap.Bind(overlay, DismissDialog);
             dialog = overlay.gameObject;
             var panel=Panel(overlay.transform,"SlidingPuzzle dialog",0,0,342,height,DialogUi.Surface,DialogCorners.Surface * .5f);UiFactory.Center(panel.rectTransform);panel.raycastTarget=true;
+            if (sheet) DialogSheetLayout.Present(panel.rectTransform);
             Label(panel.transform,"Dialog title",title,21,25,300,40,26,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
             dismissDialog=CloseDialog;SynchronizeGate();Save();return panel.rectTransform;
         }
@@ -29,7 +30,7 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
         }
         private void CloseDialog()
         {
-            if(dialog!=null){dialog.SetActive(false);Destroy(dialog);dialog=null;}
+            if(dialog!=null){DialogSheetLayout.Release(dialog);dialog=null;}
             dialogKind=DialogKind.None;dismissDialog=null;SynchronizeGate();
         }
         private void DismissDialog(){var dismiss=dismissDialog;CloseDialog();dismiss?.Invoke();}
@@ -37,9 +38,10 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
         {
             if(!CanNavigate)return;
             int n=choosing||Session==null?profile.SelectedChapter+3:Session.Game.Size;
-            var panel=OpenDialog("让数字依次归位",515);
+            var panel=OpenDialog("让数字依次归位",515, sheet: true);
             dialogKind=DialogKind.Rules;
-            Label(panel,"Rule movement","点击紧邻空格的数字，或将它滑向空格。\n每次只移动一块，记 1 步。",21,80,300,48,13,Secondary);
+            var instructions = Label(panel,"Rule movement","点击紧邻空格的数字，或将它滑向空格。\n每次只移动一块，记 1 步。",21,80,300,48,13,Secondary);
+            DialogReadingHeader.Attach(panel, instructions);
             var goal=Panel(panel,"Goal board",81,148,180,180,UiFactory.Hex("BBCBB6"),7);
             float gap=5,cell=(166-(n-1)*gap)/n;
             for(int i=0;i<n*n-1;i++)
@@ -70,14 +72,14 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
             Save();resultDismissed=true;
             bool campaign=profile.SelectedMode==1;int index=profile.ActiveLevelIndex;
             bool next=campaign&&index+1<SlidingPuzzleCatalog.Count;
-            var panel=OpenDialog("",390);
+            var panel=OpenDialog("",390, sheet: true);
             dialogKind=DialogKind.Result;
             var icon=UiFactory.CirclePanel(panel,"Success circle",143*Scale,25*Scale,56*Scale,UiFactory.Hex("E7EDE4"));
             Label(icon.transform,"Success check","✓",0,0,56,56,27,UiFactory.Accent,TextAnchor.MiddleCenter);
-            Label(panel,"Success title","每一格，都刚刚好。",21,96,300,40,24,UiFactory.Ink,TextAnchor.MiddleCenter,FontStyle.Bold);
+            Label(panel,"Success title","每一格，都刚刚好。",21,96,300,40,24,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
             string message=campaign?(next?"本关完成 · 下一关已解锁":"全部 18 关已完成"):"本局完成";
             if(Session.Game.Assisted)message+=" · 练习局";
-            Label(panel,"Success message",message,21,145,300,22,13,Secondary,TextAnchor.MiddleCenter);
+            Label(panel,"Success message",message,21,145,300,22,13,Secondary,TextAnchor.MiddleLeft);
             var time=Panel(panel,"Result time",21,185,145,72,UiFactory.Hex("E7EDE4"),10);
             var moves=Panel(panel,"Result moves",176,185,145,72,UiFactory.Hex("E7EDE4"),10);
             Label(time.transform,"Result time label","用时",10,9,125,20,12,Secondary,TextAnchor.MiddleCenter);

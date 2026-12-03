@@ -21,7 +21,7 @@ namespace XanaduYonder.Runtime
                     page.Initialize(root, ShowLobby, OpenSettings,
                         () => activePage == Page.Watermelon && modal == null && !paused && focused,
                         () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog, OpenGameModal, CloseModal,
-                        new WatermelonSaveStore(System.IO.Path.GetDirectoryName(store.SavePath)));
+                        ShowInformation, new WatermelonSaveStore(System.IO.Path.GetDirectoryName(store.SavePath)));
                     page.Changed += RefreshWatermelonRecord;
                     watermelonPage = page;
                 })) return;

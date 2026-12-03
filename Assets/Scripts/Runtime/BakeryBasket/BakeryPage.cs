@@ -9,6 +9,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
 {
     internal sealed class BakeryPage : MonoBehaviour
     {
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 32);
         internal const string DisplayName = "抓大鹅";
         private const float HighlightTime = .085f;
         private const float FlightTime = .29f;
@@ -66,22 +67,23 @@ namespace XanaduYonder.Runtime.BakeryBasket
             preferences = display;
 
             var nav = UiFactory.Band(root, "Bakery navigation", 0, 102, 0);
-            UiFactory.NavigationButton(nav, UiIconKind.Home, lobby, size: 62);
+            var slots = ContentColumn.Navigation(size: 62);
+            UiFactory.NavigationButton(nav, UiIconKind.Home, lobby, slots);
             bottom = UiFactory.Label(nav, "", 126, 34, 246, 62, 19, UiFactory.Ink);
             score = UiFactory.Label(nav, "", 374, 34, 148, 62, 22, UiFactory.Accent, TextAnchor.MiddleRight, FontStyle.Bold);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, help, size: 62);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, settings, size: 62);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, help, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, settings, slots);
 
             var heading = UiFactory.Band(root, "Bakery heading", 105, 120, .10f);
-            UiFactory.Label(heading, DisplayName, 32, 0, 656, 73, 59, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Label(heading, "轻按看轮廓，松手取走。三件同类一起消除。", 34, 77, 654, 38, 22, UiFactory.Muted);
+            UiFactory.Label(heading, DisplayName, ContentColumn.Inset, 0, ContentColumn.Width, 73, 59, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Label(heading, "轻按看轮廓，松手取走。三件同类一起消除。", ContentColumn.Inset, 77, ContentColumn.Width, 38, 22, UiFactory.Muted);
 
             var mode = UiFactory.Band(root, "Basket comparison", 241, 60, .18f);
             straightButton = DialogUi.ActionButton(mode, "直壁篮", 32, 0, 322, 58, () => StartRound(false));
             taperedButton = DialogUi.ActionButton(mode, "收底篮", 366, 0, 322, 58, () => StartRound(true));
 
             var table = UiFactory.Band(root, "Bakery play table", 306, BakeryWorld.ViewHeight, .48f);
-            var stage = UiFactory.Panel(table, "Bakery board", 32, 0, BakeryWorld.ViewWidth, BakeryWorld.ViewHeight,
+            var stage = UiFactory.Panel(table, "Bakery board", ContentColumn.Inset, 0, BakeryWorld.ViewWidth, BakeryWorld.ViewHeight,
                 UiFactory.Hex("EEE8DA")).rectTransform;
             UiFactory.Panel(stage, "Reserve background", 14, BakeryWorld.ReserveTop - 6, 628, 66, UiFactory.Hex("E5D9C0"));
             for (int i = 0; i < BakeryRound.ReserveSlotCount; i++)

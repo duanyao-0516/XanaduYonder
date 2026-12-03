@@ -78,7 +78,8 @@ namespace XanaduYonder.Runtime.SlidingPuzzle
         public void HandleSystemBack(Func<bool> confirmExit)
         {
             if (dialog != null) { DismissDialog(); return; }
-            if (profile.SelectedMode == 1 && !choosing) ShowLevels(); else if (confirmExit == null || confirmExit()) Home();
+            bool inChallenge = profile.SelectedMode == 1 && !choosing;
+            BackExitConfirmation.Navigate(confirmExit, Home, inChallenge ? (Action)ShowLevels : null);
         }
         private void Home() { CancelInput(); Save(); returnLobby(); }
         internal void SelectMode(int mode)

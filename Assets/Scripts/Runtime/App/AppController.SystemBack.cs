@@ -18,13 +18,27 @@ namespace XanaduYonder.Runtime
 
         private void HandleBack()
         {
+            if (IsExternalGameRunning || DialogSheetLayout.BlocksNavigation) return;
             requestedLobbyExit = false;
             try { HandleBackCore(); }
             finally
             {
-                // Closing a dialog, pausing or navigating inside a game is not an exit press.
+                // Closing a reader, keyboard or decision is separate from returning to the lobby.
                 if (!requestedLobbyExit) ResetBackExitConfirmation();
             }
+        }
+
+        private static bool CompletedNonBackInput()
+        {
+            // Android takes over an edge gesture with ACTION_CANCEL. Only a completed
+            // app touch (for example Continue on the level list) breaks the Back pair.
+            if (Input.touchSupported)
+            {
+                for (int i = 0; i < Input.touchCount; i++)
+                    if (Input.GetTouch(i).phase == TouchPhase.Ended) return true;
+                return Input.touchCount == 0 && Input.anyKeyDown && !Input.GetMouseButtonDown(0);
+            }
+            return Input.GetMouseButtonUp(0) || Input.anyKeyDown;
         }
 
         private bool ConfirmSystemBackExit()
@@ -64,7 +78,6 @@ namespace XanaduYonder.Runtime
 
         private void HandleBackCore()
         {
-            if (IsExternalGameRunning) return;
             var splash = GetComponent<BrandSplash>();
             if (splash != null && splash.BlocksInput) return;
             if (activePage == Page.Lobby && lobbyView != null && lobbyView.HasDisplayOptions)

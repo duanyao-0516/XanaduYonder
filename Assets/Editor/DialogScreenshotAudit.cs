@@ -7,6 +7,7 @@ using System.Text;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 using XanaduYonder.Runtime;
 using XanaduYonder.Runtime.BoardGames;
 using Object = UnityEngine.Object;
@@ -32,6 +33,7 @@ namespace XanaduYonder.EditorTools
         private static readonly HashSet<Transform> Open = new HashSet<Transform>();
         private static readonly HashSet<string> Observed = new HashSet<string>(), Captured = new HashSet<string>();
         private static readonly Dictionary<Transform, string> Rendered = new Dictionary<Transform, string>();
+        private static readonly Dictionary<Transform, string> SourceGames = new Dictionary<Transform, string>();
         private static readonly Dictionary<Canvas, Vector2Int> GameViewSizes = new Dictionary<Canvas, Vector2Int>();
         private static readonly FieldInfo BoardKind = typeof(BoardGamePage).GetField("game", BindingFlags.NonPublic | BindingFlags.Instance);
         private static bool capturing;
@@ -50,7 +52,11 @@ namespace XanaduYonder.EditorTools
 
         private static void VisibilityChanged(Transform scope, bool visible)
         {
-            if (visible) { Open.Add(scope); return; }
+            if (visible)
+            {
+                if (Open.Add(scope)) SourceGames[scope] = Game(scope, scope.GetComponentInParent<Canvas>(true));
+                return;
+            }
             if (!Open.Remove(scope)) return;
             // Closing synchronously before a fixture renders is a coverage gap worth recording.
             if (!Rendered.Remove(scope) && scope != null && scope.transform.childCount > 0)
@@ -59,6 +65,7 @@ namespace XanaduYonder.EditorTools
                 string key = Identity(entry);
                 if (Observed.Add(key)) Write(entry);
             }
+            SourceGames.Remove(scope);
         }
 
         private static string Game(Transform scope, Canvas canvas)
@@ -95,7 +102,9 @@ namespace XanaduYonder.EditorTools
             if (heading == null) heading = labels.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.text));
             string title = heading == null ? scope.name : heading.text.Trim().Split('\n')[0];
             var shade = scope.GetComponent<Graphic>();
-            var entry = new Entry { suite = Suite, game = Game(scope, canvas), window = title, overlay = scope.name,
+            // A retiring sheet moves beside its initial page on the root canvas.
+            string game = sheet != null && sheet.IsRetired && SourceGames.TryGetValue(scope, out var source) ? source : Game(scope, canvas);
+            var entry = new Entry { suite = Suite, game = game, window = title, overlay = scope.name,
                 presentation = sheet == null ? "dialog" : "sheet", scrimAlpha = shade == null ? -1 : shade.color.a,
                 section = sectionScope == scope ? sectionName : null };
             if (entry.game == "Army" && scope.name == "Army handoff opaque screen") entry.role = "同机交接";
@@ -207,7 +216,7 @@ namespace XanaduYonder.EditorTools
             if (canvas != null && GameViewSizes.TryGetValue(canvas.rootCanvas, out var sizeInGame) &&
                 (target.width != sizeInGame.x || target.height != sizeInGame.y)) return;
             var sheet = scope.GetComponentInChildren<DialogSheetLayout>(true);
-            if (sheet != null && (!sheet.isActiveAndEnabled || sheet.IsPresenting || sheet.IsDismissing)) return;
+            if (sheet != null && (!sheet.isActiveAndEnabled || sheet.IsRetired || sheet.IsPresenting || sheet.IsDismissing)) return;
             var entry = Describe(scope, out var heading);
             if (sheet != null && (!entry.bottomAligned || entry.scrimAlpha <= .01f || !SheetInFrame(sheet, camera))) return;
             string identity = Identity(entry);
@@ -259,6 +268,102 @@ namespace XanaduYonder.EditorTools
                 CaptureCurrent(owner);
                 return;
             }
+        }
+
+        // Exercise the real UGUI raycast and dismissal clock before asking the game fixture to
+        // verify its own session, progress and destination. The role is sampled before input.
+        internal static void TapBackdrop(Transform scope, string destination, Func<bool> checkDestination)
+        {
+            var canvas = scope.GetComponentInParent<Canvas>().rootCanvas;
+            if (canvas.renderMode != RenderMode.WorldSpace || canvas.worldCamera != null)
+            {
+                TapAgainstCanvas(scope, canvas, destination, checkDestination);
+                return;
+            }
+            // State fixtures may normally render their world canvas on demand. Supply the same
+            // orthographic projection for the real GraphicRaycaster during this transaction.
+            var bounds = (RectTransform)canvas.transform;
+            var holder = new GameObject("Dialog interaction camera", typeof(Camera));
+            var camera = holder.GetComponent<Camera>();
+            var target = RenderTexture.GetTemporary(Mathf.Max(1, Mathf.RoundToInt(bounds.rect.width)),
+                Mathf.Max(1, Mathf.RoundToInt(bounds.rect.height)), 24);
+            try
+            {
+                camera.enabled = false;
+                camera.transform.rotation = bounds.rotation;
+                camera.transform.position = bounds.TransformPoint(bounds.rect.center) - bounds.forward * 10;
+                camera.orthographic = true;
+                camera.orthographicSize = bounds.TransformVector(Vector3.up * bounds.rect.height * .5f).magnitude;
+                camera.aspect = target.width / (float)target.height;
+                camera.targetTexture = target;
+                canvas.worldCamera = camera;
+                TapAgainstCanvas(scope, canvas, destination, checkDestination);
+            }
+            finally
+            {
+                canvas.worldCamera = null;
+                camera.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+                Object.DestroyImmediate(holder);
+            }
+        }
+
+        private static void TapAgainstCanvas(Transform scope, Canvas canvas, string destination, Func<bool> checkDestination)
+        {
+            var events = EventSystem.current;
+            DialogSheetGeometryChecks.CompleteRetiredSheets(scope);
+            DialogSheetGeometryChecks.CompletePresentation(scope);
+            Canvas.ForceUpdateCanvases();
+            var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            if (camera != null && camera.targetTexture != null) camera.Render();
+            var entry = Describe(scope, out _);
+            var window = scope.GetComponentInChildren<DialogBackdrop>() != null ? (RectTransform)canvas.transform : (RectTransform)scope;
+            var data = new PointerEventData(events) { button = PointerEventData.InputButton.Left, pointerId = -1 };
+            var hits = new List<RaycastResult>();
+            bool found = false;
+            foreach (var point in new[] { new Vector2(.5f,.97f), new Vector2(.03f,.97f), new Vector2(.97f,.97f),
+                    new Vector2(.03f,.5f), new Vector2(.97f,.5f), new Vector2(.5f,.03f) })
+            {
+                data.position = RectTransformUtility.WorldToScreenPoint(camera,
+                    window.TransformPoint(Rect.NormalizedToPoint(window.rect, point)));
+                hits.Clear();
+                if (events != null) events.RaycastAll(data, hits);
+                if (hits.Count == 0) canvas.GetComponent<GraphicRaycaster>().Raycast(data, hits);
+                if (hits.Count == 0) continue;
+                var first = hits[0].gameObject.transform;
+                if (first != scope && (first.parent != scope || first.GetComponent<DialogBackdrop>() == null)) continue;
+                found = true;
+                data.pointerPressRaycast = data.pointerCurrentRaycast = hits[0];
+                break;
+            }
+            if (!found) throw new InvalidOperationException(entry.window + " has no reachable scrim.");
+            var hit = data.pointerCurrentRaycast.gameObject;
+            var press = ExecuteEvents.ExecuteHierarchy(hit, data, ExecuteEvents.pointerDownHandler);
+            var click = ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit);
+            data.pointerPress = press != null ? press : click;
+            if (click != scope.gameObject || data.pointerPress != click)
+                throw new InvalidOperationException(entry.window + " did not receive the complete scrim gesture.");
+            var sheet = scope.GetComponentInChildren<DialogSheetLayout>();
+            ExecuteEvents.Execute(data.pointerPress, data, ExecuteEvents.pointerUpHandler);
+            ExecuteEvents.Execute(click, data, ExecuteEvents.pointerClickHandler);
+            if (sheet != null && sheet.IsDismissing)
+            {
+                if (entry.scrimAlpha > .99f)
+                {
+                    sheet.AdvanceDismissal(DialogSheetLayout.TransitionDuration * .5f);
+                    Canvas.ForceUpdateCanvases();
+                    var backdrop = scope.GetComponentInChildren<DialogBackdrop>();
+                    if (scope.GetComponent<Graphic>().color.a < 1 || backdrop != null && backdrop.color.a < 1)
+                        throw new InvalidOperationException(entry.window + " exposes a private board during dismissal.");
+                }
+                sheet.AdvanceDismissal(DialogSheetLayout.TransitionDuration);
+            }
+            if (!checkDestination())
+                throw new InvalidOperationException(entry.window + " backdrop did not restore " + destination);
+            if (string.IsNullOrWhiteSpace(Output)) return;
+            entry.section = destination;
+            File.AppendAllText(Path.Combine(Output, Suite, "outside.jsonl"),
+                JsonUtility.ToJson(entry) + "\n", new UTF8Encoding(false));
         }
 
         internal static void CaptureSection(Transform owner, string section)

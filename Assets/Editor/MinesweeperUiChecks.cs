@@ -165,6 +165,10 @@ namespace XanaduYonder.EditorTools
 
         private static void CompareNavigation(Fixture f, Transform actual, Transform reference, UiIconKind[] kinds, string scenario)
         {
+            bool selection = kinds[0] == UiIconKind.Home;
+            var content = Array.Find(actual.GetComponentsInChildren<RectTransform>(true),
+                item => item.name == (selection ? "Difficulty card 0" : "Minesweeper viewport"));
+            GamePageColumnChecks.Aligned(SharedIcon(actual, kinds[0]).transform, content, SharedIcon(actual, UiIconKind.Settings).transform);
             foreach (var kind in kinds)
             {
                 var actualRect = SharedIcon(actual, kind).GetComponent<RectTransform>();
@@ -523,6 +527,9 @@ namespace XanaduYonder.EditorTools
                 f.Click(SharedIcon(root.transform, UiIconKind.Settings).transform as RectTransform);
                 Require(game.SettingsOpened == 2 && session.Paused, "Active settings pauses before invoking the host");
                 CheckOpaqueCover(f, root.transform);
+                DialogScreenshotAudit.TapBackdrop(Find(root.transform, "Pause cover"), "设置接管输入，遮挡层继续保护雷区",
+                    () => session.Paused && session.Blocked && !Get<bool>(game.Page, "choosing") &&
+                        BoardFingerprint(session.Game.GetSnapshot()) == beforeWhitespace);
                 game.CloseSettings();
                 Require(session.Paused, "Closing active settings requires explicit resume");
                 f.Click(Find(root.transform, "Resume"));
@@ -545,7 +552,8 @@ namespace XanaduYonder.EditorTools
                 DialogTypographyChecks.CheckReadingCard(Get<GameObject>(game.Page, "dialog").transform);
                 CheckOpaqueCover(f, root, false);
                 f.Capture("rules");
-                game.Page.Back();
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(game.Page, "dialog").transform, "回到未开始的雷区，计时仍为零",
+                    () => Get<GameObject>(game.Page, "dialog") == null && !session.Paused && !session.Blocked && session.ElapsedMilliseconds == 0);
                 Require(Get<GameObject>(game.Page, "dialog") == null && !session.Paused && session.ElapsedMilliseconds == 0,
                     "Closing rules on unpaused Ready restores Ready without a resume gate");
                 f.Click(Find(root, "Pause"));
@@ -556,6 +564,10 @@ namespace XanaduYonder.EditorTools
                 f.Click(Find(root, "Resume"));
                 Require(!session.Paused && session.Game.State == MinesweeperState.Ready && session.ElapsedMilliseconds == 0,
                     "Resuming Ready does not generate a board or start time");
+                f.Click(Find(root, "Pause"));
+                string id = session.SessionId;
+                DialogScreenshotAudit.TapBackdrop(Find(root, "Pause cover"), "回到难度列表，保留原雷区存档", () =>
+                    Get<bool>(game.Page, "choosing") && session.SessionId == id && session.ElapsedMilliseconds == 0);
             }
         }
 
@@ -631,6 +643,8 @@ namespace XanaduYonder.EditorTools
                 page.SetForeground(false);
                 Require(session.Paused && !game.Viewport.IsOverview && Get<GameObject>(page, "dialog") == null,
                     "Background closes overview and transient dialogs and pauses the active board");
+                DialogScreenshotAudit.TapBackdrop(Find(root, "Pause cover"), "后台遮罩保留暂停，计时与雷区不变",
+                    () => !session.Foreground && session.Paused && !Get<bool>(page, "choosing") && session.SessionId == id);
                 page.SetForeground(true);
                 Require(session.Paused, "Foreground does not automatically resume an active board");
                 CheckOpaqueCover(f, root);
@@ -641,6 +655,10 @@ namespace XanaduYonder.EditorTools
                 var restart = Get<GameObject>(page, "dialog");
                 Require(restart != null, "Restarting an active expert board requests confirmation");
                 DialogTypographyChecks.CheckCompactText(restart.transform, "当前难度的对局");
+                DialogScreenshotAudit.TapBackdrop(restart.transform, "取消开新局，保留同一雷区", () =>
+                    Get<GameObject>(page, "dialog") == null && game.Session.SessionId == id);
+                f.Click(SharedIcon(root, UiIconKind.Restart).transform as RectTransform);
+                restart = Get<GameObject>(page, "dialog");
                 f.Click(ButtonWithText(restart.transform, "开始新局").transform as RectTransform);
                 Require(game.Session.Game.State == MinesweeperState.Ready && game.Session.SessionId != id,
                     "Confirmed restart creates a distinct Ready expert game");
@@ -700,7 +718,9 @@ namespace XanaduYonder.EditorTools
                 f.Click(Find(page.transform, "Reopen result"));
                 Require(Get<GameObject>(page, "dialog") != null, "Explicit result entry reopens the same minefield outcome");
                 f.Capture(prefix + "-reopen");
-                f.ClickAt((RectTransform)Get<GameObject>(page, "dialog").transform, new Vector2(12, 12));
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(page, "dialog").transform, "回看同一终盘",
+                    () => Get<GameObject>(page, "dialog") == null && !Get<bool>(page, "choosing") && game.Session == session &&
+                        session.Game.State == expected);
                 Require(Get<GameObject>(page, "dialog") == null && !Get<bool>(page, "choosing") && session.Game.State == expected,
                     "Tapping outside the result returns to the same terminal board");
                 Require(!Find(root, "Pause").GetComponent<Button>().interactable, "Terminal pause control is disabled");
@@ -773,8 +793,8 @@ namespace XanaduYonder.EditorTools
                 var rect = button.GetComponent<RectTransform>();
                 Near(rect.rect.width, 58, "Shared navigation icon width: " + item);
                 Near(rect.rect.height, 58, "Shared navigation icon height: " + item);
-                Near(rect.anchoredPosition.x, item == UiIconKind.Back ? 56 : item == UiIconKind.Restart ? 126 : item == UiIconKind.Book ? 536 : 606,
-                    "Shared navigation icon retains the existing horizontal position: " + item);
+                Near(rect.anchoredPosition.x, item == UiIconKind.Back ? 36 : item == UiIconKind.Restart ? 106 : item == UiIconKind.Book ? 556 : 626,
+                    "Navigation follows the board column: " + item);
                 Near(rect.anchoredPosition.y, -34, "Shared navigation icon retains the existing top position: " + item);
                 Require(button.GetComponentInChildren<UiIconGraphic>().color == UiFactory.Ink, "Navigation icon uses shared ink: " + item);
                 Require(button.targetGraphic.color == UiFactory.Hex("E7EDE4"), "Navigation button uses the shared surface: " + item);
@@ -833,8 +853,8 @@ namespace XanaduYonder.EditorTools
                 Require(session.Blocked && session.Paused, "Actual shared settings blocks and pauses Active before display");
                 CheckOpaqueCover(f, root, false);
                 f.Capture("host-settings-active");
-                f.Click(ButtonWithText(modal.transform, "完成").transform as RectTransform);
-                DialogSheetGeometryChecks.CompleteDismissal(modal.transform);
+                DialogScreenshotAudit.TapBackdrop(modal.transform, "返回原雷区，保留暂停", () =>
+                    game.SettingsCompleted == 1 && session.Paused && !session.Blocked && Get<GameObject>(host.Shell, "modal") == null);
                 Require(game.SettingsCompleted == 1 && Get<GameObject>(host.Shell, "modal") == null && session.Paused && !session.Blocked,
                     "User completion runs the real host dismiss callback but requires explicit Active resume");
                 f.Click(Find(root, "Resume"));
@@ -1029,7 +1049,8 @@ namespace XanaduYonder.EditorTools
                 Require(text.alignment == TextAnchor.UpperLeft && box.rect.height < 650 &&
                     f.Bounds(diagram).yMin > bodyBounds.yMax && bodyBounds.yMin > f.Bounds((RectTransform)actions[0].transform).yMax,
                     "The illustrated example, instructions and acknowledgement form a compact vertical sequence");
-                if (outside) f.ClickAt((RectTransform)dialog.transform, new Vector2(12, 12));
+                if (outside) DialogScreenshotAudit.TapBackdrop(dialog.transform, "返回难度选择且不创建对局",
+                    () => game.Profile.TutorialSeen && game.Session == null && Get<GameObject>(game.Page, "dialog") == null);
                 else { f.Capture("tutorial"); f.Click((RectTransform)actions[0].transform); }
                 Require(game.Profile.TutorialSeen && game.Session == null && Get<GameObject>(game.Page, "dialog") == null,
                     "Skipping tutorial records completion without starting a game");
@@ -1394,6 +1415,7 @@ namespace XanaduYonder.EditorTools
 
             public void Flush()
             {
+                DialogSheetGeometryChecks.CompleteRetiredSheets(Root);
                 DialogSheetGeometryChecks.CompletePresentation(Root);
                 Canvas.ForceUpdateCanvases();
                 camera.Render();

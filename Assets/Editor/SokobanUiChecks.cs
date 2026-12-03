@@ -105,8 +105,9 @@ namespace XanaduYonder.EditorTools
                 Require(page.HasDialog, "Restart offers to clear the current attempt.");
                 DialogTypographyChecks.CheckReadingCard(f.Root);
                 DialogScreenshotAudit.CaptureCurrent(f.Root);
-                page.Back();
-                Require(!page.HasDialog, "Cancelling restart preserves the current attempt.");
+                string originalAttempt = page.Session.AttemptId;
+                DialogScreenshotAudit.TapBackdrop(f.Find("Sokoban dialog overlay"), "保留步数和原尝试", () =>
+                    !page.HasDialog && page.Session.AttemptId == originalAttempt && page.Session.Game.Moves == 0);
                 // Replay the shipped solution through the page and finish each real board animation.
                 foreach (char step in catalog.Get(id).Solution)
                 { page.Move(SokobanGame.FromChar(step)); Get<SokobanBoardView>(page, "board").Tick(.11f); }
@@ -175,7 +176,10 @@ namespace XanaduYonder.EditorTools
                 page.ShowRules(); page.Move(Direction.Up);
                 Require(page.Session.Game.Moves == 0, "Help modal blocks movement");
                 DialogTypographyChecks.CheckReadingCard(f.Root);
-                f.Capture("help"); page.Back();
+                f.Capture("help");
+                string helpAttempt = page.Session.AttemptId;
+                DialogScreenshotAudit.TapBackdrop(f.Find("Sokoban dialog overlay"), "回到同一棋盘", () =>
+                    !page.HasDialog && page.Session.AttemptId == helpAttempt && page.Session.Game.Moves == 0);
                 f.Click(f.Find("Settings")); page.Move(Direction.Up);
                 Require(finishSettings != null && page.Session.Game.Moves == 0, "Settings callback and host gate block movement");
                 allowed = true; finishSettings();
@@ -208,13 +212,14 @@ namespace XanaduYonder.EditorTools
                 f.Click(f.Find("Level tutorial-002"));
                 Require(page.HasDialog && page.Session.Game.Level.LevelId == "tutorial-001" && page.Session.Game.Moves == 1, "Switching a different unfinished level requires confirmation");
                 DialogTypographyChecks.CheckReadingCard(f.Root);
-                f.Click(f.Find("Dialog secondary"));
-                Require(page.HasDialog && page.Session.Game.Moves == 1, "Cancel switch retains current attempt and picker");
+                DialogScreenshotAudit.TapBackdrop(f.Find("Sokoban dialog overlay"), "回到原选关面板，保留步数", () =>
+                    page.HasDialog && f.Find("Level tutorial-002") != null && page.Session.AttemptId == attempt && page.Session.Game.Moves == 1);
                 f.Click(f.Find("Level tutorial-001"));
                 Require(!page.HasDialog && page.Session.AttemptId == attempt && page.Session.Game.Moves == 1, "Selecting the current level directly resumes it");
                 page.Undo(); Require(page.Session.Game.Moves == 0, "Continue preserves full undo history");
                 page.ShowLevels(); yield return null; CheckPickerGeometry(f); f.Capture("picker-tutorial");
-                page.Back(); f.FinishSheetExit(); Require(!page.HasDialog && !page.IsEntry && home == 0, "Picker Back dismisses the picker only");
+                DialogScreenshotAudit.TapBackdrop(f.Find("Sokoban dialog overlay"), "从选关面板返回原局", () =>
+                    !page.HasDialog && !page.IsEntry && home == 0 && page.Session.AttemptId == attempt);
                 page.SetHostSaveWarning("设置尚未保存，请检查设备空间。"); page.LayoutNow();
                 Require(Array.Exists(f.Root.GetComponentsInChildren<Text>(), t => t.text.Contains("设置尚未保存")), "Shared save failure remains visible");
                 f.Capture("save-warning"); page.SetHostSaveWarning(null); page.LayoutNow();
@@ -353,6 +358,10 @@ namespace XanaduYonder.EditorTools
                     Require(Get<GameObject>(host, "modal") != null && page.Session.Blocked, "Actual shared host settings blocks Sokoban");
                     DialogSheetGeometryChecks.CompletePresentation(Get<GameObject>(host, "modal").transform);
                     f.Capture("host-settings");
+                    string original = page.Session.AttemptId;
+                    DialogScreenshotAudit.TapBackdrop(Get<GameObject>(host, "modal").transform, "返回原推箱子对局并恢复操作",
+                        () => Get<GameObject>(host, "modal") == null && !page.Session.Blocked && page.Session.AttemptId == original);
+                    f.Click(f.Find("Settings"));
                     Invoke(host, "OnApplicationPause", true);
                     Require(Get<GameObject>(host, "modal") == null && !page.Session.Foreground, "Background closes host modal and suspends session");
                     Invoke(host, "OnApplicationPause", false);
@@ -422,10 +431,19 @@ namespace XanaduYonder.EditorTools
             var panel = f.Find("Sokoban dialog");
             var type = panel.GetComponentInParent<DialogTypography>();
             var action = f.Find("Dialog primary");
+            var heading = panel.GetComponentInChildren<DialogReadingHeader>();
+            var shortcut = heading.transform.Find("关闭玩法说明") as RectTransform;
+            var reader = panel.GetComponentInChildren<DialogReadingArea>();
+            var sheet = panel.GetComponentInParent<DialogSheetLayout>();
+            f.Flush();
+            Require(shortcut != null && !sheet.CanScroll && !reader.CanScroll && !shortcut.gameObject.activeSelf,
+                "The standard-size portrait fits the full explanation and hides its header shortcut.");
+            f.Capture("rules-normal-header");
             type.SetTextScale(1.6f);
             f.Flush();
             var scroll = panel.GetComponentInChildren<ScrollRect>();
-            Require(scroll != null && scroll.enabled, "Large rules scroll in portrait before rotation.");
+            Require(scroll != null && scroll.enabled && shortcut.gameObject.activeSelf, "Large rules scroll in portrait before rotation.");
+            f.Capture("rules-large-first-page");
             scroll.verticalNormalizedPosition = .4f;
             f.Focus(action);
             foreach (var size in new[] { new Vector2Int(740, 328), new Vector2Int(720, 1320) })
@@ -435,9 +453,26 @@ namespace XanaduYonder.EditorTools
                     "Rotating a live reading card preserves its controls, focus and attempt.");
                 Require(scroll.enabled && Mathf.Abs(scroll.verticalNormalizedPosition - .4f) < .04f,
                     "Rules keep the visible reading position after rotation: " + scroll.verticalNormalizedPosition);
+                var circle = (RectTransform)shortcut.Find("Reading close disc");
+                var discBounds = f.Bounds(circle);
+                var titleBounds = f.Bounds((RectTransform)heading.transform);
+                var textBounds = f.Bounds(reader.GetComponentInChildren<Text>().rectTransform);
+                Near(discBounds.center.y, titleBounds.center.y, "Rules close and title share a centerline");
+                Near(discBounds.xMax, textBounds.xMax, "Rules close disc ends at the body column");
+                float dp = Math.Min(size.x, size.y) / 360f;
+                Require(shortcut.gameObject.activeSelf && f.Bounds(shortcut).width >= 44 * dp - .2f,
+                    "The overflowing reader exposes the full 44-unit header target.");
+                f.CheckHit(shortcut);
                 f.CheckHit(action);
+                f.Capture("rules-large-header");
             }
-            type.SetTextScale(1);
+            f.Click(shortcut);
+            Require(!page.HasDialog && page.Session.AttemptId == attempt, "Reading close returns to the same unsolved attempt.");
+            page.ShowRules();
+            f.Flush();
+            DialogScreenshotAudit.TapBackdrop(f.Find("Sokoban dialog overlay"), "玩法说明外点返回同一次搬运",
+                () => !page.HasDialog && page.Session.AttemptId == attempt);
+            page.ShowRules();
             page.Back();
             Require(!page.HasDialog && page.Session.AttemptId == attempt, "System Back dismisses the rotated rules and resumes the same attempt.");
         }
@@ -474,10 +509,8 @@ namespace XanaduYonder.EditorTools
                 }
                 f.Capture("terminal-rotation");
             }
-            f.Click(f.Find("Sokoban dialog overlay"), new Vector2(4, 4));
-            page.GetComponent<ResultPresentation>().Advance(0);
-            Require(!page.HasDialog && ResultPresentation.IsInspecting(page) && page.Session.AttemptId == attempt,
-                "The original backdrop handler returns to the completed attempt after rotation.");
+            DialogScreenshotAudit.TapBackdrop(f.Find("Sokoban dialog overlay"), "旋转后回看同一终盘", () =>
+                !page.HasDialog && ResultPresentation.IsInspecting(page) && page.Session.AttemptId == attempt);
         }
 
         private static void CheckTerminalScreenshots(Fixture f, SokobanPage page, string prefix)
@@ -512,6 +545,7 @@ namespace XanaduYonder.EditorTools
         {
             float s = 720f / 388;
             Rect board = f.Bounds(f.Find("Sokoban board viewport"));
+            GamePageColumnChecks.Aligned(f.Find("Home background"), f.Find("Sokoban board viewport"), f.Find("Settings background"));
             Rect operations = f.Bounds(f.Find("Sokoban operations"));
             Near(board.xMin, 19.5f * s, "Board left edge matches prototype");
             Near(board.width, 349 * s, "Board width matches prototype");
@@ -669,7 +703,7 @@ namespace XanaduYonder.EditorTools
                 var sheet = Root.GetComponentInChildren<DialogSheetLayout>();
                 if (sheet != null && sheet.IsDismissing) sheet.AdvanceDismissal(1f);
             }
-            public void Flush() { DialogSheetGeometryChecks.CompletePresentation(Root); Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
+            public void Flush() { DialogSheetGeometryChecks.CompleteRetiredSheets(Root); DialogSheetGeometryChecks.CompletePresentation(Root); Canvas.ForceUpdateCanvases(); camera.Render(); Canvas.ForceUpdateCanvases(); }
             public Rect Bounds(RectTransform rect)
             {
                 Flush(); var corners = new Vector3[4]; rect.GetWorldCorners(corners);

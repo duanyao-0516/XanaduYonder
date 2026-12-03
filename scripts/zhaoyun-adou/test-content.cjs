@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '../..');
 const sourceArg = process.argv.indexOf('--source');
 const baseline = process.argv.includes('--baseline');
 const content = sourceArg >= 0 ? path.resolve(process.argv[sourceArg + 1]) : path.join(root, 'artifacts/zhaoyun-adou/content');
-const evidence = path.join(root, 'artifacts/zhaoyun-adou/browser-evidence');
+const evidence = process.env.ZHAOYUN_DIALOG_OUTPUT || path.join(root, 'artifacts/zhaoyun-adou/browser-evidence');
 fs.mkdirSync(evidence, { recursive: true });
 const origin = 'https://zhaoyun-adou.xanadu.invalid';
 const browserPath = process.env.CHROMIUM_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(fs.existsSync);
@@ -80,15 +80,16 @@ const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.js
       const before=await sample();await page.waitForTimeout(600);assert.deepEqual(await sample(),before);
       assert.equal((await page.evaluate(()=>window.XanaduZhaoyun.setActive(true))).ok,true);
       assert.equal((await status()).paused,true);assert.equal((await status()).awaitingContinue,true);
-      await page.getByRole('button',{name:'继续游戏',exact:true}).tap();assert.equal((await status()).awaitingContinue,false);
+      await page.getByRole('button',{name:'继续游戏',exact:true}).tap();await page.locator('.xanadu-resume').waitFor({state:'hidden'});assert.equal((await status()).awaitingContinue,false);
     });
     await phase('user pause and own audio preference survive host toggles',async()=>{
       await page.evaluate(()=>{const i=window.__XanaduZhaoyunInternals;i.TimeMgr.instance().pause(false);i.SoundMgr.instance().setMusicVolume(0);i.SoundMgr.instance().setSoundVolume(0);const p=i.DataMgr.instance().player;p.setSettingData({...p.settingData,musicVolume:0,soundVolume:0});});
       await page.evaluate(()=>{window.XanaduZhaoyun.setActive(false);window.XanaduZhaoyun.setActive(true);});
       const resume = page.locator('.xanadu-resume');
+      await resume.evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished)));
       assert.equal(await resume.evaluate(e=>getComputedStyle(e).backgroundColor),'rgba(0, 0, 0, 0.4)');
       await page.screenshot({path:path.join(evidence,'battle-resume-360.png')});
-      await page.getByRole('button',{name:'继续游戏',exact:true}).tap();assert.equal((await status()).paused,true);
+      await page.getByRole('button',{name:'继续游戏',exact:true}).tap();await page.locator('.xanadu-resume').waitFor({state:'hidden'});assert.equal((await status()).paused,true);
       await page.evaluate(()=>{window.XanaduZhaoyun.configure({soundEnabled:false});window.XanaduZhaoyun.configure({soundEnabled:true});});
       const volumes=await page.evaluate(()=>({music:Laya.SoundManager.musicVolume,sound:Laya.SoundManager.soundVolume}));
       assert.equal(volumes.music,0);assert.equal(volumes.sound,0);
@@ -99,7 +100,7 @@ const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.js
       assert.equal(failed.ok,false);assert.equal(failed.paused,true);assert.equal(await page.evaluate(()=>Laya.SoundManager.muted),true);
       await page.evaluate(()=>{Laya.LocalStorage.setItem=window.__testOriginalStorageSet;delete window.__testOriginalStorageSet;});
       assert.equal((await page.evaluate(()=>window.XanaduZhaoyun.setActive(false))).ok,true);
-      await page.evaluate(()=>window.XanaduZhaoyun.setActive(true));await page.getByRole('button',{name:'继续游戏',exact:true}).tap();
+      await page.evaluate(()=>window.XanaduZhaoyun.setActive(true));await page.getByRole('button',{name:'继续游戏',exact:true}).tap();await page.locator('.xanadu-resume').waitFor({state:'hidden'});
     });
     let rewardFixture;
     await phase('original victory awards standard coins and independent weapon fragments',async()=>{
@@ -167,10 +168,12 @@ const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.js
         assert.equal(await page.getByRole('button',{name:'每日段位奖励已领取',exact:true}).isDisabled(),true);
       }
       await page.getByRole('button',{name:'返回游戏',exact:true}).tap();
+      await page.locator('#xanadu-personal-rank').waitFor({state:'hidden'});
     });
     await phase('320px touch controls and failed battle exit preserve pause and settle only once',async()=>{
       await page.setViewportSize({width:320,height:568});await page.waitForTimeout(300);await page.screenshot({path:path.join(evidence,'main-320.png')});
       await tapNode('MainScene','rankBtn');await page.getByRole('button',{name:'返回游戏',exact:true}).tap();
+      await page.locator('#xanadu-personal-rank').waitFor({state:'hidden'});
       await tapNode('MainScene','playBtn');await page.waitForFunction(()=>window.XanaduZhaoyun.status().battle,null,{timeout:30000});
       await tapNode('BattleScene','refreshBtn');
       const failed=await page.evaluate(()=>{window.__testOriginalStorageSet=Laya.LocalStorage.setItem;Laya.LocalStorage.setItem=()=>{};window.__XanaduZhaoyunInternals.DataMgr.instance().player._data._gold+=1;return window.XanaduZhaoyun.exit();});

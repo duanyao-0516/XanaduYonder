@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using XanaduYonder.Core.BoardGames;
@@ -8,9 +6,6 @@ namespace XanaduYonder.Runtime.BoardGames
 {
     internal sealed partial class BoardGamePage
     {
-        private const int RulesBodySize = 32;
-        private const int RulesHeadingSize = 35;
-
         private sealed class RulesSection
         {
             internal readonly string Heading;
@@ -89,49 +84,25 @@ namespace XanaduYonder.Runtime.BoardGames
                 "进入目标营的棋珠只能在营内移动。目标营满且剩余堵点由对方原营棋子占据时，允许把合法的末段落点与起点换位。目标营仍有空孔时不能换位。")
         };
 
-        private void DrawRules(Transform sheet, float width, float height)
+        private void DrawRules(RectTransform sheet, float width)
         {
             DialogTitle(sheet, width, "玩法说明");
-            const float side = 28;
-            const float top = 106;
-            float areaWidth = width - 2 * side;
-            float areaHeight = Mathf.Max(1, height - top - 122);
-            const float scrollGutter = 24;
-            float textWidth = areaWidth - scrollGutter;
-            var scrollArea = UiFactory.Rect(sheet, "Board rules scroll", side, top, areaWidth, areaHeight);
-            var viewport = UiFactory.Rect(scrollArea, "Board rules viewport", 0, 0, textWidth, areaHeight);
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var dragSurface = viewport.gameObject.AddComponent<Image>();
-            dragSurface.color = Color.clear;
-            dragSurface.raycastTarget = true;
-            var content = UiFactory.Rect(viewport, "Board rules content", 0, 0, textWidth, 0);
-            var rows = DrawRuleSections(content, textWidth, RulesFor(game), game == BoardGameId.Xiangqi);
-
-            var scroll = scrollArea.gameObject.AddComponent<ScrollRect>();
-            scroll.viewport = viewport;
-            scroll.content = content;
-            scroll.horizontal = false;
-            scroll.vertical = true;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 46;
-            sheet.GetComponentInParent<DialogTypography>().FitContent(() =>
+            var rows = new DialogSheetSections(sheet, 96, 30, 66, 8);
+            Text firstParagraph = null;
+            foreach (var section in RulesFor(game))
             {
-                float y = 0;
-                foreach (var row in rows)
+                if (!string.IsNullOrEmpty(section.Heading)) rows.Heading(section.Heading);
+                foreach (var paragraph in section.Paragraphs)
                 {
-                    row.rect.anchoredPosition = new Vector2(row.rect.anchoredPosition.x, -y);
-                    if (row.label != null)
-                        row.rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Ceil(row.label.preferredHeight) + 3);
-                    y += row.rect.rect.height + row.gap;
+                    var text = rows.Body(paragraph);
+                    if (firstParagraph == null) firstParagraph = text;
                 }
-                content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Max(areaHeight, y));
-                if (y > areaHeight && scroll.verticalScrollbar == null)
-                    scroll.verticalScrollbar = DrawRulesScrollbar(scrollArea, textWidth + 13, areaHeight);
-                if (scroll.verticalScrollbar != null) scroll.verticalScrollbar.gameObject.SetActive(y > areaHeight);
-            });
-            scroll.verticalNormalizedPosition = 1;
-
-            DialogUi.ActionButton(sheet, "返回", 26, height - 105, width - 52, 79, ClosePanel);
+                if (game == BoardGameId.Xiangqi && ReferenceEquals(section, XiangqiRules[1]))
+                    DrawXiangqiCoordinates(sheet, rows.Inset, rows.Reserve(194), rows.Width);
+            }
+            DialogReadingHeader.Attach(sheet, firstParagraph);
+            rows.ActionGroup(1).Add("返回", ClosePanel, true);
+            rows.Finish();
         }
 
         private static RulesSection[] RulesFor(BoardGameId game)
@@ -145,43 +116,14 @@ namespace XanaduYonder.Runtime.BoardGames
             }
         }
 
-        private static List<(RectTransform rect, Text label, float gap)> DrawRuleSections(Transform content, float width,
-            RulesSection[] sections, bool showCoordinatesDiagram)
-        {
-            var rows = new List<(RectTransform rect, Text label, float gap)>();
-            void AddText(string text, int size, Color ink, FontStyle style, float gap)
-            {
-                var label = UiFactory.Label(content, text, 0, 0, width, 1, size, ink, TextAnchor.UpperLeft, style);
-                label.supportRichText = false;
-                label.lineSpacing = 1.12f;
-                rows.Add((label.rectTransform, label, gap));
-            }
-
-            foreach (var section in sections)
-            {
-                if (rows.Count > 0)
-                {
-                    var divider = UiFactory.Panel(content, "Rules section divider", 0, 0, width, 1, PaperLine, false);
-                    rows.Add((divider.rectTransform, null, 22));
-                }
-                if (!string.IsNullOrEmpty(section.Heading))
-                    AddText(section.Heading, RulesHeadingSize, UiFactory.Accent, FontStyle.Bold, 10);
-                foreach (string paragraph in section.Paragraphs)
-                    AddText(paragraph, RulesBodySize, UiFactory.Ink, FontStyle.Normal, 17);
-                if (showCoordinatesDiagram && ReferenceEquals(section, XiangqiRules[1]))
-                    rows.Add((DrawXiangqiCoordinates(content, width), null, 17));
-            }
-            return rows;
-        }
-
-        private static RectTransform DrawXiangqiCoordinates(Transform content, float width)
+        private static void DrawXiangqiCoordinates(Transform content, float xInset, float top, float width)
         {
             const float height = 194;
             const float pitch = 70;
             const float firstFile = 105;
             const float firstRank = 63;
             const float rankPitch = 47;
-            var card = UiFactory.Panel(content, "Xiangqi coordinate diagram", 0, 0, width, height, MutedCard).rectTransform;
+            var card = UiFactory.Panel(content, "Xiangqi coordinate diagram", xInset, top, width, height, MutedCard).rectTransform;
             for (int index = 0; index < 3; index++)
             {
                 float x = firstFile + index * pitch;
@@ -194,22 +136,6 @@ namespace XanaduYonder.Runtime.BoardGames
             UiFactory.CirclePanel(card, "Coordinate example point", firstFile + pitch - 9, firstRank + rankPitch - 9, 18, UiFactory.Accent);
             UiFactory.Label(card, BoardCatalog.Coordinate(BoardGameId.Xiangqi, 10), 279, firstRank + rankPitch - 22,
                 width - 293, 44, 27, UiFactory.Accent, TextAnchor.MiddleLeft, FontStyle.Bold);
-            return card;
-        }
-
-        private static Scrollbar DrawRulesScrollbar(Transform parent, float x, float height)
-        {
-            const float width = 9;
-            var track = UiFactory.Panel(parent, "Board rules scrollbar", x, 0, width, height, PaperLine, false);
-            track.raycastTarget = true;
-            var sliding = UiFactory.Rect(track.transform, "Rules scrollbar sliding area", 0, 0, width, height);
-            var handle = UiFactory.Panel(sliding, "Rules scrollbar handle", 0, 0, width, height, UiFactory.Accent, false);
-            UiFactory.Stretch(handle.rectTransform);
-            var scrollbar = track.gameObject.AddComponent<Scrollbar>();
-            scrollbar.handleRect = handle.rectTransform;
-            scrollbar.targetGraphic = handle;
-            scrollbar.direction = Scrollbar.Direction.BottomToTop;
-            return scrollbar;
         }
     }
 }

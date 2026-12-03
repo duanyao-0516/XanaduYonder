@@ -36,14 +36,22 @@ fs.mkdirSync(output,{recursive:true});
     };
     const shot=name=>page.screenshot({path:path.join(output,name+'.png')});
     const note=(name,details={})=>{report.checks.push({name,...details});console.log('PASS '+name);};
-    async function checkConfirmation(name) {
+    async function checkActionPair(name, bottomSheet = false) {
       const original = page.viewportSize(), samples = [];
       assert.equal(await page.locator('.sheet-actions.xy-action-group').count(),1,name+' uses the shared action group');
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-      await shot(name);
+      if (!bottomSheet) {
+        assert.equal(await page.locator('#modal.xy-sheet').count(),0,name+' is an immediate decision');
+        await shot(name);
+      }
       for (const size of [{width:320,height:568},{width:740,height:328},original]) {
         await page.setViewportSize(size);
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        if (bottomSheet) {
+          const card = page.locator('.sheet');
+          await readingSheet(card,'#modal-copy p');
+          await captureSheet(card,path.join(output,name+'-'+size.width+'x'+size.height+'.png'));
+        }
         const buttons = await page.locator('.sheet-actions button:visible').evaluateAll(nodes => nodes.map(button => {
           const rect = button.getBoundingClientRect();
           const range = document.createRange();
@@ -71,8 +79,8 @@ fs.mkdirSync(output,{recursive:true});
     for(const [width,height] of [[844,390],[740,328],[640,360],[915,412]]){
       await page.setViewportSize({width,height});await page.evaluate(()=>BombItHost.setViewportInsets(24,0,0,21));
       const tools=await page.locator('.tool-grid button').evaluateAll(list=>list.map(e=>{const b=e.getBoundingClientRect();return {x:b.x,y:b.y,right:b.right,bottom:b.bottom};}));
-      assert(tools.every(b=>Math.abs(b.y-tools[0].y)<1&&b.x>=0&&b.right<=width),'tools fit one visible row');
-      assert(tools.every((b,i)=>!i||b.x>tools[i-1].right),'tool buttons do not overlap');
+      assert(tools.every(b=>b.x>=0&&b.right<=width&&b.y>=0&&b.bottom<=height&&b.right-b.x>=48&&b.bottom-b.y>=48),'48 CSS-pixel tool targets stay onscreen');
+      assert(tools.every((b,i)=>tools.slice(0,i).every(a=>b.x>=a.right||b.right<=a.x||b.y>=a.bottom||b.bottom<=a.y)),'tool buttons do not overlap after wrapping');
       const spacing=await page.evaluate(()=>document.querySelector('#mode-switch').getBoundingClientRect().top-document.querySelector('.brand-row').getBoundingClientRect().bottom);
       assert(spacing>=8,'brand and player-mode group need visible separation');
       await page.locator('#settings').tap();
@@ -158,11 +166,11 @@ fs.mkdirSync(output,{recursive:true});
     assert.equal(await page.locator('#sound-setting').getAttribute('aria-checked'),'true');hold=false;
     await page.locator('#modal-close').tap();note('old native token cannot overwrite current preferences');
     const exitsBefore=messages.filter(m=>m.type==='exit-intent').length;
-    await page.locator('#hall').tap();await checkConfirmation('confirm-return');await page.touchscreen.tap(4,4);
+    await page.locator('#hall').tap();await checkActionPair('confirm-return');await page.touchscreen.tap(4,4);
     await page.locator('#modal').waitFor({state:'hidden'});
     assert.equal(messages.filter(m=>m.type==='exit-intent').length,exitsBefore);
     const modeBefore=(await state()).mode;
-    await page.locator('[data-mode="single"]').tap();await checkConfirmation('confirm-mode');await page.touchscreen.tap(4,4);
+    await page.locator('[data-mode="single"]').tap();await checkActionPair('confirm-mode');await page.touchscreen.tap(4,4);
     await page.locator('#modal').waitFor({state:'hidden'});assert.equal((await state()).mode,modeBefore);
     await page.locator('[data-mode="single"]').tap();
     await page.evaluate(()=>{
@@ -196,8 +204,8 @@ fs.mkdirSync(output,{recursive:true});
     for(const word of ['火箭','地雷','手榴弹','汽弹','冰箭','火焰箭'])assert((await page.locator('#modal-copy').textContent()).includes(word));
     const helpExit=await sheetMotion(page.locator('.sheet'));
     const helpViewport=page.viewportSize();
-    await readingSheet(page.locator('.sheet'),'#modal-copy h3');await shot('help');
-    await page.setViewportSize({width:320,height:568});await readingSheet(page.locator('.sheet'),'#modal-copy h3');await captureSheet(page.locator('.sheet'),path.join(output,'help-portrait.png'));
+    await readingSheet(page.locator('.sheet'),'#modal-copy h3',{requireReadingHeader:true});await shot('help');
+    await page.setViewportSize({width:320,height:568});await readingSheet(page.locator('.sheet'),'#modal-copy h3',{requireReadingHeader:true});await captureSheet(page.locator('.sheet'),path.join(output,'help-portrait.png'));
     await page.setViewportSize(helpViewport);await page.touchscreen.tap(5,5);await helpExit();assert.equal((await state()).manualPaused,true);
     await page.locator('#help').tap();
     assert(await page.locator('#modal-confirm').evaluate(e=>e.getBoundingClientRect().top>=document.querySelector('.sheet-scroll').getBoundingClientRect().bottom),'help action remains available below the scrolling guide');
@@ -205,7 +213,7 @@ fs.mkdirSync(output,{recursive:true});
     await page.locator('.sheet-scroll').evaluate(e=>{e.scrollTop=e.scrollHeight;});
     assert(await page.locator('.sheet-scroll').evaluate(e=>e.scrollTop>0 && e.scrollTop+e.clientHeight>=e.scrollHeight-2));
     await shot('help-end');
-    await page.locator('#modal-confirm').tap();assert.equal((await state()).manualPaused,true);
+    await page.locator('#modal-close').tap();await page.locator('#modal').waitFor({state:'hidden'});assert.equal((await state()).manualPaused,true);
     await page.locator('#settings').tap();await page.locator('#haptics-setting').tap();await page.waitForFunction(()=>document.querySelector('#haptics-setting').getAttribute('aria-checked')==='false');
     await page.touchscreen.tap(5,5);assert.equal((await state()).manualPaused,true);
     await page.locator('#pause').tap();const noHaptic=count();await page.locator('.p2-bomb').tap();await page.waitForTimeout(150);assert.equal(count(),noHaptic);
@@ -217,7 +225,10 @@ fs.mkdirSync(output,{recursive:true});
     token='browser-native-3';await page.reload();await ready();assert(await page.locator('#continue-run').isVisible());await shot('continue-menu');
     assert.equal(await page.locator('#continue-run').textContent(),'继续闯关 · '+({easy:'简单',normal:'普通',hard:'困难'})[saved.difficulty]+' · 第'+saved.stage+'/'+saved.totalStages+'关');
     await page.locator('#continue-run').tap();assert((await page.locator('#modal-copy').textContent()).includes('地图重新生成'));
-    await checkConfirmation('confirm-continue');await page.touchscreen.tap(4,4);await page.locator('#modal').waitFor({state:'hidden'});
+    const continueExit=await sheetMotion(page.locator('.sheet'));
+    await checkActionPair('continue-sheet',true);await page.touchscreen.tap(4,4);await page.locator('#modal').waitFor({state:'hidden'});
+    await continueExit();
+    assert.equal(await page.locator('#continue-run').isVisible(),true);
     assert.deepEqual((await state()).continueInfo,saved);
     await page.locator('#continue-run').tap();await page.locator('#modal-confirm').tap();await page.waitForFunction(()=>BombItHost.status().phase==='battle'&&!BombItHost.status().game.restoring);
     const resumed=await state();assert.equal(resumed.stage,saved.stage);assert.equal(resumed.mode,saved.mode);assert(resumed.remainingTime>175);

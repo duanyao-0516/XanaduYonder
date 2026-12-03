@@ -70,6 +70,17 @@ namespace XanaduYonder.EditorTools
             sheet.AdvanceDismissal(1f);
         }
 
+        // A synchronous fixture may issue its next independent gesture in the same Unity frame.
+        // Replay the outgoing clock for visuals which Release already handed off to the root canvas.
+        internal static void CompleteRetiredSheets(Transform root)
+        {
+            var canvas = root.GetComponentInParent<Canvas>()?.rootCanvas;
+            if (canvas == null) return;
+            foreach (var sheet in canvas.GetComponentsInChildren<DialogSheetLayout>())
+                if (sheet.IsRetired && sheet.IsDismissing)
+                    sheet.AdvanceDismissal(DialogSheetLayout.TransitionDuration);
+        }
+
         // Static layout and input fixtures sample a fully opened sheet. Motion checks render the
         // untouched opening state and advance the production clock explicitly instead.
         internal static void CompletePresentation(Transform root)

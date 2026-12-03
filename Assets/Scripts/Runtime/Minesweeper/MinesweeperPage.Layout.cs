@@ -7,6 +7,7 @@ namespace XanaduYonder.Runtime.Minesweeper
 {
     internal sealed partial class MinesweeperPage
     {
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 36);
         private GameObject normalChrome, focusChrome, pauseCover;
         private RectTransform toolbar, zoomGroup, hintBand, statusBand, reviewSlot, focusReviewSlot;
         private Text reviewBrand;
@@ -21,15 +22,16 @@ namespace XanaduYonder.Runtime.Minesweeper
             var normal=UiFactory.Rect(page,"Normal chrome",0,0,720,350); normalChrome=normal.gameObject;
             normal.anchorMin=normal.anchorMax=new Vector2(.5f,1); normal.pivot=new Vector2(.5f,1); normal.anchoredPosition=Vector2.zero;
             var nav=UiFactory.Band(normal,"Navigation",0,92,0);
-            UiFactory.NavigationButton(nav, UiIconKind.Back, ReturnToSelection);
-            UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart);
+            var slots = ContentColumn.Navigation();
+            UiFactory.NavigationButton(nav, UiIconKind.Back, ReturnToSelection, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart, slots);
             reviewBrand = UiFactory.Label(nav,"XANADU / YONDER",210,34,300,58,19,UiFactory.Muted,TextAnchor.MiddleCenter);
             reviewSlot = UiFactory.Rect(nav, "Result review slot", 244, 34, 232, 58);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, Settings);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, Settings, slots);
             // These exact heading tokens and geometry are shared with the existing Sudoku page.
             var heading=UiFactory.Band(normal,"Heading",108,70,0);
-            var title=UiFactory.Label(heading,"扫雷",36,0,200,70,49,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold); title.name="Minesweeper title";
+            var title=UiFactory.Label(heading,"扫雷",ContentColumn.Inset,0,200,70,49,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold); title.name="Minesweeper title";
             UiFactory.Label(heading,"数字之间，步步为营。",240,10,444,58,25,UiFactory.Muted,TextAnchor.MiddleRight);
             var stats=UiFactory.Band(normal,"Progress",194,74,0);
             UiFactory.Label(stats,"剩余标记",36,0,210,30,20,UiFactory.Muted);
@@ -44,7 +46,7 @@ namespace XanaduYonder.Runtime.Minesweeper
             focusReviewSlot = UiFactory.Rect(focus, "Result review slot", 36, 22, 280, 66);
             focusTimer=UiFactory.Label(focus,"00:00",384,22,194,66,29,UiFactory.Ink,TextAnchor.MiddleRight); Fit(focusTimer,20,29);
             focusPause=CompactPauseButton(focus,"Focus pause",600,18,Pause);
-            var background=UiFactory.Panel(page,"Minesweeper viewport",36,350,648,762,UiFactory.Hex("F0F3EC"));
+            var background=UiFactory.Panel(page,"Minesweeper viewport",ContentColumn.Inset,350,ContentColumn.Width,762,UiFactory.Hex("F0F3EC"));
             background.raycastTarget=true; surface=background.rectTransform; surface.gameObject.AddComponent<RectMask2D>();
             board=new MinesweeperBoardView(surface); pointer=surface.gameObject.AddComponent<MinesweeperPointer>();
             overviewNote=UiFactory.Label(surface,"总览 · 点选区域返回局部",10,12,628,38,21,UiFactory.Accent,TextAnchor.MiddleCenter);
@@ -88,18 +90,19 @@ namespace XanaduYonder.Runtime.Minesweeper
         {
             var page=UiFactory.Rect(root,"Minesweeper selection",0,0,720,1320); UiFactory.Stretch(page); selectionRoot=page.gameObject;
             var nav=UiFactory.Band(page,"Selection navigation",0,92,0);
-            UiFactory.NavigationButton(nav, UiIconKind.Home, returnLobby);
+            var slots = ContentColumn.Navigation();
+            UiFactory.NavigationButton(nav, UiIconKind.Home, returnLobby, slots);
             UiFactory.Label(nav,"XANADU / YONDER",210,34,300,58,19,UiFactory.Muted,TextAnchor.MiddleCenter);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, Settings);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, Settings, slots);
             var heading=UiFactory.Band(page,"Selection heading",112,130,.05f);
-            UiFactory.Label(heading,"扫雷",36,0,300,80,52,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
+            UiFactory.Label(heading,"扫雷",ContentColumn.Inset,0,300,80,52,UiFactory.Ink,TextAnchor.MiddleLeft,FontStyle.Bold);
             UiFactory.Label(heading,"从数字出发，找到安全的每一步。",36,82,648,46,24,UiFactory.Muted);
             for(int d=0;d<3;d++)
             {
                 int index=d; var spec=MinesweeperRules.Get(d);
                 var band=UiFactory.Band(page,"Difficulty card band "+d,274+d*286,266,.2f+d*.23f);
-                var card=UiFactory.Panel(band,"Difficulty card "+d,36,0,648,266,UiFactory.Hex("E7EDE4"));
+                var card=UiFactory.Panel(band,"Difficulty card "+d,ContentColumn.Inset,0,ContentColumn.Width,266,UiFactory.Hex("E7EDE4"));
                 difficulties[d]=DialogUi.ActionButton(card.transform,spec.Name,24,14,160,58,()=>{profile.SelectedDifficulty=index;Save();RefreshSelection();});
                 difficulties[d].name="Difficulty "+d;
                 UiFactory.Label(card.transform,spec.Width+" × "+spec.Height+"  ·  "+spec.MineCount+" 雷",222,16,400,54,24,UiFactory.Ink,TextAnchor.MiddleRight);
@@ -138,7 +141,7 @@ namespace XanaduYonder.Runtime.Minesweeper
             var size=root.rect.size;
             if(!force&&size==lastLayoutSize) return;
             if(!force) CancelInput(); lastLayoutSize=size;
-            float height=Mathf.Max(1320,size.y), left=(size.x-648)/2;
+            float height=Mathf.Max(1320,size.y), left=(size.x-ContentColumn.Width)/2;
             float minimum=(float)MinesweeperControlLayout.TargetSize(DensityDpi(),PixelsPerDesignUnit());
             float controlsHeight=ApplyControlLayout(minimum);
             normalChrome.SetActive(!fullscreen); focusChrome.SetActive(fullscreen);
@@ -147,15 +150,18 @@ namespace XanaduYonder.Runtime.Minesweeper
             enterFullscreen.gameObject.SetActive(!fullscreen); exitFullscreen.gameObject.SetActive(fullscreen);
             float top=fullscreen?Mathf.Max(112,minimum+30):Mathf.Max(286,194+minimum+12);
             float toolbarTop=height-controlsHeight-96;
-            surface.anchoredPosition=new Vector2(left,-top); surface.sizeDelta=new Vector2(648,Mathf.Max(100,toolbarTop-22-top));
-            toolbar.anchoredPosition=new Vector2(36,-toolbarTop);
+            surface.anchoredPosition=new Vector2(left,-top); surface.sizeDelta=new Vector2(ContentColumn.Width,Mathf.Max(100,toolbarTop-22-top));
+            toolbar.anchoredPosition=new Vector2((size.x - toolbar.rect.width) / 2,-toolbarTop);
             hintBand.anchoredPosition=new Vector2(left,-(height-84));
             statusBand.anchoredPosition=new Vector2(left,-(height-42)); statusBand.gameObject.SetActive(fullscreen);
             if(viewport!=null) { viewport.SetLayout(surface.rect.width,surface.rect.height,BaseCellSize()); board.RenderView(viewport); }
         }
         private float ApplyControlLayout(float minimumTarget)
         {
-            var controls=MinesweeperControlLayout.Create(Math.Max(648,root.rect.width-72),minimumTarget);
+            // Use the board column unless the accessible two-row toolbar needs extra width.
+            double safeWidth = root.rect.width - 2 * ContentColumn.Inset;
+            double toolbarWidth = Math.Max(ContentColumn.Width, Math.Min(safeWidth, 4 * minimumTarget));
+            var controls=MinesweeperControlLayout.Create(toolbarWidth,minimumTarget);
             toolbar.sizeDelta=new Vector2((float)controls.Width,(float)controls.Height);
             SetControlBounds(enterFullscreen,controls.Fullscreen); SetControlBounds(exitFullscreen,controls.Fullscreen);
             SetControlBounds(revealButton,controls.Reveal); SetControlBounds(flagButton,controls.Flag);

@@ -24,7 +24,9 @@ SHEEP_SECTIONS = {"继续第二关", "继续无尽", "开始新的一局？", "�
 SHEEP_SIZES = {(720, 1320), (720, 1582)}
 SHORT_READING_ROUTES = {("FlappyBird", "结束这一局？"), ("Bakery", "抓大鹅 · 玩法说明"), ("Snake", "贪吃蛇玩法"),
                         ("Minesweeper", "扫雷玩法"), ("Sokoban", "推箱子玩法"), ("Sokoban", "切换关卡？"),
-                        ("Sokoban", "全部归位"), ("Sokoban", "重新开始这一关？")}
+                        ("Sokoban", "全部归位"), ("Sokoban", "重新开始这一关？"),
+                        ("Sudoku", "先处理红色数字"), ("Sudoku", "一步解题提示 · 已揭晓"),
+                        ("Sudoku", "一步解题提示 · 逻辑提示"), ("Sudoku", "一步解题提示 · 直接提示")}
 
 # Migrated production routes are pinned by the same identities as the render inventory. A widget
 # receives credit only if its actual text/hit target belongs to an instance of the shared component.
@@ -50,7 +52,7 @@ ACTION_ROUTES = {
                   "合作过关！", "满载而归！", "开始新的挑战？", "进度文件无法读取", "重试本关？", "更多选项"},
     "Zuma": {"关卡完成", "已暂停", "本局结束", "继续上次的对局？", "开始新的一局？", "存档读取失败", "重建存档？"},
     "Dino": {"准备出发", "已暂停", "新纪录！", "这一局，很精彩", "等待恢复游戏窗口", "请调整游戏窗口", "Dino · 找到奔跑的节奏",
-             "结束本局并更换方向？", "结束本局并返回大厅？", "结束本局并返回选择？", "重新开始这一局？"},
+             "结束本局并更换方向？", "结束本局并返回大厅？", "结束本局并返回选择？", "重新开始这一局？", "离开前保存失败"},
     "Sudoku": {"已暂停", "恭喜通关", "本局操作", "本局结束", "一步解题提示 · 已揭晓", "一步解题提示 · 直接提示", "一步解题提示 · 逻辑提示",
                "先处理红色数字", "开启快速输入", "提示已用完", "数独玩法", "显示这一格的答案？", "暂时未能生成提示",
                "替换这个难度的对局？", "查看一步解题帮助", "正在推导下一步", "重新开始这一局？ · 可见盘面", "重新开始这一局？ · 遮挡盘面"},
@@ -58,7 +60,7 @@ ACTION_ROUTES = {
     **{game: {"和棋", "棋局胜负", "开始新一局？", "棋局尚未保存"} for game in BOARDS},
 }
 ACTION_ROUTES["Chess"].add("选择升变棋子")
-METRIC_ROUTES = {"AircraftFire": {"历史成绩", "全部通关", "游戏结束"}, "GoldMiner": {"关卡目标"}, "Zuma": {"成绩明细"},
+METRIC_ROUTES = {"HappyBall": {"本局成绩"}, "Tetris": {"本局结束"}, "FlappyBird": {"飞得不错"}, "Idiom": {"本轮回顾"}, "AircraftFire": {"历史成绩", "全部通关", "游戏结束"}, "GoldMiner": {"关卡目标"}, "Zuma": {"成绩明细"},
                  "Snake": {"准备开始", "已暂停", "满盘通关", "关卡通关", "本章已完成", "本局结束"}}
 
 # These are real scope names in the rendered UGUI hierarchy. A missing sheet
@@ -70,6 +72,38 @@ CENTRAL_SCOPES = {"Dialog overlay", "Board modal backdrop", "Aircraft Records ov
                   "Flappy dialog overlay", "Gold Miner modal", "Gomoku dialog overlay", "LinkMatch dialog shade",
                   "Minesweeper dialog overlay", "SlidingPuzzle dialog overlay", "Snake dialog overlay",
                   "Sokoban dialog overlay", "Sudoku dialog overlay", "Tetris overlay", "Dialog input blocker", "Zuma help"}
+
+
+# Only decisions with an immediate consequence may interrupt the center of the game.
+# Keep this list independent of the documented target and of the actual UGUI hierarchy:
+# relabelling a reading window in the inventory cannot make the artwork pass.
+CENTRAL_DECISIONS = {
+    "Host": {"退出应用？"},
+    "2048": {"重新开始这一局？"},
+    "AircraftFire": {"重新开始经典模式"},
+    **{game: {"开始新一局？", "棋局尚未保存"} for game in BOARDS},
+    "Dino": {"请调整游戏窗口", "等待恢复游戏窗口", "结束本局并更换方向？", "结束本局并返回选择？",
+             "结束本局并返回大厅？", "重新开始这一局？", "离开前保存失败"},
+    "Feihualing": {"处理本地进度？", "开始新局？", "结束这局学习？", "这一句接不上？", "结束整场竞技？", "结束整场竞速？"},
+    "FlappyBird": {"结束这一局？"},
+    "GoldMiner": {"开始新的挑战？", "暂时无法继续", "返回大厅？", "返回模式选择？", "进度文件无法读取", "重试本关？"},
+    "Gomoku": {"同意悔棋吗？", "存档无法恢复", "进度尚未保存"},
+    "HappyBall": {"重新开始这一局？"},
+    "Idiom": {"保留旧档，重新开始？", "开始新的一局？", "恢复保存当前进度？"},
+    "Jump": {"重新开始这一局？"},
+    "LinkMatch": {"重新开始这一关？"},
+    "Minesweeper": {"开始新的随机棋盘？"},
+    "Sheep": {"重新开始本关？", "重新开始无尽挑战？"},
+    "SlidingPuzzle": {"重新开始", "重玩本关？"},
+    "Snake": {"关闭四边相通？", "开启四边相通？", "重新开始？"},
+    "Sokoban": {"切换关卡？", "重新开始这一关？"},
+    "Sudoku": {"查看一步解题帮助", "显示这一格的答案？", "替换这个难度的对局？",
+               "重新开始这一局？ · 可见盘面", "重新开始这一局？ · 遮挡盘面"},
+    "Tetris": {"存档暂不可用", "存档需要处理", "重新开始？", "重置损坏存档？"},
+    "Watermelon": {"重新开始这一局？"},
+    "Zuma": {"存档读取失败", "开始新的一局？", "重建存档？"},
+}
+CENTRAL_DECISIONS["Chess"].add("选择升变棋子")
 
 
 def presentation_inventory():
@@ -85,7 +119,7 @@ def presentation_inventory():
             raise ValueError(f"Invalid dialog inventory row: {line}")
         kind = cells[1].strip()
         titles = re.findall(r"`([^`]+)`", cells[2])
-        if kind not in {"中央卡", "底部面板", "全屏阅读页", "全屏隐私页", "隐私中央卡", "场内遮罩"} or not titles:
+        if kind not in {"中央卡", "底部面板", "全屏隐私页", "隐私中央卡", "隐私底部面板", "场内遮罩"} or not titles:
             raise ValueError(f"Invalid dialog inventory row: {line}")
         for title in titles:
             key = owner[1], title
@@ -97,14 +131,14 @@ def presentation_inventory():
 
 def observed_presentation(entry):
     if entry["presentation"] == "sheet":
+        if entry["game"] == "Sudoku" and entry["scrimAlpha"] > .99:
+            return "隐私底部面板"
         return "底部面板"
     scope = entry["overlay"]
     if scope in ARENA_SCOPES:
         return "场内遮罩"
     if scope == "Army handoff opaque screen":
         return "全屏隐私页"
-    if scope == "Feihualing full poem":
-        return "全屏阅读页"
     if scope == "Sudoku dialog overlay" and entry["scrimAlpha"] > .99:
         return "隐私中央卡"
     if scope in CENTRAL_SCOPES:
@@ -118,6 +152,8 @@ def presentation_issue(entry, inventory):
     if expected is None:
         return "清册未登记 " + " / ".join(key)
     actual = observed_presentation(entry)
+    if actual in {"中央卡", "隐私中央卡"} and key[1] not in CENTRAL_DECISIONS.get(key[0], set()):
+        return f"{key[0]} / {key[1]} 没有需要立即决策的事项，不能使用中央卡"
     if actual != expected:
         return f"{key[0]} / {key[1]} 应为{expected}，实帧为{actual}"
     return None
@@ -169,7 +205,7 @@ def semantic_key(entry):
 
 
 RUNTIME = Path(__file__).resolve().parents[1] / "Assets/Scripts/Runtime"
-DIALOG_METHODS = (r"(?:CreateModal|CreateReadingModal|CreateSheet|Dialog|ShowDialog|OpenPanel|OpenDialog|"
+DIALOG_METHODS = (r"(?:CreateModal|CreateReadingModal|CreateSheet|Dialog|ShowDialog|ShowInformation|showInformation|OpenPanel|OpenDialog|"
                   r"BeginDialog|ShowMessageDialog|OpenSheet|OpenModal|OpenSheetPage|Confirm)")
 SOURCE_CALLS = re.compile(
     rf'\b{DIALOG_METHODS}\s*\(\s*"([^"\n]+)"\s*[,)]|'
@@ -333,6 +369,15 @@ def alignment_issues(entry):
 
     if title is None:
         return errors  # Label-only HUD covers still have an inventory of every rendered text/control.
+    if entry.get("overlay") in CENTRAL_SCOPES and not sheet:
+        decision_body = [item for item in prose if item.get("lines", 0) >= 2 and not item.get("sharedMetric") and
+                         not item.get("metricPart") and not item.get("readingArt") and
+                         (any(char in item["text"] for char in "。！？；，.!?;") or
+                          re.search(r"[^\W\d_]{6,}", item["text"]))]
+        if decision_body:
+            for item in (title, *decision_body):
+                need_left(item, "中央确认多行说明")
+            same_column("中央确认标题与多行说明", [title, *decision_body])
     # Numbered instructions use hanging indents. Match each leading number against
     # the adjacent paragraph in its row and validate both columns independently.
     markers = [label for label in labels if label["role"] == "label" and label["text"].isdigit() and label["width"] <= 45]
@@ -406,7 +451,7 @@ def reading_spacing(entry):
     labels = entry.get("alignmentLabels") or []
     heading = next((item for item in labels if item["role"] == "heading" and item["direct"]), None)
     texts = [item for item in labels if item["role"] in ("label", "section")]
-    if entry["presentation"] != "dialog" or not heading or len(texts) != 1:
+    if not heading or len(texts) != 1:
         return False, []
     body = texts[0]
     if (not body.get("plainReadingViewport") or body["familyId"] != heading["parentId"] or
@@ -695,8 +740,36 @@ def image_issues(path, entry, root, pixel_owners):
     return errors
 
 
+def interaction_fixture(entry):
+    suite, game, overlay, title = (entry[k] for k in ("suite", "game", "overlay", "window"))
+    if suite == "host-save-isolation":
+        return True  # This store-isolation suite creates inactive pages inside a synthetic host.
+    if suite in {"classic-boards-ui", "navigation-targets"}:
+        # A synthetic closing button is destroyed to exercise Unity's retired keyboard selection.
+        return (game, overlay, title) == ("BoardGame", "Host settings focus return", "完成")
+    if suite == "minigame-ui":
+        if (game, overlay, title) in {("Outside tap fixture", "Check shade", "Check shade"),
+                                     ("Lobby", "Late-bound scrim", "点击范围检查")}:
+            return True
+        return game == "Fixture canvas" and overlay == "Dialog overlay" and title in {
+            "提示", "说明", "确认操作？", "普通确认", "点击范围检查"}
+    if suite == "idiom-ui" and overlay == "Dialog overlay":
+        return ((game == "UI fixture canvas" and title in {"点击范围检查", "普通确认"}) or
+                (game == "Idiom" and title in {"真实外侧点击", "真实成语弹窗"}))
+    return False
+
+
 def review(root):
     pictures = {}
+    backdrop_returns = defaultdict(set)
+    for manifest in sorted(root.glob("*/outside.jsonl")):
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            event = json.loads(line)
+            if interaction_fixture(event):
+                continue
+            if not event.get("section"):
+                raise ValueError(f"Backdrop return without a destination in {manifest}")
+            backdrop_returns[semantic_key(event)].add(event["section"])
     observed = set()
     observed_roles = set()
     diagnostics = set()
@@ -705,14 +778,15 @@ def review(root):
         for line in manifest.read_text(encoding="utf-8").splitlines():
             entry = json.loads(line)
             key = tuple(entry[k] for k in ("suite", "game", "overlay", "window", "presentation"))
-            # Tetris constructs its reusable overlay with a blank title and a placeholder record
-            # before hiding it; every presented state subsequently sets its actual heading.
-            empty_tetris = entry["game"] == "Tetris" and entry["overlay"] == "Tetris overlay" and re.fullmatch(r"最高纪录\s*\d+", entry["window"])
+            # SetOverlay clears its reusable heading before deactivation. At that instant
+            # the old best-score field is the observer's only nonempty label.
+            empty_tetris = (entry["game"] == "Tetris" and entry["overlay"] == "Tetris overlay" and
+                            re.fullmatch(r"最高纪录(?:\s*\d+|暂不可读)", entry["window"]))
             empty_sheep = entry["game"] == "Sheep" and entry["overlay"] == "Round result backdrop" and entry["window"] == "重新开始"
             if not entry.get("png") and (empty_tetris or empty_sheep):
                 unpresented.add(key)
                 continue
-            if entry["suite"] == "host-save-isolation" or entry["game"] == "Outside tap fixture" or (entry["game"] == "Fixture canvas" and entry["window"] in ("提示", "说明")) or entry["window"] in ("真实外侧点击", "真实成语弹窗", "确认操作？", "普通确认", "点击范围检查"):
+            if interaction_fixture(entry):
                 diagnostics.add(key)
                 continue
             observed.add(key)
@@ -818,7 +892,15 @@ def review(root):
     missing_declared = [row["game"] + " / " + row["window"] + " (" + ", ".join(row["locations"]) + ")"
                         for row in declared if not row["verified"]]
     (root / "source-declarations.json").write_text(json.dumps(declared, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    summary = {"source_windows_required": len(declared), "source_windows_verified": len(declared) - len(missing_declared),
+    required_backdrops = {key for key, kind in inventory.items() if kind != "全屏隐私页"}
+    missing_backdrops = sorted(required_backdrops - backdrop_returns.keys())
+    sheep_destinations = {"入场选择保持打开，未发牌", "入场展开设置保持打开，未发牌", "返回大厅且未开启任何牌局"}
+    missing_sheep_destinations = sorted(sheep_destinations - backdrop_returns.get(SHEEP_MENU, set()))
+    summary = {"missing_sheep_backdrop_states": missing_sheep_destinations, "backdrop_states_checked": len(required_backdrops & backdrop_returns.keys()),
+               "backdrop_states_required": len(required_backdrops),
+               "backdrop_states": {" / ".join(key): sorted(destinations) for key, destinations in sorted(backdrop_returns.items())},
+               "missing_backdrop_state_evidence": [" / ".join(key) for key in missing_backdrops],
+               "source_windows_required": len(declared), "source_windows_verified": len(declared) - len(missing_declared),
                "inventory_windows_required": len(inventory), "inventory_windows_verified": len(inventory.keys() & roles),
                "presentation_role_counts": {kind: len(keys) for kind, keys in sorted(observed_layouts.items())},
                "missing_inventory_windows": missing_inventory, "unlisted_windows": unlisted, "presentation_errors": layout_errors,
@@ -864,11 +946,19 @@ def review(root):
         cards.extend("<li>" + escape(game + " · " + "、".join(windows)) + "</li>" for game, windows in owners.items())
         cards.append("</ul></details>")
     cards.append("<p>组件统计采自截图时最前窗口内已激活的控件。滚动面板的统计包含当前视口以外的行，分组在屏幕内的位置由对应实帧核对。</p>")
-    for title, rows in (("源码声明缺少的窗口", missing_declared), ("基线缺少的窗口", missing_known), ("未采到实帧", unrendered), ("四棋缺少的实帧", missing_board), ("羊模式面板缺少的分组", missing_sheep), ("清册缺少实帧", missing_inventory), ("已出现但未登记的窗口", unlisted), ("窗口形态不符", layout_errors), ("样式或文件异常", problems), ("文字对齐异常", alignment_failures), ("操作按钮布局异常", action_failures), ("正文排版异常", body_failures), ("采证缺少布局字段", measurement_failures), ("公共组件使用异常", component_failures), ("公共组件缺少实帧", adoption_gaps)):
+    for title, rows in (("源码声明缺少的窗口", missing_declared), ("基线缺少的窗口", missing_known), ("未采到实帧", unrendered), ("四棋缺少的实帧", missing_board), ("羊模式面板缺少的分组", missing_sheep), ("羊模式面板缺少的外点状态", missing_sheep_destinations), ("清册缺少实帧", missing_inventory), ("已出现但未登记的窗口", unlisted), ("窗口形态不符", layout_errors), ("样式或文件异常", problems), ("文字对齐异常", alignment_failures), ("操作按钮布局异常", action_failures), ("正文排版异常", body_failures), ("采证缺少布局字段", measurement_failures), ("公共组件使用异常", component_failures), ("公共组件缺少实帧", adoption_gaps)):
         if rows:
             cards.append(f"<details><summary>{title} · {len(rows)}</summary><ul>")
             cards.extend("<li>" + escape(row) + "</li>" for row in rows)
             cards.append("</ul></details>")
+    cards.append(f"<details><summary>实测蒙层点按与关闭后状态 · {summary['backdrop_states_checked']} / {len(required_backdrops)}</summary><ul>")
+    cards.extend("<li>" + escape(game + " / " + role + " → " + "、".join(sorted(destinations))) + "</li>"
+                 for (game, role), destinations in sorted(backdrop_returns.items()))
+    cards.append("</ul></details>")
+    if missing_backdrops:
+        cards.append("<details><summary>缺少逐窗点按后状态记录</summary><ul>")
+        cards.extend("<li>" + escape(" / ".join(key)) + "</li>" for key in missing_backdrops)
+        cards.append("</ul></details>")
     for (suite, game), entries in sorted(evidence.items()):
         cards.append(f"<h2>{escape(game)} <small>{escape(suite)}</small></h2><section>")
         for entry, path in entries:
@@ -887,9 +977,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--require-complete", action="store_true", help="also require a real frame for every observed window and board setting")
+    parser.add_argument("--require-backdrop-states", action="store_true",
+                        help="require an actual scrim press/release and a verified destination for each dismissible role")
     args = parser.parse_args()
     result = review(args.directory.resolve())
-    return bool(result["unlisted_windows"] or result["alignment_errors"] or result["action_geometry_errors"] or
+    return bool((args.require_backdrop_states and (result["missing_backdrop_state_evidence"] or result["missing_sheep_backdrop_states"])) or
+                result["unlisted_windows"] or result["alignment_errors"] or result["action_geometry_errors"] or
                 result["body_style_errors"] or result["short_reading_spacing_errors"] or result["component_adoption_errors"] or result["missing_layout_measurements"] or result["presentation_errors"] or result["style_or_image_errors"] or
                 result["missing_known_windows"] or (args.require_complete and
                 (result["missing_board_settings"] or result["missing_sheep_menu_sections"] or result["missing_inventory_windows"] or result["missing_component_windows"] or result["missing_short_reading_windows"] or

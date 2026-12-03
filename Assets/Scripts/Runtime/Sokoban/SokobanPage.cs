@@ -81,7 +81,8 @@ namespace XanaduYonder.Runtime.Sokoban
         public void HandleSystemBack(Func<bool> confirmExit)
         {
             if(dialog!=null) { dismissDialog?.Invoke(); return; }
-            if(isEntry) { if(confirmExit==null||confirmExit()) Home(); } else ShowLevels();
+            if (!isEntry && confirmExit == null) { ShowLevels(); return; }
+            BackExitConfirmation.Navigate(confirmExit, Home, isEntry ? null : (Action)ShowEntry);
         }
         private void Home() { CancelInput(); feedback.Stop(); Save(); returnLobby(); }
         internal void StartLevel(string levelId,bool fresh=false)

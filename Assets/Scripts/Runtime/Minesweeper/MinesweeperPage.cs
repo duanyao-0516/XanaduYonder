@@ -103,7 +103,7 @@ namespace XanaduYonder.Runtime.Minesweeper
             if(dialog!=null) { dismissDialog?.Invoke(); return; }
             if(!choosing&&viewport!=null&&viewport.IsOverview) { CancelInput(); ExitOverview(); Save(); Refresh(); return; }
             if(!choosing&&fullscreen) { ToggleFullscreen(); return; }
-            if(!choosing) ReturnToSelection(); else if(confirmExit==null||confirmExit()) returnLobby();
+            BackExitConfirmation.Navigate(confirmExit, returnLobby, choosing ? null : (Action)ReturnToSelection);
         }
         private void ReturnToSelection()
         {
@@ -137,7 +137,7 @@ namespace XanaduYonder.Runtime.Minesweeper
         {
             var old=profile.GetSlot(difficulty);
             bool needsConfirm=old!=null&&(old.Board.State==MinesweeperState.Active||old.Board.State==MinesweeperState.Ready&&Array.Exists(old.Board.Flags,f=>f));
-            if(needsConfirm) ShowDialog("开始新的随机棋盘？","当前难度的对局会被替换。\n其他难度与最佳纪录保留。","开始新局",()=>StartGame(difficulty,true),"取消",()=>{});
+            if(needsConfirm) ShowDialog("开始新的随机棋盘？","当前难度的对局会被替换。\n其他难度与最佳纪录保留。","开始新局",()=>StartGame(difficulty,true),"取消",()=>{}, decision:true);
             else StartGame(difficulty,true);
         }
         private void ConfirmRestart() { if(session!=null) RequestNew(session.Game.GetSnapshot().Difficulty); }

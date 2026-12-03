@@ -42,7 +42,7 @@ def build(apk, sdk):
         run(tools / "aapt2", "link", "-o", tmp / "unsigned.apk", "--manifest", HERE / "AndroidManifest.xml",
             "-I", platform, tmp / "res.zip")
         run("javac", "-source", "8", "-target", "8", "-Xlint:-options", "-encoding", "UTF-8", "-cp", platform,
-            "-d", classes, HERE / "Reader.java")
+            "-d", classes, HERE / "Reader.java", HERE / "ToolbarReader.java", HERE / "InputProbe.java")
         run("jar", "cf", tmp / "reader.jar", "-C", classes, ".")
         run(tools / "d8", "--lib", platform, "--min-api", "26", "--output", dex, tmp / "reader.jar")
         with zipfile.ZipFile(tmp / "unsigned.apk", "a") as archive:

@@ -415,7 +415,8 @@ namespace XanaduYonder.EditorTools
         private static void CheckNavigation(Fixture f, PageFixture p)
         {
             var nav = Find(p.Root, "Snake navigation");
-            foreach (var pair in new[] { new KeyValuePair<UiIconKind, float>(UiIconKind.Home, 56), new KeyValuePair<UiIconKind, float>(UiIconKind.Book, 536), new KeyValuePair<UiIconKind, float>(UiIconKind.Settings, 606) })
+            GamePageColumnChecks.Aligned(Icon(nav, UiIconKind.Home).transform, Find(p.Root, "Snake board frame"), Icon(nav, UiIconKind.Settings).transform);
+            foreach (var pair in new[] { new KeyValuePair<UiIconKind, float>(UiIconKind.Home, 36), new KeyValuePair<UiIconKind, float>(UiIconKind.Book, 556), new KeyValuePair<UiIconKind, float>(UiIconKind.Settings, 626) })
             {
                 var button = Icon(nav, pair.Key);
                 var area = f.Bounds(button.GetComponent<RectTransform>());
@@ -625,19 +626,17 @@ namespace XanaduYonder.EditorTools
                 Require(dialog != null && TextFingerprint(dialog.transform).Contains("进度无法恢复"),
                     "A corrupt temporary save presents the production recovery warning");
                 f.Capture("corrupt-save-warning");
-                var shade = (RectTransform)dialog.transform;
-                f.Click(shade, new Vector2(0, shade.rect.height * .45f));
+                p.Outside("保留未开始的会话，返回准备面板", () => !Get<bool>(p.Page, "sessionStarted") &&
+                    TextFingerprint(Get<GameObject>(p.Page, "dialog").transform).Contains("准备开始"));
                 dialog = Get<GameObject>(p.Page, "dialog");
                 Require(dialog != null && TextFingerprint(dialog.transform).Contains("准备开始") &&
                     !Get<bool>(p.Page, "sessionStarted"), "Closing the first-load warning offers the new game without starting it");
                 f.Capture("prepare-after-unreadable-save");
-                shade = (RectTransform)dialog.transform;
-                f.Click(shade, new Vector2(0, shade.rect.height * .45f));
+                p.Outside("返回大厅，保留待开始会话", () => p.LobbyRequests == 1 && !Get<bool>(p.Page, "sessionStarted"));
                 Require(p.LobbyRequests == 1 && !Get<bool>(p.Page, "sessionStarted"),
                     "Closing the prepared game returns to the lobby without starting a session");
                 Invoke(p.Page, "Leave"); Invoke(p.Page, "Enter");
-                shade = (RectTransform)Get<GameObject>(p.Page, "dialog").transform;
-                f.Click(shade, new Vector2(0, shade.rect.height * .45f));
+                p.Outside("再次进入准备面板", () => TextFingerprint(Get<GameObject>(p.Page, "dialog").transform).Contains("准备开始"));
                 p.ClickDialog("开始游戏");
                 CheckImmediateCountdown(p, true, "Preparing then explicitly starting a new game");
                 Invoke(p.Page, "Leave"); Invoke(p.Page, "Enter");
@@ -815,7 +814,9 @@ namespace XanaduYonder.EditorTools
                 Invoke(p.Page,"CheckEndState");f.Capture(name+"-delay");CompleteResultDelay(p);
                 f.Capture(name+"-result");
                 string unchanged=JsonUtility.ToJson(p.Session.Game.GetSnapshot());
-                p.ClickDialog("查看最终局面");var results=p.Page.GetComponent<ResultPresentation>();results.Advance(0);
+                p.Outside("保留终局快照，回看同一局", () => Get<GameObject>(p.Page, "dialog") == null &&
+                    ResultPresentation.IsInspecting((MonoBehaviour)p.Page) && JsonUtility.ToJson(p.Session.Game.GetSnapshot()) == unchanged);
+                var results=p.Page.GetComponent<ResultPresentation>();results.Advance(0);
                 var reopen=p.Root.GetComponentsInChildren<Button>().Single(button=>button.name=="Reopen result");
                 f.Capture(name+"-inspect");CheckTerminalInspectionBounds(f,p,reopen,name);
                 Invoke(p.Page,"SetForeground",false);results.Advance(30f);
@@ -899,8 +900,8 @@ namespace XanaduYonder.EditorTools
             Require(lines.Contains(title) && lines.Contains(warning) && previous.Paused && rules.Boundary != target,
                 "Boundary confirmation names the actual change and whether a target slot will be replaced");
             f.Capture(shot + "-confirm");
-            var area = (RectTransform)dialog.transform;
-            f.Click(area, new Vector2(0, area.rect.height * .45f));
+            p.Outside("取消边界切换，留在原暂停局", () => ReferenceEquals(p.Session, previous) &&
+                previous.Game.TickCount == tick && previous.Paused && previous.Game.Rules.Boundary == rules.Boundary);
             Require(ReferenceEquals(p.Session, previous) && previous.Game.TickCount == tick && previous.Paused &&
                 Get<GameObject>(p.Page, "dialog").GetComponentsInChildren<Text>().Any(label => label.text == "已暂停"),
                 "Outside dismissal keeps the exact original board and its pause state");
@@ -933,7 +934,8 @@ namespace XanaduYonder.EditorTools
                 double elapsed = p.Session.ElapsedSeconds;
                 Require(p.Session.QueueDirection(SnakeDirection.Up), "Restart fixture includes an input awaiting its next tick");
                 f.Click(Find(p.Root, "Restart"));
-                p.ClickDialog("取消");
+                p.Outside("取消重开，保留蛇身、方向和分数", () => p.Session.SessionId == original && p.Session.Paused &&
+                    p.Session.Game.TickCount == tick && p.Session.Game.Body[0] == head && p.Session.Game.Score == score);
                 Require(p.Session.SessionId == original && p.Session.Paused && p.Session.CountdownSeconds == 0 &&
                     p.Session.Game.TickCount == tick && p.Session.Game.Body[0] == head && p.Session.Game.Score == score && p.Session.ElapsedSeconds == elapsed,
                     "Cancel restart preserves the same board and effective time while staying paused");
@@ -1009,7 +1011,7 @@ namespace XanaduYonder.EditorTools
                 string sessionId = p.Session.SessionId;
                 f.Click(Icon(Find(p.Root, "Snake navigation"), UiIconKind.Book).GetComponent<RectTransform>());
                 DialogTypographyChecks.CheckReadingCard(Get<GameObject>(p.Page, "dialog").transform);
-                p.ClickDialog("知道了");
+                p.Outside("原会话恢复倒计时", () => p.Session.SessionId == sessionId && p.Session.CountdownSeconds > 0);
                 CheckImmediateCountdown(p, false, "Help acknowledgement from play");
                 p.CompleteCountdown();
                 f.Click(Icon(Find(p.Root, "Snake navigation"), UiIconKind.Book).GetComponent<RectTransform>());
@@ -1022,11 +1024,11 @@ namespace XanaduYonder.EditorTools
                 CheckImmediateCountdown(p, false, "Help return from an interrupted countdown");
                 p.CompleteCountdown();
                 f.Click(Icon(Find(p.Root, "Snake navigation"), UiIconKind.Settings).GetComponent<RectTransform>());
-                p.CloseSettings();
+                p.Outside("返回原会话并开始倒计时", () => p.Session.SessionId == sessionId && p.Session.CountdownSeconds > 0);
                 CheckImmediateCountdown(p, false, "Settings completion from play");
                 p.CompleteCountdown();
                 f.Click(Get<Button>(p.Page, "modeButton").GetComponent<RectTransform>());
-                p.ClickDialog("取消");
+                p.Outside("取消玩法选择，恢复同一局", () => p.Session.SessionId == sessionId && p.Session.CountdownSeconds > 0);
                 CheckImmediateCountdown(p, false, "Mode selection cancellation from play");
                 p.CompleteCountdown();
                 Invoke(p.Page, "Suspend");
@@ -1039,7 +1041,7 @@ namespace XanaduYonder.EditorTools
                 p.CloseSettings();
                 Require(p.Session.Paused && p.Session.CountdownSeconds == 0 && Get<GameObject>(p.Page, "dialog") != null,
                     "Settings opened from a paused session does not start it");
-                Invoke(p.Page, "Back");
+                p.Outside("返回大厅并保留暂停的原局", () => p.LobbyRequests == 1 && p.Session.Paused && p.Session.SessionId == sessionId);
                 Require(p.LobbyRequests == 1 && p.Session.Paused && p.Session.SessionId == sessionId,
                     "Back from pause returns to the lobby while retaining the session");
             }
@@ -1097,7 +1099,9 @@ namespace XanaduYonder.EditorTools
                 CheckImmediateCountdown(p, false, "Mode menu outside dismissal");
                 p.CompleteCountdown();
                 f.Click(Get<Button>(p.Page, "modeButton").GetComponent<RectTransform>());
-                p.ClickDialog("障碍闯关"); p.ClickDialog("取消");
+                p.ClickDialog("障碍闯关");
+                p.Outside("返回玩法列表，保留原局", () => p.Session == original && original.Game.TickCount == tick &&
+                    TextFingerprint(Get<GameObject>(p.Page, "dialog").transform).Contains("选择玩法"));
                 Require(TextFingerprint(Get<GameObject>(p.Page, "dialog").transform).Contains("选择玩法"),
                     "Cancelling the first campaign preview returns to mode selection");
                 p.ClickDialog("取消");
@@ -1144,8 +1148,11 @@ namespace XanaduYonder.EditorTools
                     // Deliberately act before UGUI's 0.15-second old-list fade finishes.
                     if (useBack) Invoke(p.Page, "Back");
                     else { yield return null; p.ClickDialog("取消"); }
-                    foreach (var step in WaitForCondition(() => Get<GameObject>(p.Page, "dialog") == null && ((SnakeDropdown)picker).IsExpanded,
-                        "Preview returns to its visible level picker")) yield return step;
+                    foreach (var step in WaitForCondition(() =>
+                    {
+                        p.Advance(0);
+                        return Get<GameObject>(p.Page, "dialog") == null && ((SnakeDropdown)picker).IsExpanded;
+                    }, "Preview " + action + " returns to its visible level picker")) yield return step;
                     // This is a stability observation after the reopen, not a wait for
                     // completion: a late old Hide must not destroy the replacement list.
                     yield return new WaitForSecondsRealtime(.2f);
@@ -1331,6 +1338,9 @@ namespace XanaduYonder.EditorTools
                 // normal lifecycle and receive real EventSystem pointer events.
             }
 
+            public void Outside(string destination, Func<bool> verify) =>
+                DialogScreenshotAudit.TapBackdrop(Get<GameObject>(Page, "dialog").transform, destination, verify);
+
             public void CloseSettings()
             {
                 var dialog=Get<GameObject>(Page,"dialog");
@@ -1436,6 +1446,7 @@ namespace XanaduYonder.EditorTools
             }
 
             public void Flush() {
+                DialogSheetGeometryChecks.CompleteRetiredSheets(Root);
                 DialogSheetGeometryChecks.CompletePresentation(Root);
                 RenderCanvas();
             }

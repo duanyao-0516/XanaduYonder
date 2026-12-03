@@ -77,7 +77,9 @@ async function swipeUp(page, x, start, travel) {
   }
 }
 
-async function readingSheet(card, firstLine) {
+async function readingSheet(card, firstLine, {requireReadingHeader = false} = {}) {
+  await card.evaluate(node=>Promise.all(node.getAnimations().map(animation=>animation.finished)));
+  await card.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
   const metrics = await card.evaluate((node, selector) => {
     const heading=node.querySelector('h2'), text=node.querySelector(selector);
     function left(element) {
@@ -86,7 +88,18 @@ async function readingSheet(card, firstLine) {
       glyph.setStart(first,0);glyph.setEnd(first,1);return glyph.getBoundingClientRect().left;
     }
     const bounds=node.getBoundingClientRect(), css=getComputedStyle(node);
-    return {width:innerWidth,height:innerHeight,left:bounds.left,right:bounds.right,bottom:bounds.bottom,
+    const header=heading.closest('.xy-reading-header');
+    let close;
+    if (header) {
+      const scroller=header.nextElementSibling, button=header.querySelector('button');
+      const box=button.getBoundingClientRect(), headingBox=heading.getBoundingClientRect();
+      const icon=getComputedStyle(button,'::after');
+      close={overflow:scroller.scrollHeight>scroller.clientHeight+1, visible:box.width>0,
+        width:box.width,height:box.height, right:box.right-parseFloat(icon.insetInlineEnd)-scroller.getBoundingClientRect().right,
+        center:(box.top+box.bottom-headingBox.top-headingBox.bottom)/2,
+        iconSize:icon.width, iconRight:icon.insetInlineEnd};
+    }
+    return {close,width:innerWidth,height:innerHeight,left:bounds.left,right:bounds.right,bottom:bounds.bottom,
       top:bounds.top,radius:css.borderTopLeftRadius,base:css.borderBottomLeftRadius,
       titlePx:parseFloat(getComputedStyle(heading).fontSize),heading:left(heading),content:left(text)};
   },firstLine);
@@ -95,29 +108,39 @@ async function readingSheet(card, firstLine) {
   assert(metrics.top>=35 && metrics.radius==='20px' && metrics.base==='0px');
   assert.equal(metrics.titlePx,16);
   assert(Math.abs(metrics.heading-metrics.content)<=1,'reading title and first content share the leading edge');
+  if (requireReadingHeader) assert(metrics.close, "game guide requires the shared reading header");
+  if (metrics.close) {
+    const close=metrics.close;
+    assert.equal(close.visible,close.overflow,'show the header close button only for a scrolling guide');
+    if (close.visible) {
+      assert(close.width>=44 && close.height>=44);
+      assert(Math.abs(close.right)<=1 && Math.abs(close.center)<=1,'close icon and text column: '+JSON.stringify(close));
+      assert.equal(close.iconSize,'24px');
+    }
+  }
   return metrics;
 }
 // Resizing a WebGL game can leave the compositor one frame behind its DOM geometry.
 // Verify the pixels at both bottom corners before keeping a mobile sheet screenshot.
-async function captureSheet(card, destination) {
+async function captureSheet(card, destination, surfaceColor) {
   const fs=require('node:fs');
   const page=card.page();
   for (let attempt=0; attempt<8; attempt++) {
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const png=await page.screenshot();
-    const matches=await card.evaluate(async (element,data)=>{
+    const matches=await card.evaluate(async (element,{data,surfaceColor})=>{
       const bytes=Uint8Array.from(atob(data),ch=>ch.charCodeAt(0));
       const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
       const canvas=document.createElement('canvas');
       canvas.width=bitmap.width; canvas.height=bitmap.height;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0);
-      const expected=getComputedStyle(element).backgroundColor.match(/\d+/g).map(Number);
+      const expected=surfaceColor || getComputedStyle(element).backgroundColor.match(/\d+/g).map(Number);
       const ok=[2,bitmap.width-3].every(x=>{
         const pixel=ctx.getImageData(x,bitmap.height-3,1,1).data;
         return expected.slice(0,3).every((value,index)=>Math.abs(value-pixel[index])<=2);
       });
       bitmap.close();return ok;
-    },png.toString('base64'));
+    },{data:png.toString('base64'),surfaceColor});
     if (matches) {fs.writeFileSync(destination,png);return;}
   }
   throw new Error('Rendered sheet did not cover the bottom corners: '+destination);

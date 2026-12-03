@@ -113,9 +113,14 @@ namespace XanaduYonder.Runtime.AircraftFire
                 CloseDialog();
                 return;
             }
-            if (game == null) { if (confirmExit == null || confirmExit()) Exit(); return; }
-            if (dialogKind == DialogKind.Pause || dialogKind == DialogKind.Result) { ShowMenu(); return; }
-            PauseGame();
+            if (game == null) { BackExitConfirmation.Navigate(confirmExit, Exit); return; }
+            if (dialogKind == DialogKind.Pause || dialogKind == DialogKind.Result)
+            {
+                if (confirmExit == null) ShowMenu();
+                else BackExitConfirmation.Navigate(confirmExit, Exit);
+                return;
+            }
+            BackExitConfirmation.Navigate(confirmExit, Exit, PauseGame);
         }
         internal void PauseGame()
         {

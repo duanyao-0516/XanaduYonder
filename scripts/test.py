@@ -16,6 +16,7 @@ SCRIPTS = ROOT / "scripts"
 GROUPS = ("dotnet", "data", "platform", "unity", "interactive")
 EDITOR_CHECKS = {
     "bakery-basket-ui": ("BakeryBasketChecks.Run", "BAKERY_BASKET_CHECKS_PASS"),
+    "navigation-targets": ("ClassicBoardGamesUiChecks.RunNavigationTargets", "NAVIGATION_TARGETS_PASS"),
     "classic-boards-ui": ("ClassicBoardGamesUiChecks.Run", "CLASSIC_BOARD_GAMES_UI_CHECKS_PASS"),
     "feihualing-ui": ("FeihualingUiChecks.Run", "FEIHUALING_UI_CHECKS_PASS"),
     "host-save-isolation": ("MiniGameUiChecks.CheckHostSaveIsolation", "HOST_SAVE_ISOLATION_PASS"),

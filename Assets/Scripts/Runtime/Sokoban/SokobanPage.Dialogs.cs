@@ -13,14 +13,14 @@ namespace XanaduYonder.Runtime.Sokoban
         private void CloseDialog()
         {
             resizeReadingCard=null;
-            if(dialog!=null) { dialog.SetActive(false); dialog.transform.SetParent(null,false); Destroy(dialog); dialog=null; }
+            if(dialog!=null) { DialogSheetLayout.Release(dialog); dialog=null; }
             choosing=false; pickerBody=null; dismissDialog=null; if(!settingsBlocked) session?.SetBlocked(false);
         }
         private float ReadingCardScale()
         {
             return root.rect.width > root.rect.height ? Mathf.Min(Scale, root.rect.height / 220f) : Scale;
         }
-        private void ShowDialog(string title,string message,string primary,Action primaryAction,string secondary=null,Action secondaryAction=null,float height=325,string tertiary=null,Action tertiaryAction=null)
+        private void ShowDialog(string title,string message,string primary,Action primaryAction,string secondary=null,Action secondaryAction=null,float height=325,string tertiary=null,Action tertiaryAction=null, bool decision=false, bool rules=false)
         {
             CancelInput(); CloseDialog(); feedback.Stop(); session.SetBlocked(true); Save();
             var overlay = DialogUi.ModalOverlay(root, "Sokoban dialog overlay");
@@ -35,8 +35,12 @@ namespace XanaduYonder.Runtime.Sokoban
             var heading = UiFactory.Label(panel, title, 29*s, 0, 302*s, 31*s, Mathf.RoundToInt(22*s),
                 UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
             heading.name="Sokoban dialog title";
-            var close=ActionButton(panel,"Close dialog",0,9*s,44*s,44*s,()=>dismissDialog?.Invoke(),0,true);
-            UiFactory.Label(close.transform,"×",0,0,44*s,44*s,Mathf.RoundToInt(25*s),UiFactory.Ink,TextAnchor.MiddleCenter);
+            Button close = null;
+            if (!rules)
+            {
+                close = ActionButton(panel,"Close dialog",0,9*s,44*s,44*s,()=>dismissDialog?.Invoke(),0,true);
+                UiFactory.Label(close.transform,"×",0,0,44*s,44*s,Mathf.RoundToInt(25*s),UiFactory.Ink,TextAnchor.MiddleCenter);
+            }
             int fontSize = Mathf.RoundToInt(13*s);
             var body = DialogUi.ScrollText(panel, message, 29*s, 0, 302*s, height*s, fontSize);
             body.fontSize = fontSize;
@@ -63,11 +67,16 @@ namespace XanaduYonder.Runtime.Sokoban
                 float width = Mathf.Min((landscape ? 480 : 360)*s, root.rect.width/factor-32*s);
                 float limit = Mathf.Min(height*s, root.rect.height/factor-(landscape ? 24 : 64)*s);
                 float inner = width-58*s;
-                panel.localScale = Vector3.one*factor;
+                if (decision) panel.localScale = Vector3.one*factor;
+                else
+                {
+                    var available = DialogSheetLayout.ContentBounds(root.rect, root.rect, width, height*s, wide: true);
+                    limit = Mathf.Min(height*s, available.height * width / available.width);
+                }
                 panel.sizeDelta = new Vector2(width, limit);
                 heading.rectTransform.anchoredPosition = new Vector2(29*s,-(landscape ? 14 : 37)*s);
                 heading.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, inner);
-                ((RectTransform)close.transform).anchoredPosition = new Vector2(width-54*s,-9*s);
+                if (close != null) ((RectTransform)close.transform).anchoredPosition = new Vector2(width-54*s,-9*s);
                 viewportRect.anchoredPosition = new Vector2(29*s,-(landscape ? 58 : 88)*s);
                 viewportRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, inner);
                 body.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, inner);
@@ -76,16 +85,18 @@ namespace XanaduYonder.Runtime.Sokoban
             }
             resizeReadingCard = Resize;
             Resize();
+            if (!decision) DialogSheetLayout.Present(panel, wide: true);
             dismissDialog=()=>{ CloseDialog(); secondaryAction?.Invoke(); Refresh(); };
+            if (rules) DialogReadingHeader.Attach(panel, body, heading);
         }
         internal void ShowRules()
         {
-            ShowDialog("推箱子玩法","用方向盘、方向键或 WASD 移动。把全部木箱推到绿色标记上即可过关。一次只能推一个箱子，不能拉。\n\n棋盘始终完整显示，自动适配可用空间。卡住时，可以连续撤回，或重新开始这一关。\n\n关卡入口可以按章节挑选，也可以直接继续上次的搬运。游戏中点击关卡名可快速切换。\n\n走动计一步；推动同时计一步和一次推动。只保留一场进行中的尝试，切关前会确认。", "知道了",()=>{},null,null,440);
+            ShowDialog("推箱子玩法","用方向盘、方向键或 WASD 移动。把全部木箱推到绿色标记上即可过关。一次只能推一个箱子，不能拉。\n\n棋盘始终完整显示，自动适配可用空间。卡住时，可以连续撤回，或重新开始这一关。\n\n关卡入口可以按章节挑选，也可以直接继续上次的搬运。游戏中点击关卡名可快速切换。\n\n走动计一步；推动同时计一步和一次推动。只保留一场进行中的尝试，切关前会确认。", "知道了",()=>{},null,null,440,rules:true);
         }
         internal void ConfirmRestart()
         {
             if(!hasStarted||session==null||dialog!=null) return;
-            ShowDialog("重新开始这一关？","本次尝试的步数与撤回记录将清空。\n已完成关卡与个人最佳纪录会保留。","重新开始",Restart,"继续游戏",()=>{},275);
+            ShowDialog("重新开始这一关？","本次尝试的步数与撤回记录将清空。\n已完成关卡与个人最佳纪录会保留。","重新开始",Restart,"继续游戏",()=>{},275,decision:true);
         }
         internal void ShowLevels()
         {
@@ -177,7 +188,7 @@ namespace XanaduYonder.Runtime.Sokoban
             if(hasStarted&&session.Game.Moves>0&&!session.Game.Won&&id!=session.Game.Level.LevelId)
             {
                 bool fromEntry=isEntry; string chapter=pickerChapter;
-                ShowDialog("切换关卡？","只保留一场进行中的尝试。\n切换后，当前关的步数和撤回记录将丢弃；已完成关卡和个人最佳仍会保留。","切换关卡",()=>StartLevel(id,true),"取消",()=>{ if(!fromEntry) { pickerChapter=chapter??session.Game.Level.Chapter; BuildLevelPicker(); } },315);
+                ShowDialog("切换关卡？","只保留一场进行中的尝试。\n切换后，当前关的步数和撤回记录将丢弃；已完成关卡和个人最佳仍会保留。","切换关卡",()=>StartLevel(id,true),"取消",()=>{ if(!fromEntry) { pickerChapter=chapter??session.Game.Level.Chapter; BuildLevelPicker(); } },315,decision:true);
             }
             else StartLevel(id,true);
         }

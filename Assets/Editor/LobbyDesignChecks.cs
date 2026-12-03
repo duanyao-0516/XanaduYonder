@@ -495,7 +495,8 @@ namespace XanaduYonder.EditorTools
             Invoke(f.Host, "OnCutTheRopeReturned", CutTheRopeLauncher.OpenFailureMessage);
             Require(!FindCard(f.View.transform, "CutTheRope").GetComponent<Button>().IsInteractable() && Property(f.Host, "modal") != null,
                 "The native launch error takes input while it explains the failed launch");
-            Invoke(f.Host, "CloseModal");
+            DialogScreenshotAudit.TapBackdrop(((GameObject)Property(f.Host, "modal")).transform, "重新允许大厅入口",
+                () => FindCard(f.View.transform, "CutTheRope").GetComponent<Button>().IsInteractable());
             Require(FindCard(f.View.transform, "CutTheRope").GetComponent<Button>().IsInteractable(),
                 "Dismissing the launch error restores hall input");
             Invoke(f.Host, "ReleaseCutTheRopeLauncher");
@@ -783,6 +784,10 @@ namespace XanaduYonder.EditorTools
                 LobbyInputTestDriver.CheckGestures(f.Events, f.Camera, f.Scroll, card, f.Flush, Require);
             }
             f.Scroll.content.anchoredPosition = Vector2.zero; f.Flush(); f.Tap(trigger);
+            var previousMode = Property(f.View, "Mode");
+            DialogScreenshotAudit.TapBackdrop(Named(f.View.transform, "Display options overlay"), "保留原大厅展示模式",
+                () => !(bool)Property(f.View, "HasDisplayOptions") && Equals(Property(f.View, "Mode"), previousMode));
+            f.Tap(trigger);
             Invoke(f.Host, "HandleBack");
             DialogSheetGeometryChecks.CompleteDismissal(Named(f.View.transform, "Display options overlay"));
             Require(!(bool)Property(f.View, "HasDisplayOptions"), "Host Back closes display options before opening exit confirmation");

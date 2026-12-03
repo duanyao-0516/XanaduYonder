@@ -9,17 +9,20 @@ namespace XanaduYonder.Runtime.Snake
     internal sealed partial class SnakePage
     {
         private RectTransform ShowDialog(string title,string message,string primary,Action primaryAction,
-            string secondary=null,Action secondaryAction=null,string tertiary=null,Action tertiaryAction=null,float height=620,bool primaryEnabled=true,bool reading=false, bool preview=false, Action<DialogMetricTable> metrics=null)
+            string secondary=null,Action secondaryAction=null,string tertiary=null,Action tertiaryAction=null,float height=620,bool primaryEnabled=true,bool reading=false, bool preview=false, Action<DialogMetricTable> metrics=null, bool decision=false)
         {
-            var panel = OpenDialog(title, height, reading: reading || metrics != null);
+            var panel = OpenDialog(title, height, reading: !decision);
+            if (!decision) DialogSheetLayout.Present(panel);
             float actionSpace = tertiary != null ? 270 : secondary != null ? 182 : 94;
             float top = height - actionSpace - 8;
             var buttons = new DialogActionGroup(panel, 32, top, 532, 78, 12);
             var body = reading ? DialogUi.ScrollText(panel, message, 32, 116, 532, height - actionSpace - 132, 26) :
                 UiFactory.Label(panel, message, 32, 116, 532, height - actionSpace - 132, 26, UiFactory.Muted,
-                    metrics != null ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
+                    decision ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft);
             body.name = "Dialog message";
+            if (reading) DialogReadingHeader.Attach(panel, body);
             body.supportRichText = false;
+            if (decision) DialogTypography.AlignDecisionText(panel.GetComponentInChildren<Text>(true), body);
             var primaryButton=buttons.Add(primary,()=>{CloseDialog();primaryAction?.Invoke();},true);
             primaryButton.interactable=primaryEnabled;
             if(secondary!=null)buttons.Add(secondary,()=>{CloseDialog();secondaryAction?.Invoke();});
@@ -31,7 +34,11 @@ namespace XanaduYonder.Runtime.Snake
                 table.FitCard(110, buttons, body);
             }
             else if (reading) body.GetComponentInParent<DialogReadingArea>().FitCard(buttons, 24, 28);
-            else if (!preview) DialogCompactTextLayout.Fit(panel, new[] { body }, buttons);
+            else
+            {
+                if (preview) body.fontSize = 24;
+                DialogCompactTextLayout.Fit(panel, new[] { body }, buttons, preview ? 620 : 110);
+            }
             dismissDialog=()=>{CloseDialog();if(secondaryAction!=null)secondaryAction();else ShowPause();};
             return panel;
         }
@@ -57,7 +64,7 @@ namespace XanaduYonder.Runtime.Snake
         }
 
         private void CloseDialog()
-        { if(dialog!=null){dialog.SetActive(false);Destroy(dialog);dialog=null;}dismissDialog=null;dialogBackReturnsToLobby=false; }
+        { if(dialog!=null){DialogSheetLayout.Release(dialog);dialog=null;}dismissDialog=null;dialogBackReturnsToLobby=false; }
         private string RulesLabel()
         {
             var rules=session.Game.Rules;
@@ -89,7 +96,7 @@ namespace XanaduYonder.Runtime.Snake
         private void ConfirmRestart()
         {
             if(!Available)return;
-            ShowDialog("重新开始？","当前对局将结束。\n纪录和其他难度的进度会保留。","重新开始",RestartCurrent,"取消",ShowCurrentState);
+            ShowDialog("重新开始？","当前对局将结束。\n纪录和其他难度的进度会保留。","重新开始",RestartCurrent,"取消",ShowCurrentState,decision:true);
         }
         private void RestartCurrent()
         {
@@ -103,7 +110,7 @@ namespace XanaduYonder.Runtime.Snake
             var rules=session.Game.Rules;
             var next=rules.Boundary==SnakeBoundary.Wrap?SnakeBoundary.Solid:SnakeBoundary.Wrap;
             string warningText=profile.GetClassic(rules.Difficulty,next)==null?"切换边界后将重新开始。":"切换后会替换目标边界的已有对局。\n当前边界的进度和纪录会保留。";
-            ShowDialog(next==SnakeBoundary.Wrap?"开启四边相通？":"关闭四边相通？",warningText,"切换并重开",()=>StartClassic(rules.Difficulty,next,true),"取消",ShowCurrentState);
+            ShowDialog(next==SnakeBoundary.Wrap?"开启四边相通？":"关闭四边相通？",warningText,"切换并重开",()=>StartClassic(rules.Difficulty,next,true),"取消",ShowCurrentState,decision:true);
         }
         private void ChooseMode()
         {
@@ -160,9 +167,13 @@ namespace XanaduYonder.Runtime.Snake
         }
         private IEnumerator ReopenLevelDropdownAfterClose(Action after,int epoch,string sessionId)
         {
-            // UGUI destroys its fading list asynchronously; Show() ignores calls until it is gone.
-            while(levelDropdown.IsExpanded)yield return null;
-            if(!Available||dialog!=null||epoch!=interactionEpoch||session.SessionId!=sessionId)yield break;
+            // UGUI ignores Show until both the old list and the outgoing sheet have released input.
+            while (Available && dialog == null && epoch == interactionEpoch && session.SessionId == sessionId)
+            {
+                if (!levelDropdown.IsExpanded && !DialogSheetLayout.BlocksNavigation && levelDropdown.IsInteractable()) break;
+                yield return null;
+            }
+            if (!Available || dialog != null || epoch != interactionEpoch || session.SessionId != sessionId) yield break;
             returnFromDropdown=after??CaptureOverlayReturn();
             levelDropdown.Show();
         }
@@ -177,7 +188,6 @@ namespace XanaduYonder.Runtime.Snake
             var panel=ShowDialog((level+1).ToString("00")+" "+catalog.Name(level),description,
                 unlocked?(resumable?"继续关卡":"开始关卡"):"尚未解锁",unlocked?(Action)(()=>StartCampaign(level,!resumable)):ShowCurrentState,
                 "取消",after,null,null,1050,unlocked,preview:true);
-            var body=panel.Find("Dialog message").GetComponent<Text>();body.rectTransform.anchoredPosition=new Vector2(32,-660);body.rectTransform.sizeDelta=new Vector2(532,160);body.fontSize=24;
             var preview=CreateBoard(panel,"Campaign map preview",98,120,400,480);
             preview.raycastTarget=false;preview.Render(rules,new SnakeGame(rules,1u).GetSnapshot());
         }
@@ -246,11 +256,13 @@ namespace XanaduYonder.Runtime.Snake
             if(rules.Mode==SnakeMode.Campaign&&won)
             {
                 int next=profile.SelectedLevel+1;
-                if(next>=catalog.Count)ShowDialog("本章已完成",message,"重玩关卡",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),null,null,760, metrics: Scores);
-                else ShowDialog(title,message,"下一关",()=>StartCampaign(next,true),"重玩关卡",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),820, metrics: Scores);
+                if(next>=catalog.Count)ShowDialog("本章已完成",message,"重玩关卡",RestartCurrent,"查看最终局面",InspectResult,null,null,760, metrics: Scores);
+                else ShowDialog(title,message,"下一关",()=>StartCampaign(next,true),"重玩关卡",RestartCurrent,"查看最终局面",InspectResult,820, metrics: Scores);
             }
-            else ShowDialog(title,message,"再来一局",RestartCurrent,"查看最终局面",()=>ResultPresentation.For(this,root).Inspect(CloseDialog),null,null,full?820:660, metrics: Scores);
-            dismissDialog=()=>ResultPresentation.For(this,root).Inspect(CloseDialog);
+            else ShowDialog(title,message,"再来一局",RestartCurrent,"查看最终局面",InspectResult,null,null,full?820:660, metrics: Scores);
+            dismissDialog=InspectResult;
         }
+
+        private void InspectResult() => ResultPresentation.For(this, root).Inspect(CloseDialog);
     }
 }

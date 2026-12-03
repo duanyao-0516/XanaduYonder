@@ -29,6 +29,14 @@ namespace XanaduYonder.EditorTools
 
         static ClassicBoardGamesUiChecks() { EditorApplication.playModeStateChanged += StateChanged; }
 
+        private const string NavigationOnly = "Xanadu.ClassicBoardGamesUiChecks.NavigationOnly";
+
+        public static void RunNavigationTargets()
+        {
+            SessionState.SetBool(NavigationOnly, true);
+            Run();
+        }
+
         public static void Run()
         {
             SessionState.SetBool(Pending, true);
@@ -48,7 +56,9 @@ namespace XanaduYonder.EditorTools
             yield return null;
             var oldFont = UiFactory.Font;
             int exit = 0;
-            using (var checks = CheckBoards())
+            bool navigationOnly = SessionState.GetBool(NavigationOnly, false);
+            SessionState.SetBool(NavigationOnly, false);
+            using (var checks = navigationOnly ? CheckNavigationWindows() : CheckBoards())
             {
                 while (true)
                 {
@@ -63,9 +73,37 @@ namespace XanaduYonder.EditorTools
                     yield return checks.Current;
                 }
             }
-            if (exit == 0) Debug.Log("CLASSIC_BOARD_GAMES_UI_CHECKS_PASS " + assertions + " assertions");
+            if (exit == 0) Debug.Log((navigationOnly ? "NAVIGATION_TARGETS_PASS " : "CLASSIC_BOARD_GAMES_UI_CHECKS_PASS ") + assertions + " assertions");
             UiFactory.Font = oldFont;
             EditorApplication.Exit(exit);
+        }
+
+        private static IEnumerator<object> CheckNavigationWindows()
+        {
+            UiFactory.Font = Resources.Load<Font>("Fonts/NotoSansCJKsc-Regular");
+            foreach (var size in new[] { new Vector2Int(360, 720), new Vector2Int(320, 568), new Vector2Int(740, 328) })
+            {
+                using (var fixture = new Fixture(size))
+                {
+                    var page = (RectTransform)fixture.Page.transform;
+                    if (size.x > size.y)
+                    {
+                        // Unequal safe insets in physical window points.
+                        float scale = UiFactory.DesignWidth / size.x;
+                        page.offsetMin = new Vector2(24, 18) * scale;
+                        page.offsetMax = new Vector2(-8, -4) * scale;
+                    }
+                    fixture.Enter(BoardGameId.Chess, "EnterChess");
+                    var buttons = new[] { UiIconKind.Home, UiIconKind.Book, UiIconKind.Settings }.Select(fixture.Navigation).ToArray();
+                    fixture.CheckNavigationInput(buttons);
+                    fixture.Capture("navigation-targets-" + size.x + "x" + size.y);
+                    fixture.Click(buttons[1]);
+                    Require(fixture.HasLabel("玩法说明"), "Keyboard-focusable help opens on the same board.");
+                    fixture.TapOutsideSheet();
+                    Require(fixture.Page.Match != null && !fixture.HasLabel("玩法说明"), "Scrim returns to the same active game.");
+                }
+                yield return null;
+            }
         }
 
         private static IEnumerator<object> CheckBoards()
@@ -77,6 +115,8 @@ namespace XanaduYonder.EditorTools
                 fixture.CheckModalFocusAndFeedbackRetry();
             Require(BoardTutorial.Create(BoardGameId.Checkers).Length >= 6, "Checkers teaches transit, stopping, and the endgame in addition to opening moves.");
             CheckCompleteTutorials();
+            using (var reading = CheckRulesFocus())
+                while (reading.MoveNext()) yield return reading.Current;
             foreach (Vector2Int viewport in new[] { new Vector2Int(360, 720), new Vector2Int(320, 568) })
             {
                 foreach (var game in new[] { BoardGameId.Army, BoardGameId.Xiangqi, BoardGameId.Chess, BoardGameId.Checkers })
@@ -140,6 +180,42 @@ namespace XanaduYonder.EditorTools
                     }
                     previous = now;
                 }
+            }
+        }
+
+        private static IEnumerator<object> CheckRulesFocus()
+        {
+            using (var fixture = new Fixture(new Vector2Int(320, 568)))
+            {
+                fixture.Enter(BoardGameId.Chess, "EnterChess");
+                fixture.Click(fixture.Navigation(UiIconKind.Book));
+                var sheet = fixture.NamedRect("Board modal sheet").GetComponent<DialogSheetLayout>();
+                var scope = sheet.GetComponentInParent<DialogFocusScope>();
+                var close = fixture.Button("返回");
+                var scroll = sheet.GetComponentInChildren<ScrollRect>();
+                var title = sheet.Content.GetComponentsInChildren<Text>().Single(text => text.text == "玩法说明");
+                var events = EventSystem.current;
+                scope.SelectInitialControl(events);
+                yield return new WaitForSecondsRealtime(1.05f);
+                Require(events.currentSelectedGameObject == close.gameObject && scroll.verticalNormalizedPosition > .99f &&
+                    fixture.Bounds(scroll.viewport).Contains(fixture.Bounds(title.transform).center),
+                    "A touch-opened chess rule sheet still shows its heading after a second with its footer selected for Submit.");
+                fixture.Capture("chess-touch-rules-settled");
+                bool FooterVisible() => fixture.Bounds(scroll.viewport).Contains(fixture.Bounds(close.transform).center);
+                Require(!FooterVisible(), "The opening test has a footer below the fold.");
+                ExecuteEvents.Execute(close.gameObject, new AxisEventData(events) { moveDir = MoveDirection.Down }, ExecuteEvents.moveHandler);
+                Require(FooterVisible(), "A directional key reveals the footer even when its selection does not change.");
+                scroll.verticalNormalizedPosition = 1;
+                scope.StepFocus(false);
+                var shortcut = title.GetComponentInChildren<DialogMenuButton>();
+                Require(shortcut != null && events.currentSelectedGameObject == shortcut.gameObject &&
+                    fixture.Bounds(scroll.viewport).Contains(fixture.Bounds(shortcut.transform).center),
+                    "Tab reaches the visible header shortcut without changing the original default action.");
+                scope.StepFocus(false);
+                Require(FooterVisible(), "Tab reaches the footer again after the reading shortcut.");
+                scroll.verticalNormalizedPosition = 1;
+                scope.GetComponent<MenuAccessibility>().FocusNode(close);
+                Require(FooterVisible(), "A native accessibility focus on the footer reveals the requested control.");
             }
         }
 
@@ -428,8 +504,14 @@ namespace XanaduYonder.EditorTools
                 fixture.Click("回看棋盘");
                 fixture.CheckNoMatchFooter();
                 fixture.Click(fixture.Navigation(UiIconKind.Settings));
+                var settings = fixture.NamedRect("Board modal backdrop");
                 fixture.Click("查看结算");
-                Require(fixture.HasLabel("再来一局"), "The completed match reopens its result from Settings.");
+                Require(fixture.NamedRect("Board modal backdrop") == settings && fixture.HasLabel("收起结算") &&
+                    fixture.HasLabel("和棋") && fixture.HasLabel("复盘本局") && fixture.HasLabel("新一局"),
+                    "The completed result expands in the same Settings sheet, with replay and a new game still accessible.");
+                fixture.CaptureModal("chess-settings-result-expanded");
+                fixture.TapOutsideSheet();
+                Require(fixture.Page.Match.Terminal && !fixture.HasLabel("对局设置"), "Outside dismissal returns to the same finished chessboard.");
             }
         }
 
@@ -441,54 +523,58 @@ namespace XanaduYonder.EditorTools
             Require(!fixture.HasLabel("开始新一局") && !fixture.HasLabel("新手教程"), game + " lobby entry opens the board directly.");
             var icons = new[] { UiIconKind.Home, UiIconKind.Book, UiIconKind.Settings };
             var navigation = icons.Select(kind => fixture.Navigation(kind)).ToArray();
-            float[] sharedX = { 56, 536, 606 };
+            GamePageColumnChecks.Aligned(navigation[0].transform, fixture.NamedRect("Rounded board frame"),
+                navigation[2].transform, allowAspectFit: true);
+            float[] sharedX = { 24, 568, 638 };
             Rect pageBounds = fixture.Bounds(fixture.Page.transform);
             float scale = pageBounds.width / UiFactory.DesignWidth;
             for (int i = 0; i < navigation.Length; i++)
             {
                 Rect bounds = fixture.Bounds(navigation[i].transform);
                 Require(fixture.InViewport(bounds), game + " navigation is in the viewport: " + icons[i]);
-                Require(Mathf.Abs(bounds.xMin - pageBounds.xMin - sharedX[i] * scale) < .5f &&
+                Require((i == 1 || Mathf.Abs(bounds.xMin - pageBounds.xMin - sharedX[i] * scale) < .5f) &&
                     Mathf.Abs(pageBounds.yMax - bounds.yMax - 34 * scale) < .5f &&
                     Mathf.Abs(bounds.width - 58 * scale) < .5f && Mathf.Abs(bounds.height - 58 * scale) < .5f,
                     game + " uses the established game navigation geometry: " + icons[i]);
                 for (int j = 0; j < i; j++)
                     Require(!bounds.Overlaps(fixture.Bounds(navigation[j].transform)), game + " navigation controls do not overlap.");
             }
+            fixture.CheckNavigationInput(navigation);
             fixture.Click(navigation[1]);
             Require(fixture.HasLabel("玩法说明"), game + " Book opens the rules dialog.");
-            var reader = fixture.NamedRect("Board rules scroll").GetComponent<ScrollRect>();
-            var typography = reader.GetComponentInParent<DialogTypography>();
+            var rulesSheet = fixture.NamedRect("Board modal sheet").GetComponent<DialogSheetLayout>();
+            Require(rulesSheet != null, game + " uses the shared bottom sheet for its rules.");
+            var typography = rulesSheet.GetComponentInParent<DialogTypography>();
             foreach (float fontScale in new[] { 1f, 1.6f, 1f })
             {
                 typography.SetTextScale(fontScale);
                 Canvas.ForceUpdateCanvases();
                 Canvas.ForceUpdateCanvases();
                 Text previous = null;
-                foreach (RectTransform row in reader.content)
+                foreach (RectTransform row in rulesSheet.Content)
                 {
                     var label = row.GetComponent<Text>();
-                    if (label != null)
+                    if (label != null && label.fontStyle == FontStyle.Normal)
                     {
-                        Require(row.rect.height >= label.preferredHeight && row.rect.height <= label.preferredHeight + 4,
-                            game + " rules reserve the final rendered line height of each paragraph.");
-                        if (previous != null && previous.fontStyle == FontStyle.Normal && label.fontStyle == FontStyle.Normal)
+                        Require(row.rect.height + 1 >= label.preferredHeight, game + " rules reserve every rendered paragraph line.");
+                        if (previous != null && previous.fontStyle == FontStyle.Normal)
                         {
                             var prior = previous.rectTransform;
                             float gap = prior.anchoredPosition.y - row.anchoredPosition.y - prior.rect.height;
-                            Require(Mathf.Abs(gap - 17) < 1, game + " consecutive rules paragraphs retain one reading gap.");
+                            Require(Mathf.Abs(gap - 8) < 1, game + " consecutive rules paragraphs retain the sheet reading gap.");
                         }
                     }
                     previous = label;
                 }
-                if (reader.content.rect.height > reader.viewport.rect.height)
+                var scroll = rulesSheet.GetComponentInChildren<ScrollRect>();
+                if (scroll != null && scroll.enabled)
                 {
-                    reader.verticalNormalizedPosition = 0;
+                    scroll.verticalNormalizedPosition = 0;
                     Canvas.ForceUpdateCanvases();
-                    var last = (RectTransform)reader.content.GetChild(reader.content.childCount - 1);
-                    Require(fixture.Bounds(last).yMin >= fixture.Bounds(reader.viewport).yMin - 1,
-                        game + " rules scroll to the final paragraph at the selected text scale.");
-                    reader.verticalNormalizedPosition = 1;
+                    var last = fixture.Button("返回");
+                    Require(fixture.Bounds(last.transform).yMin >= fixture.Bounds(scroll.viewport).yMin - 1,
+                        game + " the complete rules and closing action are reachable at the selected text scale.");
+                    scroll.verticalNormalizedPosition = 1;
                 }
             }
             if (game == BoardGameId.Xiangqi)
@@ -497,19 +583,17 @@ namespace XanaduYonder.EditorTools
             if (game != BoardGameId.Checkers)
             {
                 Require(fixture.HasLabel("如何开始") && fixture.HasLabel("胜负与和棋"), game + " includes structured beginner rules.");
-                var scroll = fixture.NamedRect("Board rules scroll").GetComponent<ScrollRect>();
-                Require(scroll.vertical && scroll.content.rect.height > scroll.viewport.rect.height,
-                    "All beginner sections are reachable by scrolling.");
-                fixture.Capture(BoardCatalog.Id(game) + "-rules");
-                if (game == BoardGameId.Xiangqi)
-                {
-                    float y = -fixture.NamedRect("Xiangqi coordinate diagram").anchoredPosition.y;
-                    scroll.verticalNormalizedPosition = 1 - Mathf.Clamp01((y - 54) / (scroll.content.rect.height - scroll.viewport.rect.height));
-                    fixture.Capture("xiangqi-coordinate-diagram");
-                }
+            }
+            fixture.CaptureModal(BoardCatalog.Id(game) + "-rules");
+            if (game == BoardGameId.Xiangqi)
+            {
+                rulesSheet.Reveal(fixture.NamedRect("Xiangqi coordinate diagram"));
+                fixture.Capture("xiangqi-coordinate-diagram");
             }
             Require(!fixture.HasLabel("新手教程"), game + " tutorial is available only in Settings.");
-            fixture.Click("返回");
+            fixture.TapOutsideSheet();
+            Require(!fixture.HasLabel("玩法说明") && fixture.Page.Match == initialMatch && fixture.Surface() != null,
+                game + " dismissing rules returns to the original board.");
             fixture.Click(fixture.Navigation(UiIconKind.Settings));
             Require(fixture.HasLabel("对局设置"), game + " Settings opens the game settings dialog.");
             fixture.CheckSettingsOutside();
@@ -545,6 +629,11 @@ namespace XanaduYonder.EditorTools
                     "The first promotion tap previews the destination without a second footer action.");
                 fixture.Tap(56);
                 Require(fixture.HasLabel("选择升变棋子"), "Confirming the preview opens all promotion choices.");
+                var pawn = Visible(fixture.Surface(), 48);
+                fixture.TapOutsideCard();
+                Require(!fixture.HasLabel("选择升变棋子") && Visible(fixture.Surface(), 48).Kind == pawn.Kind &&
+                    Visible(fixture.Surface(), 56).Kind == 0, "Dismissing promotion leaves the pawn in its original square.");
+                fixture.Tap(48); fixture.Tap(56); fixture.Tap(56);
                 fixture.Click("后");
                 Require(Visible(fixture.Surface(), 56).Kind == 5 && fixture.HasLabel("下一节"), "The selected promotion piece completes the move.");
             }
@@ -782,6 +871,10 @@ namespace XanaduYonder.EditorTools
             CheckNavigation(fixture, BoardGameId.Checkers, "EnterChineseCheckers");
             fixture.Click("5 台");
             fixture.Click("开始对弈");
+            fixture.Click(fixture.Navigation(UiIconKind.Settings));
+            fixture.Click("暂停");
+            fixture.DismissPauseCover();
+            fixture.Click("继续对局");
             var match = fixture.Page.Match;
             Require(match != null && !match.Options.Local && match.Options.Seats == 6, "The five-computer option builds a six-seat match.");
             var checkers = match.Position as ChineseCheckersGame;
@@ -896,6 +989,10 @@ namespace XanaduYonder.EditorTools
             fixture.Click("暂停");
             fixture.CheckArmyPause();
             fixture.Capture("army-paused");
+            fixture.DismissPauseCover();
+            var privateBoard = fixture.Surface();
+            for (int point = 0; point < 60; point++)
+                Require(Visible(privateBoard, point).Kind <= 0, "Dismissing the Army pause explanation keeps both armies concealed.");
             fixture.Click("继续对局");
             Require(Visible(fixture.Surface(), greenFront).Kind > 0, "Continuing the pause restores the current player's ranks.");
             fixture.Click(fixture.Navigation(UiIconKind.Settings));
@@ -1063,6 +1160,78 @@ namespace XanaduYonder.EditorTools
 
             private void SetHost(string name, object value) => Field(typeof(AppController), name).SetValue(shell, value);
 
+            internal void CheckNavigationInput(Button[] buttons)
+            {
+                var frames = GamePageColumnChecks.NavigationTargets(buttons);
+                Rect safe = Bounds(Page.transform);
+                foreach (var hit in frames)
+                    Require(hit.xMin >= safe.xMin - .1f && hit.xMax <= safe.xMax + .1f && hit.yMin >= safe.yMin - .1f &&
+                        hit.yMax <= safe.yMax + .1f, "The full input frame stays within the actual page safe area.");
+                Debug.Log($"NAVIGATION_FRAME {renderTarget.width}x{renderTarget.height} safe={safe} hit=" + string.Join(" | ", frames.Select(r => r.ToString())));
+                var reader = buttons[0].GetComponentInParent<MenuAccessibility>();
+                var status = AssistiveSupport.screenReaderStatusOverride;
+                try
+                {
+                    AssistiveSupport.screenReaderStatusOverride = AssistiveSupport.ScreenReaderStatusOverride.ForceEnabled;
+                    reader.Refresh();
+                    var nodes = AssistiveSupport.activeHierarchy.rootNodes;
+                    for (int i = 0; i < buttons.Length; i++)
+                    {
+                        string label = buttons[i].GetComponent<MenuAccessibilityDetails>().Label;
+                        var node = nodes.Single(n => n.label == label);
+                        Require(node.isActive && node.role == AccessibilityRole.Button &&
+                            (node.frame.size - frames[i].size).sqrMagnitude < .01f &&
+                            Mathf.Abs(node.frame.yMin - (Screen.height - frames[i].yMax)) < .1f &&
+                            Mathf.Abs(node.frame.xMin - frames[i].xMin) < .1f, label + " announces the full hit rectangle.");
+                    }
+                    var originalName = buttons[0].GetComponent<MenuAccessibilityDetails>().Label;
+                    MenuAccessibilityDetails.Set(buttons[0], originalName, "当前章节", false);
+                    reader.Refresh();
+                    var updated = AssistiveSupport.activeHierarchy.rootNodes.Single(n => n.label == originalName);
+                    Require(updated.hint == "当前章节", "A reused accessible control exposes its updated hint.");
+                    MenuAccessibilityDetails.Set(buttons[0], originalName, "", false);
+                    reader.Refresh();
+                    Require(string.IsNullOrEmpty(updated.hint), "A reused accessible control clears a removed hint.");
+                    events.SetSelectedGameObject(null);
+                    reader.MoveToolbarFocus(false);
+                    var home = events.currentSelectedGameObject;
+                    reader.MoveToolbarFocus(false);
+                    var next = events.currentSelectedGameObject;
+                    reader.MoveToolbarFocus(true);
+                    Require(home == buttons[0].gameObject && next != null && home != next && events.currentSelectedGameObject == home,
+                        "Tab and reverse Tab reach separate toolbar actions and restore the previous one.");
+                    var homeRing = buttons[0].targetGraphic.GetComponent<Outline>();
+                    Require(homeRing != null && homeRing.enabled, "Keyboard focus draws an outline on its visible button.");
+                    buttons[0].GetComponent<GameNavigationTarget>().OnPointerDown(new PointerEventData(events));
+                    Require(!homeRing.enabled, "Touching an already selected button clears the keyboard-only outline.");
+                    reader.MoveToolbarFocus(false);
+                    reader.MoveToolbarFocus(true);
+                    // A host settings sheet blocks the whole game. Unity can retain
+                    // its selected child in EventSystem after that child is destroyed.
+                    var hostSettings = DialogUi.ModalOverlay((RectTransform)buttons[0].GetComponentInParent<Canvas>().rootCanvas.transform, "Host settings focus return");
+                    var closingAction = UiFactory.Button(hostSettings.transform, "完成", 0, 0, 180, 56, () => { });
+                    events.SetSelectedGameObject(closingAction.gameObject);
+                    hostSettings.gameObject.SetActive(false);
+                    events.SetSelectedGameObject(closingAction.gameObject);
+                    UnityEngine.Object.DestroyImmediate(hostSettings.gameObject);
+                    var toolbar = buttons[0].transform.parent.gameObject;
+                    if (!toolbar.TryGetComponent<CanvasGroup>(out var inputGuard)) inputGuard = toolbar.AddComponent<CanvasGroup>();
+                    inputGuard.interactable = false;
+                    reader.RestoreToolbarControl();
+                    Require(events.currentSelectedGameObject == null, "The closing settings guard still blocks keyboard submission.");
+                    inputGuard.interactable = true;
+                    reader.RestoreToolbarControl();
+                    Require(events.currentSelectedGameObject == home, "Returning from a destroyed host sheet restores the covered toolbar source.");
+                    var retired = new GameObject("Retired selection", typeof(RectTransform), typeof(Button));
+                    events.SetSelectedGameObject(retired);
+                    UnityEngine.Object.DestroyImmediate(retired);
+                    reader.MoveToolbarFocus(true);
+                    Require(events.currentSelectedGameObject == buttons[buttons.Length - 1].gameObject,
+                        "Reverse Tab with a destroyed selection reaches the last available toolbar control.");
+                }
+                finally { AssistiveSupport.screenReaderStatusOverride = status; }
+            }
+
             internal void CheckModalFocusAndFeedbackRetry()
             {
                 Enter(BoardGameId.Chess, "EnterChess");
@@ -1187,8 +1356,25 @@ namespace XanaduYonder.EditorTools
 
             internal void TapOutsideCard()
             {
-                var shade = NamedRect("Board modal backdrop");
-                Dispatch(shade, new Vector2(shade.rect.xMin + 8, shade.rect.yMax - 8));
+                CheckBoardBackdrop(NamedRect("Board modal backdrop"));
+            }
+
+            private void CheckBoardBackdrop(RectTransform shade)
+            {
+                var match = Page.Match;
+                int moves = match?.MoveCount ?? 0;
+                var position = match?.Position;
+                var pageType = typeof(BoardGamePage);
+                object screen = Field(pageType, "screen").GetValue(Page);
+                bool result = Field(pageType, "panel").GetValue(Page).ToString() == "Result";
+                int lesson = (int)Field(pageType, "lessonIndex").GetValue(Page);
+                var path = SavePath((BoardGameId)Field(pageType, "game").GetValue(Page));
+                string save = File.Exists(path) ? File.ReadAllText(path) : null;
+                DialogScreenshotAudit.TapBackdrop(shade, result ? "回看同一终局" : "返回原棋局、配置或课程", () =>
+                    !shade.gameObject.activeInHierarchy && Page.Match == match && (Page.Match?.MoveCount ?? 0) == moves &&
+                    Page.Match?.Position == position && Equals(Field(pageType, "screen").GetValue(Page), screen) &&
+                    (int)Field(pageType, "lessonIndex").GetValue(Page) == lesson &&
+                    (File.Exists(path) ? File.ReadAllText(path) : null) == save && (!result || ResultPresentation.IsInspecting(Page)));
             }
 
             internal void CheckUnsavedExit(BoardGameId game)
@@ -1279,7 +1465,7 @@ namespace XanaduYonder.EditorTools
                 CaptureModal(BoardCatalog.Id(match.Game) + (draw ? "-result-draw" : "-result-win"));
                 var position = match.Position;
                 int count = match.MoveCount;
-                TapOutsideCard();
+                TapOutsideSheet();
                 Require(Page.Match == match && Page.Match.Position == position && Page.Match.MoveCount == count &&
                     !HasLabel("回看棋盘") && ResultPresentation.IsInspecting(Page),
                     match.Game + " dismisses to the same terminal board without replacing or advancing it.");
@@ -1360,7 +1546,11 @@ namespace XanaduYonder.EditorTools
             {
                 var shade = NamedRect("Board action overlay");
                 DialogScreenshotAudit.CaptureCurrent(shade);
-                Dispatch(shade, new Vector2(shade.rect.xMin + 8, shade.rect.yMin + 8));
+                var match = Page.Match;
+                int moves = match.MoveCount;
+                string retainedAction = HasLabel("电脑暂时无法落子") ? "重试电脑落子" : "跳过本手";
+                DialogScreenshotAudit.TapBackdrop(shade, "保留当前回合和" + retainedAction, () =>
+                    Page.Match == match && match.MoveCount == moves && HasLabel(retainedAction) && !shade.gameObject.activeInHierarchy);
             }
 
             internal void CheckSettingsDirectory(BoardGameId game)
@@ -1486,7 +1676,10 @@ namespace XanaduYonder.EditorTools
             internal void DismissPauseCover()
             {
                 var cover = NamedRect("Paused chessboard");
-                Dispatch(cover, new Vector2(cover.rect.xMin + 8, cover.rect.yMax - 8));
+                var match = Page.Match;
+                int moves = match.MoveCount;
+                DialogScreenshotAudit.TapBackdrop(cover, "回看仍暂停的棋局", () =>
+                    !HasLabel("对局已暂停") && !Surface().raycastTarget && Page.Match == match && match.MoveCount == moves);
             }
 
             internal void CheckArmyPause()
@@ -1571,7 +1764,7 @@ namespace XanaduYonder.EditorTools
                 Require(!HasLabel("对局设置"), "An outside tap dismisses settings.");
             }
 
-            private void TapOutsideSheet()
+            internal void TapOutsideSheet()
             {
                 var shade = NamedRect("Board modal backdrop");
                 var surface = shade.GetComponentInChildren<DialogSheetLayout>();
@@ -1580,9 +1773,7 @@ namespace XanaduYonder.EditorTools
                 var panel = Bounds(surface.transform);
                 Require(Mathf.Abs(canvas.yMin - panel.yMin) < 1 && Mathf.Abs(canvas.width - panel.width) < 1,
                     "The background of board settings reaches both bottom corners.");
-                Dispatch(shade, new Vector2(shade.rect.center.x, shade.rect.yMax - 8));
-                Require(surface.IsDismissing, "An outside tap starts the sheet exit.");
-                FinishSheet();
+                CheckBoardBackdrop(shade);
             }
 
             private void ScrollIntoView(RectTransform target, bool align = false)

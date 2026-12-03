@@ -207,15 +207,14 @@
     state.layout();
     Laya.stage.on(Laya.Event.RESIZE, state, state.layout);
     formatCanvasDialog(paper);
-    animateAvatar(state, 1);
+    animateSheet(state, 1);
   }
-  function animateAvatar(state, target, done) {
+  function animateSheet(state, target, done) {
     cancelAnimationFrame(state.frame);
     const start = performance.now(), from = state.progress;
     const duration = XanaduDialogs.durationMs();
     function step(now) {
-      if (avatar !== state) return;
-      const t = duration ? Math.min(1, (now - start) / duration) : 1;
+      const t = duration ? Math.max(0, Math.min(1, (now - start) / duration)) : 1;
       const eased = state.closing ? t * t : 1 - (1 - t) ** 3;
       state.paint(from + (target - from) * eased);
       if (t < 1) state.frame = requestAnimationFrame(step);
@@ -229,7 +228,7 @@
     if (state.closing) return;
     state.closing = true;
     state.box.mouseEnabled = false;
-    animateAvatar(state, 0, () => {
+    animateSheet(state, 0, () => {
       state.box.mouseEnabled = true;
       done();
     });
@@ -240,5 +239,5 @@
     avatar.scene.closeBtn.event(Laya.Event.CLICK, new Laya.Event());
     return true;
   }
-  window.XanaduGameSettings = Object.freeze({showSettings,removeSettings,showAvatar,removeAvatar,dismissAvatar,back,formatCanvasDialog});
+  window.XanaduGameSettings = Object.freeze({showSettings,removeSettings,showAvatar,removeAvatar,dismissAvatar,back,formatCanvasDialog,animateSheet});
 })();

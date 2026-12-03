@@ -26,7 +26,7 @@ namespace XanaduYonder.EditorTools
             Require(Get<GameObject>(host, "modal") == null, "Cancel dismisses the real exit question");
 
             Invoke(host, "HandleBack");
-            fixture.Click(opener);
+            DialogScreenshotAudit.TapBackdrop(Get<GameObject>(host, "modal").transform, "取消退出，留在大厅", () => Get<GameObject>(host, "modal") == null);
             Require(Get<GameObject>(host, "modal") == null, "Tapping the exit scrim cancels without opening lobby settings");
             Invoke(host, "HandleBack");
             Invoke(host, "HandleBack");

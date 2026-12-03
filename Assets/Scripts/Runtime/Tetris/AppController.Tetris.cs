@@ -28,7 +28,7 @@ namespace XanaduYonder.Runtime
                     tetrisPage = root.gameObject.AddComponent<TetrisPage>();
                     tetrisPage.Initialize(root, ShowLobby, after => OpenSettings(after),
                         () => activePage == Page.Tetris && modal == null && !paused && focused,
-                        () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog);
+                        () => data.SoundEnabled, () => data.HapticsEnabled, feedback, SetStatus, ShowDialog, information: ShowRulesSheet);
                     tetrisPage.Changed += RefreshTetrisRecord;
                 }
                 catch (Exception error)

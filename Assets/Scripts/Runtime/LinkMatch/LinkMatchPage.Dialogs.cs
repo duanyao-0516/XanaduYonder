@@ -21,7 +21,7 @@ namespace XanaduYonder.Runtime.LinkMatch
         }
         private void CloseDialog()
         {
-            if(dialog!=null){DialogFocusScope.ObserveVisible(dialog.transform);dialog.SetActive(false);Destroy(dialog);dialog=null;}dialogKind=null;
+            if(dialog!=null){DialogFocusScope.ObserveVisible(dialog.transform);DialogSheetLayout.Release(dialog);dialog=null;}dialogKind=null;
         }
         private void ShowDialog(string kind)
         {
@@ -40,9 +40,10 @@ namespace XanaduYonder.Runtime.LinkMatch
             var panel=Shape(shade.transform,"LinkMatch dialog",(root.rect.width-width)/2,(root.rect.height-height)/2,width,height,DialogCorners.Surface * .5f * s,DialogUi.Surface);
             panel.BorderWidth=s;panel.BorderColor=UiFactory.Hex("D9DFD0");
             panel.raycastTarget = true;
+            if (!restart) DialogSheetLayout.Present(panel.rectTransform);
             if(dialogKind=="patterns")
             {
-                UiFactory.Center(panel.rectTransform);
+
                 Label(panel.transform,"再选一些图案",24*s,24*s,width-48*s,38*s,22,UiFactory.Ink,TextAnchor.MiddleLeft);
                 var reason = Label(panel.transform,patternWarning,24*s,0,width-48*s,1,13,UiFactory.Muted,TextAnchor.MiddleLeft);
                 var actions = new DialogActionGroup(panel.transform, 24*s, 0, width-48*s, 46*s, fontSize: Mathf.RoundToInt(12*s), unitScale: .5f*s);
@@ -50,25 +51,27 @@ namespace XanaduYonder.Runtime.LinkMatch
                 DialogCompactTextLayout.Fit(panel.rectTransform, new[] { reason }, actions, 68*s, .5f*s);
                 return;
             }
-            if(help||dialogKind=="pause")
+            if(dialogKind=="pause")
             {
                 // Dismiss preserves the paused attempt; only the primary action resumes play.
                 var close=Button(panel.transform,"Dialog close",width-47*s,6*s,40*s,40*s,
-                    ()=>{if(dialogKind=="pause")ShowEntry();else Back();},0,Color.clear);
+                    ShowEntry,0,Color.clear);
                 Label(close.transform,"×",0,0,40*s,40*s,24,UiFactory.Hex("778672"),TextAnchor.MiddleCenter);
             }
-            float inner=width-48*s,y=31*s;bool center=result||dialogKind=="pause"||timeout;
-            var align=center?TextAnchor.MiddleCenter:TextAnchor.MiddleLeft;
+            float inner=width-48*s,y=31*s;
+            var align=TextAnchor.MiddleLeft;
             if(result) {Fruit(panel.transform,"Result fruit",session.Game.Level.Number==LinkMatchLevel.Count?10:0,(width-76*s)/2,y,76*s);y+=94*s;}
             string kicker=help?"一条路，两次转弯":session==null?"连连看":ModeName(session.Mode)+" · 第 "+session.Game.Level.Number.ToString("00")+" 关";
             Label(panel.transform,kicker,24*s,y,inner,15*s,10,UiFactory.Hex("859576"),align);y+=27*s;
             string title=help?"连连看玩法":restart?"重新开始这一关？":timeout?"时间到":result?(session.Game.Level.Number==LinkMatchLevel.Count?"第 "+session.Game.Level.Number.ToString("00")+" 关完成":"全部连起来了"):"歇一会儿";
-            Label(panel.transform,title,24*s,y,inner,34*s,23,UiFactory.Ink,align,FontStyle.Bold).name="LinkMatch dialog title";y+=47*s;
+            var heading = Label(panel.transform,title,24*s,y,inner,34*s,23,UiFactory.Ink,align,FontStyle.Bold);
+            heading.name="LinkMatch dialog title";y+=47*s;
             if(help)
             {
                 Fruit(panel.transform,"Help strawberry left",0,40*s,y,44*s);Fruit(panel.transform,"Help strawberry right",0,width-84*s,y,44*s);
                 var route=Symbol(panel.transform,"Help route",LinkMatchGraphicKind.Route,24*s,y,inner,63*s);route.Points=new[]{new Vector2(38*s,27*s),new Vector2(38*s,3*s),new Vector2(inner-38*s,3*s),new Vector2(inner-38*s,27*s)};route.Stroke=2.5f*s;route.color=UiFactory.Hex("729C51");y+=72*s;
-                Label(panel.transform,"点击两张相同图案。连线不穿过其他牌，最多转弯两次，就能配成一对。棋盘外圈也可以走。",24*s,y,inner,74*s,12,UiFactory.Muted);y+=86*s;
+                var instructions = Label(panel.transform,"点击两张相同图案。连线不穿过其他牌，最多转弯两次，就能配成一对。棋盘外圈也可以走。",24*s,y,inner,74*s,12,UiFactory.Muted);y+=86*s;
+                DialogReadingHeader.Attach(panel.rectTransform, instructions, heading);
                 var helpCard=Shape(panel.transform,"Help summary",24*s,y,inner,76*s,10*s,UiFactory.Hex("E7EDE1"));
                 Label(helpCard.transform,"配完所有图案就过关。轻松模式不限时；挑战模式需要在时间内完成。无路可连时会免费重新排列。",12*s,0,inner-24*s,76*s,12,UiFactory.Muted);y+=90*s;
                 DialogButton(panel.transform,"Dialog primary",isEntry?"明白了":"继续游戏",24*s,y,inner,()=>{if(isEntry){CloseDialog();RefreshBoard();}else ResumeGame();},true);

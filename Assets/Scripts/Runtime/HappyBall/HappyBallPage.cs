@@ -21,7 +21,7 @@ namespace XanaduYonder.Runtime.HappyBall
         private Action returnLobby;
         private Action<Action> openSettings;
         private Action<string> setStatus;
-        private Action<string, string, string, Action, string, Action> showDialog;
+        private Action<string, string, string, Action, string, Action> showDialog, showInformation;
         private bool visible, foreground = true, manuallyPaused = true, dirty, coverDismissed;
         private double accumulator, pendingRotation;
         private float sinceSave, lastPulse, deathFeedbackRemaining;
@@ -35,11 +35,12 @@ namespace XanaduYonder.Runtime.HappyBall
         public void Initialize(RectTransform root, Action lobby, Action<Action> settings, Func<bool> accepts,
             Func<bool> sound, Func<bool> haptics, GameFeedback sharedFeedback, Action<string> status,
             Action<string, string, string, Action, string, Action> dialog,
+            Action<string, string, string, Action, string, Action> information,
             HappyBallSaveStore storeOverride = null, HappyBallSaveData initialData = null)
         {
             returnLobby = lobby; openSettings = settings; acceptsInput = accepts;
             soundEnabled = sound; hapticsEnabled = haptics; feedback = sharedFeedback;
-            setStatus = status; showDialog = dialog;
+            setStatus = status; showDialog = dialog; showInformation = information;
             store = storeOverride ?? new HappyBallSaveStore(Application.persistentDataPath);
             data = initialData != null ? initialData.Copy() : store.Load(out loadWarning);
             if (data == null) data = new HappyBallSaveData { Game = new HappyBallGame(NewSeed()).GetSnapshot() };
@@ -91,6 +92,7 @@ namespace XanaduYonder.Runtime.HappyBall
         {
             foreground = value;
             if (!value && visible) { Suspend(); Save(); }
+            else if (visible) RefreshOverlay();
         }
 
         public void Resume()
@@ -105,8 +107,18 @@ namespace XanaduYonder.Runtime.HappyBall
 
         public void HandleSystemBack(Func<bool> confirmExit)
         {
-            if (IsRunning) { Suspend(); Save(); }
-            else if (confirmExit == null || confirmExit()) returnLobby();
+            if (confirmExit != null && resultSheet != null)
+            {
+                resultSheet.GetComponent<DialogOutsideTap>().Dismiss();
+                return;
+            }
+            BackExitConfirmation.Navigate(confirmExit, returnLobby, IsRunning ? (Action)PauseAndSave : null);
+        }
+
+        private void PauseAndSave()
+        {
+            Suspend();
+            Save();
         }
 
         private void TogglePause()
@@ -204,6 +216,7 @@ namespace XanaduYonder.Runtime.HappyBall
         {
             Suspend(); Save();
             showDialog("重新开始这一局？", "当前进度将被清空，最高纪录会保留。", "重新开始", Restart, "继续当前游戏", RefreshOverlay);
+            RefreshCoverVisibility();
         }
 
         private void Restart()
@@ -224,8 +237,9 @@ namespace XanaduYonder.Runtime.HappyBall
         private void ShowHelp()
         {
             Suspend(); Save();
-            showDialog("欢乐球球玩法", "左右拖动转塔，小球自动弹跳。\n黑色安全，普通碰红色结束。\n连落三层获得重击，可砸穿红板一次。\n黑色竖板会挡住旋转，跳高后可越过。",
+            showInformation("欢乐球球玩法", "左右拖动转塔，小球自动弹跳。\n黑色安全，普通碰红色结束。\n连落三层获得重击，可砸穿红板一次。\n黑色竖板会挡住旋转，跳高后可越过。",
                 "知道了", RefreshOverlay, null, null);
+            RefreshCoverVisibility();
         }
 
         public void Save()
@@ -249,7 +263,7 @@ namespace XanaduYonder.Runtime.HappyBall
             if (scoreText == null || game == null) return;
             scoreText.text = game.Score.ToString(CultureInfo.InvariantCulture);
             bestText.text = data.BestScore.ToString(CultureInfo.InvariantCulture);
-            if (pauseText != null) pauseText.text = game.GameOver && coverDismissed ? "结算" : IsRunning ? "暂停" : "继续";
+            if (pauseText != null) pauseText.text = game.GameOver ? "查看结算" : IsRunning ? "暂停" : "继续";
         }
 
         private void RefreshOverlay()
@@ -257,30 +271,55 @@ namespace XanaduYonder.Runtime.HappyBall
             if (pauseOverlay == null || data == null) return;
             bool over = game.GameOver;
             RefreshCoverVisibility();
-            overlayTitle.text = over ? "本局 " + game.Score : data.HasStarted ? "已暂停" : "准备好了";
-            overlayDetail.text = over ? "最高纪录 " + data.BestScore : "";
-            resumeText.text = over ? "再来一局" : data.HasStarted ? "继续游戏" : "开始游戏";
-            pauseText.text = over && coverDismissed ? "结算" : IsRunning ? "暂停" : "继续";
+            overlayTitle.text = data.HasStarted ? "已暂停" : "准备好了";
+            resumeText.text = data.HasStarted ? "继续游戏" : "开始游戏";
+            pauseText.text = over ? "查看结算" : IsRunning ? "暂停" : "继续";
             pauseButton.interactable = !over || coverDismissed;
             if (pauseOverlay.activeInHierarchy) DialogFocusScope.ObserveVisible(pauseOverlay.transform);
         }
 
         private void RefreshCoverVisibility()
         {
-            bool show = !coverDismissed && deathFeedbackRemaining <= 0 && (manuallyPaused || game.GameOver) && acceptsInput();
-            if (pauseOverlay.activeSelf != show) pauseOverlay.SetActive(show);
+            bool show = !coverDismissed && deathFeedbackRemaining <= 0 && acceptsInput();
+            bool pause = show && manuallyPaused && !game.GameOver;
+            if (pauseOverlay.activeSelf != pause) pauseOverlay.SetActive(pause);
+            if (!show || !visible || !foreground || !game.GameOver)
+            {
+                DialogScoreSheet.Close(ref resultSheet);
+                return;
+            }
+            if (resultSheet == null)
+            {
+                resultSheet = DialogScoreSheet.Open((RectTransform)transform, "HappyBall result sheet", "本局成绩", InspectResult, Save,
+                    metrics =>
+                    {
+                        metrics.Add("本局分数", game.Score.ToString(CultureInfo.InvariantCulture));
+                        metrics.Add("最高纪录", data.BestScore.ToString(CultureInfo.InvariantCulture));
+                    }, ("再来一局", Restart), ("查看最终局面", InspectResult), ("返回大厅", returnLobby));
+                RefreshError();
+            }
+        }
+
+        private void InspectResult()
+        {
+            coverDismissed = true;
+            RefreshOverlay();
         }
 
         private void RefreshError()
         {
             if (errorPanel == null) return;
-            var message = hostWarning ?? SaveError ?? loadWarning;
+            var message = SaveError ?? loadWarning;
+            if (!string.IsNullOrEmpty(hostWarning) && hostWarning != message)
+                message = string.IsNullOrEmpty(message) ? hostWarning : hostWarning + "\n" + message;
+            if (resultSheet != null) resultSheet.GetComponent<DialogScoreSheet>().SetWarning(message, SaveError != null);
             errorText.text = message ?? ""; errorPanel.SetActive(!string.IsNullOrEmpty(message));
         }
 
         private void OnDisable()
         {
             deathFeedbackRemaining = 0;
+            DialogScoreSheet.Close(ref resultSheet);
             input?.Cancel(); accumulator = pendingRotation = 0; audio?.Stop();
             if (visible) { manuallyPaused = true; if (dirty) Save(); }
         }

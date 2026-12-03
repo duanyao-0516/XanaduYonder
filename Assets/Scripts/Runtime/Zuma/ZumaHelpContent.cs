@@ -48,7 +48,7 @@ namespace XanaduYonder.Runtime.Zuma
             new ZumaHelpSection("金币", "金币会周期性出现在地图上。用弹珠射中可获得 500 分，同时消耗该发弹珠，并中断连续射击消除的 CHAIN 计数。金币出现约 10 秒后开始闪烁，再约 3 秒消失；看准球链空隙再射击，弹珠被球链挡住就无法击中后方金币。金币是本局得分奖励，不是商店货币。"),
             new ZumaHelpSection("计分与隧道", "普通消除每颗球 10 分。连续有效射击消除从第 5 次起有额外奖励；射空或插入后未消除会中断这段 CHAIN。自动回退形成的 COMBO 另有连锁奖励，两种统计不同。进入隧道的隐藏球暂时不能被命中，等它们重新露出再瞄准。"),
             new ZumaHelpSection("难度与时间", "难度同时改变颜色数、初始球数、推进速度、近终点缓速和分数门槛，并非只增加速度。Rabbit 适合先熟悉操作。YOUR TIME 记录有效游戏时间；ACE TIME 是本图本难度的参考成绩，有最佳时间时会使用该成绩，它不是失败倒计时。胜利后的收尾动画还会加分，最终成绩以结算页为准。"),
-            new ZumaHelpSection("暂停、续局与返回大厅", "MENU 或 Android 返回键可暂停；BACK TO GAME 继续。离开选关或返回大厅会保留当前对局，重新进入可选择 CONTINUE。后台回来先停在暂停页；新开局需确认替换未结束的对局。进度自动保存，意外终止可能回到最近一次成功保存处；出现“进度未保存”时请先解决存储问题。声音和触感与 Xanadu 的设置共用。")
+            new ZumaHelpSection("暂停、续局与返回大厅", "MENU 或 Android 返回键可暂停；BACK TO GAME 继续。离开选关或返回大厅会保留当前对局，重新进入可选择“继续对局”；选关页也可以点 PLAY 找回进度。后台回来先停在暂停页；新开局需确认替换未结束的对局。进度自动保存，意外终止可能回到最近一次成功保存处；出现“进度未保存”时请先解决存储问题。声音和触感与 Xanadu 的设置共用。")
         });
 
         public static IReadOnlyList<ZumaHelpDifficulty> Difficulties { get; } = Array.AsReadOnly(new[]
@@ -64,7 +64,7 @@ namespace XanaduYonder.Runtime.Zuma
             new ZumaHelpTerm("MAIN MENU", "返回大厅", "退出 Zuma 选关页，回到 Xanadu 竖屏大厅；未结束对局保留。"),
             new ZumaHelpTerm("BACK", "上一张 / 返回", "在选关页切换到上一张地图；在存档错误弹窗中则返回大厅。"),
             new ZumaHelpTerm("NEXT", "下一张", "在选关页切换到下一张地图。"),
-            new ZumaHelpTerm("PLAY", "开始游戏", "按当前地图和难度开局；已有未结束对局时会先请求确认替换。"),
+            new ZumaHelpTerm("PLAY", "开始游戏", "按当前地图和难度开局；已有进度时，可继续上局或确认开始新局。"),
             new ZumaHelpTerm("Rabbit", "兔子", "第一档难度，4 种颜色；可先用这一档熟悉游戏。"),
             new ZumaHelpTerm("Eagle", "雄鹰", "第二档难度，5 种颜色，更多初始球。"),
             new ZumaHelpTerm("Jaguar", "美洲豹", "第三档难度，6 种颜色，近终点不额外缓速。"),

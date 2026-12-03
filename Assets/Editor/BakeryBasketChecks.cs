@@ -213,6 +213,7 @@ namespace XanaduYonder.EditorTools
             bool foreground = true;
             var preferences = new BakeryPreferences { RandomOnEntry = false };
             page.Initialize(rect, () => { }, () => foreground, () => false, () => false, null, preferences, () => { }, () => { });
+            GamePageColumnChecks.Aligned(rect.Find("Bakery navigation/Home button"), rect.Find("Bakery play table/Bakery board"), rect.Find("Bakery navigation/Settings button"));
             foreach (var node in canvas.GetComponentsInChildren<Transform>()) node.gameObject.layer = 5;
             CheckPickingDepth();
             Require(BakeryThemeCatalog.All.All(theme => new[] { false, true }.All(tapered =>
@@ -312,8 +313,8 @@ namespace XanaduYonder.EditorTools
                     var modal = (GameObject)type.GetField("modal", members).GetValue(shell);
                     foreach (var child in modal.GetComponentsInChildren<Transform>()) child.gameObject.layer = canvas.gameObject.layer;
                     Require(modal.GetComponentsInChildren<Button>().Length > 0 &&
-                        (modal.GetComponentInChildren<DialogSheetLayout>() != null) == (method != "ShowBakeryHelp"),
-                        "Bakery routes use their shared dialog or bottom sheet.");
+                        modal.GetComponentInChildren<DialogSheetLayout>() != null,
+                        "Bakery rules and settings use the shared bottom sheet.");
                     if (method == "ShowBakeryHelp") DialogTypographyChecks.CheckReadingCard(modal.transform);
                     else
                     {
@@ -327,7 +328,8 @@ namespace XanaduYonder.EditorTools
                             "Selecting the current basket theme keeps the same settings sheet");
                     }
                     DialogScreenshotAudit.CaptureCurrent(modal.transform);
-                    Call("CloseModal");
+                    DialogScreenshotAudit.TapBackdrop(modal.transform, "回到当前抓大鹅场景",
+                        () => (GameObject)type.GetField("modal", members).GetValue(shell) == null);
                     Object.DestroyImmediate(modal);
                 }
             }

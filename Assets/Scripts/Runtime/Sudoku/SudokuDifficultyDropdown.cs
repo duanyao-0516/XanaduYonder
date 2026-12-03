@@ -10,6 +10,11 @@ namespace XanaduYonder.Runtime.Sudoku
         private GameObject expandedList;
         public Func<bool> CanOpen;
         public bool IsExpanded { get { return expandedList != null; } }
+        internal void HideIfExpanded()
+        {
+            // Dropdown.Hide also selects itself when no list was open.
+            if (IsExpanded) Hide();
+        }
         public override void OnPointerClick(PointerEventData eventData)
         {
             if (CanOpen != null && CanOpen()) base.OnPointerClick(eventData);

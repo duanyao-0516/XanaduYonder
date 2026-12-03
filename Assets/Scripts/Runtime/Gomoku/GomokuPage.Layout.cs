@@ -6,6 +6,7 @@ namespace XanaduYonder.Runtime.Gomoku
 {
     internal sealed partial class GomokuPage
     {
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 36);
         private Text modeInfo, turnText, moveText, hintText, confirmText;
         private readonly Text[] playerText = new Text[2];
         private readonly Image[] playerCards = new Image[2];
@@ -17,26 +18,27 @@ namespace XanaduYonder.Runtime.Gomoku
         {
             ResultPresentation.For(this, root).UseExistingReopenAction();
             var nav = UiFactory.Band(root, "Gomoku navigation", 0, 92, 0);
-            UiFactory.NavigationButton(nav, UiIconKind.Home, RequestLeave);
+            var slots = ContentColumn.Navigation();
+            UiFactory.NavigationButton(nav, UiIconKind.Home, RequestLeave, slots);
             UiFactory.Label(nav, "XANADU / YONDER", 226, 34, 278, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, Settings);
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, Settings, slots);
             var heading = UiFactory.Band(root, "Gomoku heading", 106, 78, .05f);
-            UiFactory.Label(heading, "五子棋", 56, 0, 300, 78, 48, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiFactory.Label(heading, "一黑一白，落子有声。", 346, 20, 318, 50, 22, UiFactory.Muted, TextAnchor.MiddleRight);
+            UiFactory.Label(heading, "五子棋", ContentColumn.Inset, 0, 300, 78, 48, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Label(heading, "一黑一白，落子有声。", 346, 20, ContentColumn.Right - 346, 50, 22, UiFactory.Muted, TextAnchor.MiddleRight);
             var modes = UiFactory.Band(root, "Gomoku modes", 194, 58, .12f);
-            aiMode = DialogUi.ActionButton(modes, "人机对战", 56, 0, 296, 58, () => SwitchMode(GomokuMode.HumanVsAi));
-            localMode = DialogUi.ActionButton(modes, "本地双人", 368, 0, 296, 58, () => SwitchMode(GomokuMode.Local));
+            aiMode = DialogUi.ActionButton(modes, "人机对战", ContentColumn.Inset, 0, 316, 58, () => SwitchMode(GomokuMode.HumanVsAi));
+            localMode = DialogUi.ActionButton(modes, "本地双人", 368, 0, 316, 58, () => SwitchMode(GomokuMode.Local));
             var meta = UiFactory.Band(root, "Gomoku options", 260, 44, .18f);
-            modeInfo = UiFactory.Label(meta, "", 56, 0, 608, 44, 21, UiFactory.Muted);
+            modeInfo = UiFactory.Label(meta, "", ContentColumn.Inset, 0, ContentColumn.Width, 44, 21, UiFactory.Muted);
             var players = UiFactory.Band(root, "Gomoku players", 312, 80, .24f);
             for (int i = 0; i < 2; i++)
             {
-                playerCards[i] = UiFactory.Panel(players, "Player " + (i + 1), 56 + 312 * i, 0, 296, 80, UiFactory.Hex("E7EDE4"));
-                playerText[i] = UiFactory.Label(playerCards[i].transform, "", 16, 8, 264, 64, 23, UiFactory.Ink, TextAnchor.MiddleCenter);
+                playerCards[i] = UiFactory.Panel(players, "Player " + (i + 1), ContentColumn.Inset + 332 * i, 0, 316, 80, UiFactory.Hex("E7EDE4"));
+                playerText[i] = UiFactory.Label(playerCards[i].transform, "", 16, 8, 284, 64, 23, UiFactory.Ink, TextAnchor.MiddleCenter);
             }
             var boardBand = UiFactory.Band(root, "Gomoku board band", 400, 648, .44f);
-            var surface = UiFactory.Panel(boardBand, "Gomoku board", 36, 0, 648, 648, UiFactory.Paper);
+            var surface = UiFactory.Panel(boardBand, "Gomoku board", ContentColumn.Inset, 0, ContentColumn.Width, ContentColumn.Width, UiFactory.Paper);
             surface.raycastTarget = true;
             board = new GomokuBoardView(surface.rectTransform); board.Selected += Select;
             var cover = UiFactory.Panel(surface.transform, "Paused board", 0, 0, 648, 648, UiFactory.Paper);
@@ -52,20 +54,20 @@ namespace XanaduYonder.Runtime.Gomoku
             UiFactory.Label(pauseContent, "对局已暂停", 8, 0, 552, 72, 34, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
             UiFactory.Label(pauseContent, "准备好后，点击下方继续对局。", 0, 84, 568, 64, 24, UiFactory.Muted, TextAnchor.MiddleCenter);
             var state = UiFactory.Band(root, "Gomoku state", 1052, 56, .66f);
-            turnText = UiFactory.Label(state, "", 56, 0, 408, 32, 23, UiFactory.Ink);
-            moveText = UiFactory.Label(state, "", 460, 0, 204, 32, 20, UiFactory.Muted, TextAnchor.MiddleRight);
-            hintText = UiFactory.Label(state, "", 56, 32, 608, 30, 18, UiFactory.Muted);
+            turnText = UiFactory.Label(state, "", ContentColumn.Inset, 0, 408, 32, 23, UiFactory.Ink);
+            moveText = UiFactory.Label(state, "", 460, 0, ContentColumn.Right - 460, 32, 20, UiFactory.Muted, TextAnchor.MiddleRight);
+            hintText = UiFactory.Label(state, "", ContentColumn.Inset, 32, ContentColumn.Width, 30, 18, UiFactory.Muted);
             var confirmation = UiFactory.Band(root, "Gomoku confirmation", 1122, 66, .82f);
-            confirmButton = UiFactory.Button(confirmation, "先选择交叉点", 56, 0, 430, 66, Confirm, true);
+            confirmButton = UiFactory.Button(confirmation, "先选择交叉点", ContentColumn.Inset, 0, 450, 66, Confirm, true);
             confirmText = confirmButton.GetComponentInChildren<Text>();
-            clearButton = UiFactory.Button(confirmation, "取消选择", 502, 0, 162, 66, ClearSelection);
+            clearButton = UiFactory.Button(confirmation, "取消选择", 502, 0, ContentColumn.Right - 502, 66, ClearSelection);
             clearButton.GetComponentInChildren<Text>().fontSize = 22;
             var actions = UiFactory.Band(root, "Gomoku actions", 1202, 62, 1);
-            undoButton = UiFactory.Button(actions, "悔棋", 56, 0, 192, 62, RequestUndo);
+            undoButton = UiFactory.Button(actions, "悔棋", ContentColumn.Inset, 0, 192, 62, RequestUndo);
             pauseButton = DialogUi.ActionButton(actions, "暂停", 264, 0, 192, 62, Pause);
-            DialogUi.ActionButton(actions, "新一局", 472, 0, 192, 62, () => { if (Allowed) ShowSetup(false); });
+            DialogUi.ActionButton(actions, "新一局", ContentColumn.Right - 192, 0, 192, 62, () => { if (Allowed) ShowSetup(false); });
             // Storage failures remain actionable without placing a second modal over the game.
-            retryButton = DialogUi.ActionButton(meta, "重试保存", 510, 0, 154, 44, RetrySave);
+            retryButton = DialogUi.ActionButton(meta, "重试保存", ContentColumn.Right - 154, 0, 154, 44, RetrySave);
             retryButton.GetComponentInChildren<Text>().fontSize = 19;
             Refresh();
         }

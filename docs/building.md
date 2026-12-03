@@ -22,7 +22,7 @@ iOS 入口完成的是 Unity 导出，后续仍需 Xcode 编译、签名和安�
 
 ## 平台内容
 
-下表是当前源码的大厅清单。构建版本由 [ProjectBuild](../Assets/Editor/ProjectBuild.cs) 定义，当前为 **0.9.8 / build 17**。已发布附件的内容和设备覆盖范围另见[发布记录](README.md#历史验证与发布)。
+下表是当前源码的大厅清单。构建版本由 [ProjectBuild](../Assets/Editor/ProjectBuild.cs) 定义，当前为 **1.0.0 / build 18**。已发布附件的内容和设备覆盖范围另见[发布记录](README.md#历史验证与发布)。
 
 | 内容 | Android | iOS |
 | --- | --- | --- |
@@ -76,4 +76,6 @@ python3 scripts/cut-the-rope/prepare-build-input.py --export-bundle artifacts/cu
 
 对照旧包与候选包的割绳子原画可运行 `python3 scripts/compare-cut-the-rope-art.py OLD.apk NEW.apk --report pixels.json`。每张 PNG 都要核对路径、尺寸和完整 RGBA 像素，透明区域也计入比较。
 
-Android 进程冷启动脚本面向独立的 1080×2400 测试设备。恢复大厅默认展示方式与系统默认字号，截取从首个数独卡片进入的选关页作为 `sudoku.png`。执行 `python3 scripts/measure-android-startup.py --serial SERIAL --reference sudoku.png --runs 7 --output startup.json`。每次先主动结束测试进程，再从 Android 启动事件计时到启动图撤走、大厅可接收输入。首进数独的时间包含 ADB 注入与首张匹配画面的采样开销。
+Android 冷启动脚本的默认点击坐标适用于 1080×2400。其他分辨率通过 `--tap X Y` 指向数独卡片，独立 ADB 服务可设置 `--adb-port`。恢复大厅默认展示方式与系统默认字号，截取从首个数独卡片进入的选关页作为 `sudoku.png`。执行 `python3 scripts/measure-android-startup.py --serial SERIAL --reference sudoku.png --runs 7 --output startup.json`。每次先主动结束测试进程，再从 Android 启动事件计时到启动图撤走、大厅可接收输入。首进数独的时间包含 ADB 注入与首张匹配画面的采样开销。
+
+数独选关、首次棋盘和割绳子原版菜单的实际操作步骤、指标与实帧见[进程冷启动与首次可操作验收](verification-first-play.md)。

@@ -20,7 +20,10 @@ namespace XanaduYonder.Runtime
         private AccessibilityHierarchy hierarchy;
         private Component focused;
         private Selectable pendingFocus;
+        private Selectable coveredToolbarControl;
+        private bool restoreToolbarControl;
         private float nextRefresh;
+        private bool toolbarOnly;
         private bool IsCurrent => open.Count > 0 && open[open.Count - 1] == this;
 
         internal static void Attach(GameObject owner)
@@ -28,14 +31,28 @@ namespace XanaduYonder.Runtime
             if (!owner.TryGetComponent<MenuAccessibility>(out _)) owner.AddComponent<MenuAccessibility>();
         }
 
+        internal static void AttachToolbar(GameObject owner)
+        {
+            if (owner.GetComponentInParent<MenuAccessibility>() != null) return;
+            owner.AddComponent<MenuAccessibility>().toolbarOnly = true;
+        }
+
         private void OnEnable()
         {
-            if (open.Count > 0)
+            // Background controls can rebuild while an overlay is still visible.
+            int index = GetComponent<DialogFocusScope>() == null
+                ? open.FindIndex(item => item.GetComponent<DialogFocusScope>() != null) : -1;
+            if (index < 0 && open.Count > 0)
             {
-                var covered = open[open.Count - 1].hierarchy;
-                if (covered != null && AssistiveSupport.activeHierarchy == covered) AssistiveSupport.activeHierarchy = null;
+                var covered = open[open.Count - 1];
+                var events = EventSystem.current;
+                var selected = events != null ? events.currentSelectedGameObject : null;
+                if (covered.toolbarOnly && selected != null && selected.transform.IsChildOf(covered.transform))
+                    covered.coveredToolbarControl = selected.GetComponent<Selectable>();
+                if (covered.hierarchy != null && AssistiveSupport.activeHierarchy == covered.hierarchy) AssistiveSupport.activeHierarchy = null;
             }
-            open.Add(this);
+            if (index < 0) open.Add(this);
+            else open.Insert(index, this);
             nextRefresh = 0;
         }
 
@@ -49,14 +66,65 @@ namespace XanaduYonder.Runtime
             nodes.Clear();
             hierarchy = null;
             pendingFocus = null;
-            if (wasCurrent && open.Count > 0) open[open.Count - 1].nextRefresh = 0;
+            coveredToolbarControl = null;
+            restoreToolbarControl = false;
+            if (wasCurrent && open.Count > 0)
+            {
+                var revealed = open[open.Count - 1];
+                revealed.restoreToolbarControl = revealed.coveredToolbarControl != null;
+                revealed.nextRefresh = 0;
+            }
         }
 
         private void LateUpdate()
         {
-            if (!IsCurrent || Time.unscaledTime < nextRefresh) return;
+            if (!IsCurrent) return;
+            RestoreToolbarControl();
+            if (toolbarOnly && Input.GetKeyDown(KeyCode.Tab)) MoveToolbarFocus(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            if (Time.unscaledTime < nextRefresh) return;
             nextRefresh = Time.unscaledTime + .2f;
             if (AssistiveSupport.isScreenReaderEnabled) Refresh();
+        }
+
+        // The shared settings sheet blocks the complete game subtree. Wait until
+        // CanvasGroup changes reach its Selectables before returning keyboard focus.
+        internal void RestoreToolbarControl()
+        {
+            if (!restoreToolbarControl) return;
+            var control = coveredToolbarControl;
+            var events = EventSystem.current;
+            if (events != null && (events.alreadySelecting || DialogSheetLayout.BlocksNavigation)) return;
+            if (control != null && control.isActiveAndEnabled && control.interactable && events != null)
+            {
+                var selected = events.currentSelectedGameObject;
+                if (selected == null || !selected.activeInHierarchy)
+                {
+                    // A CanvasGroup can release before UGUI updates the cached
+                    // IsInteractable value on its nested toolbar buttons.
+                    if (!control.IsInteractable()) return;
+                    events.SetSelectedGameObject(control.gameObject);
+                }
+                else if (selected.GetComponentInParent<DialogFocusScope>() != null) return;
+            }
+            restoreToolbarControl = false;
+            coveredToolbarControl = null;
+        }
+
+        internal void MoveToolbarFocus(bool reverse)
+        {
+            var events = EventSystem.current;
+            if (events == null || events.alreadySelecting) return;
+            var selected = events.currentSelectedGameObject;
+            if (selected != null && selected.TryGetComponent<InputField>(out _)) return;
+            GetComponentsInChildren(false, elements);
+            var controls = new List<Button>();
+            foreach (var rect in elements)
+                if (rect.TryGetComponent<GameNavigationTarget>(out _) &&
+                    rect.TryGetComponent<Button>(out var button) && button.IsInteractable()) controls.Add(button);
+            if (controls.Count == 0) return;
+            int current = controls.FindIndex(button => button.gameObject == selected);
+            int next = current < 0 ? (reverse ? controls.Count - 1 : 0) : (current + (reverse ? -1 : 1) + controls.Count) % controls.Count;
+            DialogMenuButton.SelectByKeyboard(controls[next], events);
         }
 
         internal void Refresh()
@@ -68,6 +136,7 @@ namespace XanaduYonder.Runtime
             readable.Clear();
             foreach (var element in elements)
             {
+                if (toolbarOnly && !element.TryGetComponent<GameNavigationTarget>(out _)) continue;
                 if (element.TryGetComponent<Button>(out var button)) readable.Add(button);
                 else if (element.TryGetComponent<InputField>(out var input)) readable.Add(input);
                 else if (element.TryGetComponent<Text>(out var text) && !string.IsNullOrWhiteSpace(text.text) &&
@@ -85,7 +154,7 @@ namespace XanaduYonder.Runtime
                 {
                     var node = hierarchy.AddNode("");
                     nodes.Add(node);
-                    node.focusChanged += (_, hasFocus) => { if (hasFocus && IsCurrent) focused = item; };
+                    node.focusChanged += (_, hasFocus) => { if (hasFocus) FocusNode(item); };
                     if (item is Selectable select) node.invoked += () => Activate(select);
                     node.dismissed += () => IsCurrent && TryGetComponent<DialogOutsideTap>(out var tap) && tap.Dismiss();
                     node.scrolled += direction => Scroll(item, direction);
@@ -98,7 +167,7 @@ namespace XanaduYonder.Runtime
                 var item = readable[i];
                 var node = nodes[i];
                 var rect = (RectTransform)item.transform;
-                var frame = VisibleFrame(rect);
+                var frame = VisibleFrame(rect.TryGetComponent<GameNavigationTarget>(out var target) && target.Hit != null ? target.Hit : rect);
                 bool visible = frame.width > 0 && frame.height > 0;
                 if (node.frame != frame || node.isActive != visible) moved = true;
                 node.frame = frame;
@@ -132,13 +201,15 @@ namespace XanaduYonder.Runtime
                         node.role = AccessibilityRole.Button;
                         if (menu != null && menu.Chosen == true) node.state |= AccessibilityState.Selected;
                         var note = rect.Find("Row description");
-                        if (note != null && note.TryGetComponent<Text>(out var description)) node.hint = Plain(description);
+                        string hint = note != null && note.TryGetComponent<Text>(out var description) ? Plain(description) : "";
+
                         if (item.TryGetComponent<MenuAccessibilityDetails>(out var details))
                         {
                             if (!string.IsNullOrEmpty(details.Label)) node.label = details.Label;
-                            if (!string.IsNullOrEmpty(details.Hint)) node.hint = details.Hint;
+                            if (!string.IsNullOrEmpty(details.Hint)) hint = details.Hint;
                             if (details.Selected) node.state |= AccessibilityState.Selected;
                         }
+                        node.hint = hint;
                     }
                 }
             }
@@ -155,6 +226,14 @@ namespace XanaduYonder.Runtime
                 }
             }
             else if (moved) AssistiveSupport.notificationDispatcher.SendLayoutChanged(null);
+        }
+
+        internal void FocusNode(Component item)
+        {
+            if (!IsCurrent || item == null || !item.transform.IsChildOf(transform)) return;
+            focused = item;
+            if (item is Selectable && item.transform is RectTransform rect)
+                rect.GetComponentInParent<DialogSheetLayout>()?.Reveal(rect);
         }
 
         internal void RestoreFocus(Selectable control)

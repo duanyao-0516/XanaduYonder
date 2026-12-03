@@ -10,6 +10,7 @@ namespace XanaduYonder.Runtime.Sudoku
 {
     internal sealed partial class SudokuPage : MonoBehaviour
     {
+        private static readonly GameContentColumn ContentColumn = new GameContentColumn(UiFactory.DesignWidth, 36);
         private const string QuickHelpSeenKey = "sudoku.quick-input-help-seen";
         private SudokuCatalog catalog;
         private SudokuSession session;
@@ -75,7 +76,7 @@ namespace XanaduYonder.Runtime.Sudoku
             // A board preview keeps rendering simple, but is never captured until explicitly started.
             if (saved == null) saved = profile.CreateGame(catalog.Get(selectedDifficulty, 1));
             session = new SudokuSession(saved, true);
-            BuildGame(); BuildSelection();
+            BuildSelection();
         }
 
         private static bool Matches(SudokuPuzzle a, SudokuPuzzle b)
@@ -90,15 +91,16 @@ namespace XanaduYonder.Runtime.Sudoku
             var page = UiFactory.Rect(root, "Sudoku game", 0, 0, 720, 1320); UiFactory.Stretch(page); gameRoot = page.gameObject;
             gameInput = gameRoot.AddComponent<CanvasGroup>();
             var nav = UiFactory.Band(page, "Navigation", 0, 92, 0);
-            UiFactory.NavigationButton(nav, UiIconKind.Back, ReturnToSelection);
-            UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart);
+            var slots = ContentColumn.Navigation();
+            UiFactory.NavigationButton(nav, UiIconKind.Back, ReturnToSelection, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Restart, ConfirmRestart, slots);
             var brand = UiFactory.Label(nav, "XANADU / YONDER", 210, 34, 300, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
             ResultPresentation.For(this, root).SetReopenSlot(
                 UiFactory.Rect(nav, "Result review slot", 244, 34, 232, 58), brand);
-            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules);
-            UiFactory.NavigationButton(nav, UiIconKind.Settings, () => { if (Interactive) { CancelHint(); CloseDialog(); openSettings(); } });
+            UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Settings, () => { if (Interactive) { CancelHint(); CloseDialog(); openSettings(); } }, slots);
             var heading = UiFactory.Band(page, "Heading", 108, 70, .03f);
-            UiFactory.Label(heading, "数独", 36, 0, 200, 70, 49, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiFactory.Label(heading, "数独", ContentColumn.Inset, 0, 200, 70, 49, UiFactory.Ink, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiFactory.Label(heading, "九宫之间，找到唯一。", 240, 10, 444, 58, 25, UiFactory.Muted, TextAnchor.MiddleRight);
             var stats = UiFactory.Band(page, "Progress", 194, 74, .12f);
             remainingText = UiFactory.Label(stats, "", 36, 0, 210, 36, 25, UiFactory.Ink);
@@ -107,7 +109,7 @@ namespace XanaduYonder.Runtime.Sudoku
             timerText = UiFactory.Label(stats, "", 480, 16, 126, 50, 25, UiFactory.Ink, TextAnchor.MiddleRight);
             pauseButton = UiFactory.Button(stats, "Ⅱ", 620, 10, 64, 58, Pause);
             var stage = UiFactory.Band(page, "Sudoku board band", 280, 648, .30f);
-            board = new SudokuBoardView(UiFactory.Rect(stage, "Sudoku board", 36, 0, 648, 648), Pick);
+            board = new SudokuBoardView(UiFactory.Rect(stage, "Sudoku board", ContentColumn.Inset, 0, 648, 648), Pick);
             var inputMode = UiFactory.Band(page, "Input mode", 946, 52, .61f);
             tipText = UiFactory.Label(inputMode, "", 36, 0, 460, 52, 20, UiFactory.Muted);
             tipText.resizeTextForBestFit = true; tipText.resizeTextMinSize = 16; tipText.resizeTextMaxSize = 20;
@@ -139,14 +141,14 @@ namespace XanaduYonder.Runtime.Sudoku
         public void Leave()
         {
             if (session == null) return;
-            difficultyDropdown.Hide();
+            difficultyDropdown.HideIfExpanded();
             CancelHint(); ClearFlash(); CloseDialog(); session.Pause(); Save(); visible = false; gameObject.SetActive(false);
         }
         public void SetForeground(bool foreground)
         {
             if (session == null) return;
             session.SetForeground(foreground);
-            if (!foreground) { difficultyDropdown.Hide(); CancelHint(); ClearFlash(); CloseDialog(); Save(); }
+            if (!foreground) { difficultyDropdown.HideIfExpanded(); CancelHint(); ClearFlash(); CloseDialog(); Save(); }
             if (visible && !choosing) { if (session.Paused) ShowPause(); else Refresh(); }
         }
         public void Save()
@@ -166,7 +168,7 @@ namespace XanaduYonder.Runtime.Sudoku
             if (visible)
             {
                 bool input = dialog == null && acceptsInput();
-                gameInput.interactable = input;
+                if (gameInput != null) gameInput.interactable = input;
                 selectionInput.interactable = input;
             }
             if (!visible || choosing || session == null) return;
@@ -216,7 +218,7 @@ namespace XanaduYonder.Runtime.Sudoku
                 SetQuickMode(enable);
                 return;
             }
-            ShowDialog("开启快速输入", "先选择下方数字，或点盘面中的正确数字，再连续点击空格填写。\n\n某个数字全部填对后，会自动选择下一个待填数字，9 之后从 1 开始。\n\n快速模式只填写空格，也可以配合铅笔使用。", "开启", () => SetQuickMode(true), "取消", () => { });
+            ShowDialog("开启快速输入", "先选择下方数字，或点盘面中的正确数字，再连续点击空格填写。\n\n某个数字全部填对后，会自动选择下一个待填数字，9 之后从 1 开始。\n\n快速模式只填写空格，也可以配合铅笔使用。", "开启", () => SetQuickMode(true), "取消", () => { }, rules: true);
             PlayerPrefs.SetInt(QuickHelpSeenKey, 1);
             PlayerPrefs.Save();
         }

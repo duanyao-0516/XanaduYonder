@@ -215,24 +215,29 @@ namespace XanaduYonder.EditorTools
                 g.ClickField("undoButton");
                 Require(HasText(g.Dialog, "请玩家 2 确认"), "Local undo asks the other player to confirm");
                 f.Capture("local-undo-consent");
-                g.Click("不同意");
+                DialogScreenshotAudit.TapBackdrop(g.Dialog.transform, "取消悔棋，保留原回合", () =>
+                    g.Dialog == null && g.Session.Game.MoveCount == 1 && !g.Session.Paused);
                 Require(g.Session.Game.MoveCount == 1 && !g.Session.Paused, "Rejecting undo preserves the board and resumes the same turn");
                 g.ClickField("undoButton"); g.Click("同意悔棋");
                 Require(g.Session.Game.MoveCount == 0 && g.Session.Game.ToPlay == GomokuStone.Black, "Agreeing to local undo removes exactly the last move");
-                g.Click("新一局"); g.Click("玩家 2 执黑"); g.Click("取消");
+                g.Click("新一局"); g.Click("玩家 2 执黑");
+                DialogScreenshotAudit.TapBackdrop(g.Dialog.transform, "保留原双人局和黑棋席位", () =>
+                    g.Dialog == null && g.Session.Mode == GomokuMode.Local && g.Session.BlackPlayer == 1);
                 Require(g.Session.BlackPlayer == 1, "Canceling local setup does not apply draft player assignments");
                 g.Click("新一局"); g.Click("玩家 2 执黑"); g.Click("确认开始");
                 Require(g.Session.BlackPlayer == 2 && Get<Text>(g.Page, "turnText").text.Contains("玩家 2"), "Confirmed local setup lets player 2 play black first");
                 g.TapCell(112); g.ClickField("confirmButton"); g.ClickField("undoButton");
                 Require(HasText(g.Dialog, "请玩家 1 确认"), "Undo consent follows swapped player ownership");
-                g.Click("不同意");
+                DialogScreenshotAudit.TapBackdrop(g.Dialog.transform, "保留交换执子的双人局", () =>
+                    g.Dialog == null && g.Session.Mode == GomokuMode.Local && g.Session.BlackPlayer == 2);
             }
         }
 
         private static void CheckNavigation(Fixture f, PageFixture g)
         {
             var icons = new[] { UiIconKind.Home, UiIconKind.Book, UiIconKind.Settings };
-            var left = new[] { 56f, 536f, 606f };
+            var left = new[] { 36f, 556f, 626f };
+            GamePageColumnChecks.Aligned(SharedIcon(g.Root, UiIconKind.Home), g.Surface, SharedIcon(g.Root, UiIconKind.Settings));
             for (int i = 0; i < icons.Length; i++)
             {
                 var control = SharedIcon(g.Root, icons[i]);
@@ -248,7 +253,11 @@ namespace XanaduYonder.EditorTools
             ExecuteEvents.Execute(coveredHome.gameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
             Require(!coveredHome.IsInteractable() && g.LobbyRequests == 0 && g.Dialog != null,
                 "Submitting the covered Home control cannot leave Gomoku rules.");
-            f.Capture("rules"); g.Click("知道了");
+            f.Capture("rules");
+            var match = g.Session;
+            DialogScreenshotAudit.TapBackdrop(g.Dialog.transform, "返回原棋盘并恢复落子", () =>
+                g.Dialog == null && g.Session == match && g.Session.CanSelect);
+            Require(g.Dialog == null && g.Session == match && g.Session.CanSelect, "Dismissing rules restores the same active turn.");
             f.Click(SharedIcon(g.Root, UiIconKind.Settings));
             Require(g.SettingsOpened == 1 && g.Session.Paused && !Get<GomokuBoardView>(g.Page, "board").Interactable,
                 "Shared Settings pauses and blocks the board before host callback");
@@ -269,7 +278,9 @@ namespace XanaduYonder.EditorTools
                 g.Click("困难"); g.Click("白棋 · 后手");
                 Require(setup == g.Dialog.GetComponentInChildren<DialogSheetLayout>() && !setup.IsPresenting,
                     "Changing setup draft values retains the settled sheet without replaying its entrance");
-                g.Click("取消");
+                DialogScreenshotAudit.TapBackdrop(g.Dialog.transform, "恢复原人机对局和难度", () =>
+                    g.Dialog == null && g.Session.SessionId == id && g.Session.Difficulty == GomokuDifficulty.Normal &&
+                    g.Session.HumanStone == GomokuStone.Black);
                 Require(g.Session.SessionId == id && g.Session.Difficulty == GomokuDifficulty.Normal && g.Session.HumanStone == GomokuStone.Black,
                     "Canceling AI setup preserves the current game and options");
                 var data = Get<GomokuSaveData>(g.Page, "data");
@@ -330,8 +341,10 @@ namespace XanaduYonder.EditorTools
                 Require(g.Dialog == null && HasText(cover.gameObject, "对局已暂停"),
                     "The standalone pause cover is visible without the rules dialog above it");
                 DialogScreenshotAudit.CaptureCurrent(cover.transform);
-                g.TapCell(112, false);
-                Require(!g.Session.SelectedIndex.HasValue && g.Session.Game.MoveCount == 0, "Covered board clicks cannot select or move");
+                DialogScreenshotAudit.TapBackdrop(cover.transform, "回看暂停棋盘", () =>
+                    !cover.gameObject.activeSelf && g.Session.Paused && g.Session.Game.MoveCount == 0);
+                Require(!cover.gameObject.activeSelf && g.Session.Paused && !g.Session.SelectedIndex.HasValue && g.Session.Game.MoveCount == 0,
+                    "Tapping the board cover reveals the same paused position without selecting or moving.");
                 f.Capture("paused"); g.ClickField("confirmButton"); g.TapCell(82);
                 g.Page.SetForeground(false); g.Page.SetForeground(true);
                 Require(g.Session.Paused && !g.Session.SelectedIndex.HasValue && !g.Session.CanSelect, "Foreground return preserves the explicit resume gate and clears preview");
@@ -385,8 +398,9 @@ namespace XanaduYonder.EditorTools
                 Require(g.Session.Paused && !g.Session.SelectedIndex.HasValue && !g.Session.CanSelect &&
                     Get<bool>(g.Page, "settingsOpen") && !Get<GomokuBoardView>(g.Page, "board").Interactable,
                     "Real host CreateModal/StopAnimation suspends the selected game before showing shared settings");
-                f.Capture("host-settings"); f.Click(Find(modal.transform, "完成"));
-                DialogSheetGeometryChecks.CompleteDismissal(modal.transform);
+                f.Capture("host-settings");
+                DialogScreenshotAudit.TapBackdrop(modal.transform, "恢复设置前的五子棋回合", () =>
+                    g.SettingsCompleted == 1 && Get<GameObject>(host.Shell, "modal") == null && !g.Session.Paused && g.Session.CanSelect);
                 Require(g.SettingsCompleted == 1 && Get<GameObject>(host.Shell, "modal") == null &&
                     !Get<bool>(g.Page, "settingsOpen") && !g.Session.Paused && g.Session.CanSelect,
                     "Actual shared Done callback restores the previously active Gomoku turn");
@@ -516,7 +530,9 @@ namespace XanaduYonder.EditorTools
                 Require(g.Dialog != null && HasText(g.Dialog, title), "Result dialog names the actual terminal result");
                 DialogTypographyChecks.CheckCompactText(g.Dialog.transform, "本局共 ");
                 f.Capture(prefix + "-result");
-                g.Click("查看棋盘"); results.Advance(0);
+                DialogScreenshotAudit.TapBackdrop(g.Dialog.transform, "回看原终局", () =>
+                    g.Dialog == null && ResultPresentation.IsInspecting(g.Page) && g.Session.Game.MoveCount == count &&
+                    g.Session.Game.State == expected); results.Advance(0);
                 Require(g.Dialog == null && ResultPresentation.IsInspecting(g.Page), "Inspect leaves the terminal Gomoku board visible");
                 f.Capture(prefix + "-inspect"); CheckInspectionGeometry(f, g);
                 g.ClickField("confirmButton");
@@ -570,7 +586,9 @@ namespace XanaduYonder.EditorTools
                         "Storage failure exposes retry and host status without losing the committed game");
                     f.Click(SharedIcon(g.Root, UiIconKind.Home));
                     Require(g.LobbyRequests == 0 && g.Dialog != null && HasText(g.Dialog, "进度尚未保存"), "Home blocks on a real save failure and offers a concrete decision");
-                    f.Capture("save-failure-return"); g.Click("留在棋盘");
+                    f.Capture("save-failure-return");
+                    DialogScreenshotAudit.TapBackdrop(g.Dialog.transform, "留在未保存的棋盘", () =>
+                        g.Dialog == null && g.Session.Game.MoveCount == 1 && g.LobbyRequests == 0 && g.Page.SaveError != null);
                     Require(g.Session.Game.MoveCount == 1 && g.LobbyRequests == 0, "Staying after a failed return retains the board");
                     File.Delete(blocked);
                     g.ClickField("retryButton");
@@ -593,6 +611,13 @@ namespace XanaduYonder.EditorTools
             File.WriteAllText(store.SavePath, broken);
             try
             {
+                using (var dismissed = new PageFixture(f, store: store, loadStore: true))
+                {
+                    DialogScreenshotAudit.TapBackdrop(dismissed.Dialog.transform, "回大厅并保留损坏存档", () =>
+                        dismissed.LobbyRequests == 1 && File.ReadAllText(store.SavePath) == broken && dismissed.Session == null);
+                    Require(dismissed.LobbyRequests == 1 && File.ReadAllText(store.SavePath) == broken && dismissed.Session == null,
+                        "Dismissing recovery returns to the lobby without replacing an invalid file.");
+                }
                 using (var g = new PageFixture(f, store: store, loadStore: true))
                 {
                     Require(g.Dialog != null && HasText(g.Dialog, "存档无法恢复"), "Invalid real store enters the explicit recovery gate");
@@ -856,8 +881,7 @@ namespace XanaduYonder.EditorTools
             {
                 Up(Down(rect, new Vector2(rect.rect.width / 2, rect.rect.height / 2), true));
                 var setup = root.GetComponentInChildren<DialogSheetLayout>();
-                if (setup != null && setup.IsDismissing && setup.name == "Gomoku setup sheet")
-                    setup.AdvanceDismissal(1f);
+                if (setup != null && setup.IsDismissing && setup.name == "Gomoku sheet") setup.AdvanceDismissal(1f);
             }
 
             public void Capture(string name)
