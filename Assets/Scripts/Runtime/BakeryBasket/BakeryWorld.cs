@@ -28,24 +28,22 @@ namespace XanaduYonder.Runtime.BakeryBasket
         private const int StageLayer = 29;
         private const int DisplayLayer = 28;
         private const int ShadowResolution = 768;
-        private const float StraightViewDistance = 26f;
         private const float CellDepth = 2f;
-        private const float EntranceSpread = .18f;
-        private const float EntranceFlight = .45f;
+        private readonly float entranceSpread;
+        private readonly float entranceFlight;
         private static readonly int ShadowsOn = Shader.PropertyToID("_BakeryShadowsOn");
-        private const float SmallBottom = .48f;
+        private readonly bool marketCrate;
+        private readonly float smallBottom;
         private const float OuterLimit = 3.75f;
         private static readonly Vector3 Origin = new Vector3(0, -300, 0);
         private static readonly Vector3 KeyDirection = new Vector3(-.54f, .77f, -.34f).normalized;
+        private readonly Vector3 keyDirection;
         private const float ContactOffset = .0045f;
         private const int MinimumOpeningSteps = 210;
-        private const int MaximumOpeningSteps = 318;
-        private const int MaximumTaperedOpeningSteps = 450;
+        private const int MaximumOpeningSteps = 450;
         private const int QuietOpeningSteps = 15;
         private const float OpeningRestSpeed = .11f;
         private const float OpeningRestSpin = .80f;
-        private const float TossDuration = .54f;
-        private const float MaximumTossSpeed = 4.15f;
         private const int DropColumns = 12;
         private const float GoldenAngle = 2.399963f;
         private static readonly Quaternion TrayRotation = Quaternion.Euler(10, -30, 0);
@@ -58,8 +56,8 @@ namespace XanaduYonder.Runtime.BakeryBasket
         private readonly RenderTexture texture;
         private readonly RenderTexture shadowMap;
         private readonly Transform basket;
-        private readonly Rigidbody pan;
-        private readonly float tossHeight;
+        private readonly MeshCollider bowlCollider;
+        private readonly MeshCollider containmentRim;
         private readonly BakeryMesh basketMesh;
         private readonly Material outlineMaterial;
         private readonly Shader surfaceShader;
@@ -69,16 +67,15 @@ namespace XanaduYonder.Runtime.BakeryBasket
         private readonly List<Object> owned = new List<Object>();
         private readonly List<Material> litMaterials = new List<Material>();
         private readonly Dictionary<Color, Material> modelMaterials = new Dictionary<Color, Material>();
-        private readonly Bounds[] pickBounds = new Bounds[BakeryRound.PieceCount];
+        private readonly Bounds[] pickBounds;
         private readonly List<MeshRenderer> selectedOutlines = new List<MeshRenderer>();
         private readonly MaterialPropertyBlock selection = new MaterialPropertyBlock();
         private int selected = -1;
         private bool disposed;
         private bool pickBoundsCurrent;
         private bool pileNeedsWake;
+        private Bounds removedSupports;
         private bool shadowDirty = true;
-        private int shakeIndex;
-        private float tossElapsed = -1;
         private float entranceElapsed = -1;
         private int entranceFrame;
 
@@ -89,30 +86,39 @@ namespace XanaduYonder.Runtime.BakeryBasket
             public Rigidbody Rigidbody;
             public Transform Root;
             public Transform Visual;
-            public Vector3 Centered, EntranceOffset, EntranceUp;
+            public Vector3 Centered, EntranceOffset, EntranceUp, LongAxis, Dimensions;
+            public MeshCollider[] Contacts;
             public float ModelScale, StartDelay;
             public MeshFilter[] Surfaces;
             public MeshRenderer[] Renderers;
             public bool InBasket = true;
             public bool InFlight;
-            public bool IsSmall => Length <= .88f;
+            public bool IsSmall;
         }
 
-        internal Piece[] Pieces { get; } = new Piece[BakeryRound.PieceCount];
+        internal Piece[] Pieces { get; }
         internal RenderTexture Texture => texture;
         internal int Selected => selected;
         internal float FloorRadius { get; }
         internal float Depth { get; }
         internal int Recoveries { get; private set; }
+        internal int LastShuffleChangedPieces { get; private set; }
         internal bool IsEntering => entranceElapsed >= 0;
 
 #if UNITY_EDITOR
         internal static Action<Scene> ScenePrepared;
 #endif
 
-        internal BakeryWorld(RawImage target, BakeryRound round, int seed, bool tapered, BakeryTheme theme,
+        internal BakeryWorld(RawImage target, BakeryRound round, int seed, BakeryTheme theme,
             bool bake = false, bool animateOpening = false, BakeryModelCache models = null)
         {
+            bool market = marketCrate = theme == BakeryTheme.Produce;
+            keyDirection = market ? new Vector3(-.19f, .97f, -.15f).normalized : KeyDirection;
+            smallBottom = market ? 1.65f : .48f;
+            entranceSpread = market ? 1.18f : .18f;
+            entranceFlight = market ? .76f : .45f;
+            Pieces = new Piece[round.PieceCount];
+            pickBounds = new Bounds[round.PieceCount];
             image = target;
             ownsModelCache = models == null;
             try
@@ -133,14 +139,14 @@ namespace XanaduYonder.Runtime.BakeryBasket
                     name = "Bakery shadow map", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
                 });
                 shadowCamera = Child(stage.transform, "Bakery key shadow camera").gameObject.AddComponent<Camera>();
-                shadowCamera.transform.SetLocalPositionAndRotation(Vector3.up * 2.8f + KeyDirection * 11,
-                    Quaternion.LookRotation(-KeyDirection));
+                shadowCamera.transform.SetLocalPositionAndRotation(Vector3.up * (market ? BakeryBasketGeometry.MarketDepth * .55f : 2.8f) + keyDirection * (market ? 24 : 11),
+                    Quaternion.LookRotation(-keyDirection));
                 shadowCamera.enabled = false;
                 shadowCamera.orthographic = true;
-                shadowCamera.orthographicSize = 5.4f;
+                shadowCamera.orthographicSize = market ? 8.8f : 5.4f;
                 shadowCamera.aspect = 1;
                 shadowCamera.nearClipPlane = .1f;
-                shadowCamera.farClipPlane = 20;
+                shadowCamera.farClipPlane = market ? 46 : 20;
                 shadowCamera.cullingMask = 1 << StageLayer;
                 shadowCamera.useOcclusionCulling = false;
                 shadowCamera.clearFlags = CameraClearFlags.SolidColor;
@@ -149,48 +155,58 @@ namespace XanaduYonder.Runtime.BakeryBasket
                 shadowCamera.allowMSAA = false;
                 shadowCamera.targetTexture = shadowMap;
                 basket = Child(stage.transform, "Bakery basket");
-                pan = basket.gameObject.AddComponent<Rigidbody>();
-                pan.isKinematic = true;
-                pan.useGravity = false;
-                Depth = tapered ? BakeryBasketGeometry.TaperedDepth : BakeryBasketGeometry.StraightDepth;
-                tossHeight = tapered ? .35f : .30f;
-                Mesh geometry = Own(BakeryBasketGeometry.Create(tapered));
+                // The basket and rim share the same fixed contact body used to bake the opening.
+                var support = basket.gameObject.AddComponent<Rigidbody>();
+                support.isKinematic = true;
+                support.useGravity = false;
+                Depth = market ? BakeryBasketGeometry.MarketDepth : BakeryBasketGeometry.TaperedDepth;
+                FloorRadius = market ? BakeryBasketGeometry.MarketFloor : BakeryBasketGeometry.TaperedBottom;
+                Mesh geometry = Own(market ? BakeryBasketGeometry.MarketCrate() : BakeryBasketGeometry.Create());
                 basketMesh = new BakeryMesh(geometry);
-                FloorRadius = tapered ? BakeryBasketGeometry.TaperedBottom : BakeryBasketGeometry.StraightBottom;
                 basket.gameObject.AddComponent<MeshFilter>().sharedMesh = geometry;
-                basket.gameObject.AddComponent<MeshRenderer>().sharedMaterials = new[]
+                basket.gameObject.AddComponent<MeshRenderer>().sharedMaterials = market ? new[]
+                {
+                    MakePaint(UiFactory.Hex("333B43"), 0, .18f), MakePaint(UiFactory.Hex("53616A"), 0, .22f),
+                    MakePaint(UiFactory.Hex("24292E"), 0, .10f), MakePaint(UiFactory.Hex("3D464C"), 0, .12f),
+                    MakePaint(UiFactory.Hex("BDD2E0"), 0, .02f), MakePaint(UiFactory.Hex("7496B2"), 0, .02f),
+                    MakePaint(UiFactory.Hex("BC8790"), 0, .02f)
+                } : new[]
                 {
                     MakePaint(UiFactory.Hex("63422F"), .06f, .15f), MakePaint(UiFactory.Hex("A87B54"), 0, .22f),
                     MakePaint(UiFactory.Hex("483124"), 0, .13f), MakePaint(UiFactory.Hex("69482E"), 0, .12f)
                 };
-                var contact = Own(new PhysicsMaterial("Bakery contact") { staticFriction = .44f, dynamicFriction = .33f, bounciness = .075f });
-                var bowlCollider = basket.gameObject.AddComponent<MeshCollider>();
-                bowlCollider.sharedMesh = geometry;
+                var contact = Own(new PhysicsMaterial("Bakery contact")
+                {
+                    staticFriction = market ? .32f : .44f,
+                    dynamicFriction = market ? .25f : .33f,
+                    bounciness = .075f
+                });
+                bowlCollider = basket.gameObject.AddComponent<MeshCollider>();
+                bowlCollider.sharedMesh = market ? Own(BakeryBasketGeometry.MarketContact()) : geometry;
                 bowlCollider.sharedMaterial = contact;
                 bowlCollider.contactOffset = ContactOffset;
-                var guard = Child(basket, "Toss guard").gameObject.AddComponent<MeshCollider>();
+                containmentRim = Child(basket, "Containment rim").gameObject.AddComponent<MeshCollider>();
                 // Keep the drop zone covered when a tall piece slides off another near the rim.
-                guard.sharedMesh = Own(BakeryBasketGeometry.RetainingWall(Depth, !tapered && theme == BakeryTheme.Pastry ? 2.25f : 4.25f));
-                guard.sharedMaterial = contact;
-                guard.contactOffset = ContactOffset;
+                containmentRim.sharedMesh = Own(BakeryBasketGeometry.RetainingWall(Depth, market));
+                containmentRim.sharedMaterial = contact;
+                containmentRim.contactOffset = ContactOffset;
 
                 var cameraRoot = Child(stage.transform, "Bakery camera");
-                Quaternion view = Quaternion.Euler(tapered ? 69 : 74, 0, 0);
-                float distance = tapered ? 15 : StraightViewDistance;
-                float originalSize = tapered ? 4.75f : 4.64f;
+                Quaternion view = Quaternion.Euler(market ? 89.6f : 69, 0, 0);
+                float distance = market ? BakeryBasketGeometry.MarketCameraDistance : 15f;
+                float originalSize = market ? 4.32f : 4.75f;
                 float size = originalSize * ViewHeight / PreviousViewHeight;
-                float verticalOffset = theme == BakeryTheme.Desk ? -.09f : -.38f;
-                if (tapered) verticalOffset += .26f;
+                float verticalOffset = theme == BakeryTheme.Desk ? .17f : -.12f;
                 verticalOffset -= size - originalSize;
-                var focus = new Vector3(0, 1.14f, 0) + view * Vector3.up * verticalOffset;
+                var focus = new Vector3(0, market ? Depth : 1.14f, 0) + view * Vector3.up * verticalOffset;
                 cameraRoot.SetLocalPositionAndRotation(focus + view * Vector3.back * distance, view);
                 camera = cameraRoot.gameObject.AddComponent<Camera>();
                 camera.enabled = false;
-                camera.orthographic = tapered;
+                camera.orthographic = !market;
                 camera.orthographicSize = size;
                 camera.fieldOfView = 2 * Mathf.Atan(size / distance) * Mathf.Rad2Deg;
-                camera.nearClipPlane = .1f;
-                camera.farClipPlane = 44;
+                camera.nearClipPlane = market ? .85f : .1f;
+                camera.farClipPlane = market ? distance + Depth + 5 : 44;
                 camera.cullingMask = (1 << StageLayer) | (1 << DisplayLayer);
                 camera.clearFlags = CameraClearFlags.SolidColor;
                 camera.backgroundColor = Color.clear;
@@ -205,9 +221,10 @@ namespace XanaduYonder.Runtime.BakeryBasket
 #if UNITY_EDITOR
                 ScenePrepared?.Invoke(scene);
 #endif
-                var opening = bake ? null : BakeryOpeningPoses.Get(seed, theme, tapered);
-                Spawn(round, seed, contact, theme, tapered, opening);
-                if (opening == null) SettleOpening(tapered ? MaximumTaperedOpeningSteps : MaximumOpeningSteps);
+                var opening = bake ? null : BakeryOpeningPoses.Get(seed, theme);
+                if (opening != null && opening.Length != round.PieceCount) opening = null;
+                Spawn(round, seed, contact, theme, opening);
+                if (opening == null) SettleOpening(MaximumOpeningSteps);
                 if (animateOpening) BeginEntrance();
                 else Render();
             }
@@ -226,7 +243,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
             var origin = Origin + Vector3.up * .55f;
             foreach (var piece in Pieces)
             {
-                piece.StartDelay = EntranceSpread * Mathf.InverseLerp(.15f, Depth + 1.9f, piece.Root.position.y - Origin.y);
+                piece.StartDelay = entranceSpread * Mathf.InverseLerp(.15f, Depth + 1.9f, piece.Root.position.y - Origin.y);
                 piece.EntranceOffset = piece.Root.InverseTransformVector(origin - piece.Root.position);
                 piece.EntranceUp = piece.Root.InverseTransformVector(Vector3.up);
                 piece.Visual.gameObject.SetActive(false);
@@ -237,7 +254,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
         internal void AdvanceEntrance(float delta, bool render)
         {
             entranceElapsed += delta;
-            if (entranceElapsed >= EntranceSpread + EntranceFlight)
+            if (entranceElapsed >= entranceSpread + entranceFlight)
             {
                 FinishEntrance(render);
                 return;
@@ -247,7 +264,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
             entranceFrame = frame;
             foreach (var piece in Pieces)
             {
-                float time = (entranceElapsed - piece.StartDelay) / EntranceFlight;
+                float time = (entranceElapsed - piece.StartDelay) / entranceFlight;
                 if (time < 0) continue;
                 float progress = Mathf.Clamp01(time);
                 float spread = Mathf.SmoothStep(0, 1, progress);
@@ -300,7 +317,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
             return true;
         }
 
-        private void Spawn(BakeryRound round, int seed, PhysicsMaterial contact, BakeryTheme theme, bool tapered, Pose[] opening)
+        private void Spawn(BakeryRound round, int seed, PhysicsMaterial contact, BakeryTheme theme, Pose[] opening)
         {
             bool pastry = theme == BakeryTheme.Pastry;
             var models = BakeryThemeCatalog.Get(theme);
@@ -320,16 +337,18 @@ namespace XanaduYonder.Runtime.BakeryBasket
             {
                 painted = MakePaint(Color.white, pastry ? .11f : 0, 0, true);
                 if (!pastry) painted.SetFloat("_Grain", 0);
-                if (theme == BakeryTheme.Produce) painted.SetFloat("_FillLight", .055f);
+                if (theme == BakeryTheme.Produce) painted.SetFloat("_FillLight", .11f);
             }
-            // Use the same drop order in both baskets. Smaller pieces tend to arrive earlier,
-            // with enough variation to leave all sizes available throughout the pile.
             var order = new int[Pieces.Length];
             var dropOrder = new float[Pieces.Length];
+            var kindOccurrences = new int[round.KindCount];
             for (int id = 0; id < order.Length; id++)
             {
                 order[id] = id;
-                dropOrder[id] = lengths[round.KindOf(id)] * .29f + Range(rng, 0, 1);
+                int kind = round.KindOf(id);
+                dropOrder[id] = theme == BakeryTheme.Produce
+                    ? 100 - MarketPickupRanks[kind][kindOccurrences[kind]++] + Range(rng, -3, 3)
+                    : lengths[kind] * .29f + Range(rng, 0, 1);
             }
             Array.Sort(dropOrder, order);
 
@@ -382,8 +401,8 @@ namespace XanaduYonder.Runtime.BakeryBasket
                 body.angularDamping = thinImport ? 1.12f : .28f;
                 body.maxDepenetrationVelocity = thinImport ? 1.65f : 3.5f;
                 if (thinImport) body.sleepThreshold = .014f;
-                body.solverIterations = thinImport && tapered ? 16 : 8;
-                body.solverVelocityIterations = thinImport && tapered ? 6 : 3;
+                body.solverIterations = thinImport ? 16 : 8;
+                body.solverVelocityIterations = thinImport ? 6 : 3;
                 if (hulls[kind] == null)
                     hulls[kind] = shapes[kind] == null
                         ? new[] { modelCache.Own(MakeHullSource(surfaces, root)) }
@@ -397,9 +416,18 @@ namespace XanaduYonder.Runtime.BakeryBasket
                     hull.contactOffset = thinImport ? .0025f : ContactOffset;
                 }
 
+                Vector3 longAxis = localSize.x >= localSize.y && localSize.x >= localSize.z ? Vector3.right :
+                    localSize.y >= localSize.z ? Vector3.up : Vector3.forward;
+                if (marketCrate && localSize.y > 1.3f * Mathf.Max(localSize.x, localSize.z))
+                {
+                    // A long root is heavier along its lower flank. This lets it roll onto
+                    // its side as its support is removed instead of resting on its nose.
+                    body.centerOfMass += Vector3.back * (localSize.z * .15f);
+                }
                 Pieces[id] = new Piece
                 {
-                    Kind = kind, Length = length, Root = root, Visual = pivot, Centered = pivot.localPosition,
+                    Kind = kind, Length = length, LongAxis = longAxis, Dimensions = localSize, Contacts = root.GetComponents<MeshCollider>(), IsSmall = length <= (theme == BakeryTheme.Produce ? 1.35f : .88f),
+                    Root = root, Visual = pivot, Centered = pivot.localPosition,
                     ModelScale = factor, Rigidbody = body, Surfaces = surfaces, Renderers = renderers
                 };
                 if (opening != null)
@@ -415,14 +443,108 @@ namespace XanaduYonder.Runtime.BakeryBasket
                 int layer = index / DropColumns;
                 int column = index % DropColumns;
                 float angle = column * GoldenAngle + layer * .61f + Range(rng, -.13f, .13f);
-                float radius = Mathf.Sqrt((column + .65f) / DropColumns) * 2.47f + Range(rng, -.10f, .10f);
+                float spread = (column + .65f) / DropColumns;
+                float radius = theme == BakeryTheme.Produce
+                    ? MarketDropRadius(index / (float)order.Length, spread)
+                    : Mathf.Sqrt(spread) * 2.47f;
+                radius += Range(rng, -.10f, .10f);
+                var at = new Vector3(Mathf.Cos(angle) * radius, 0, Mathf.Sin(angle) * radius);
+                Quaternion rotation = Quaternion.Euler(Range(rng, -30, 30), Range(rng, 0, 360), Range(rng, -33, 33));
                 float height = Depth + 1.25f + layer * .12f + column * .055f;
-                body.position = Origin + new Vector3(Mathf.Cos(angle) * radius, height, Mathf.Sin(angle) * radius);
-                body.rotation = Quaternion.Euler(Range(rng, -30, 30), Range(rng, 0, 360), Range(rng, -33, 33));
-                if (column == DropColumns - 1)
-                    for (int step = 0; step < 13; step++) physics.Simulate(Step);
+                if (theme == BakeryTheme.Produce)
+                {
+                    // The long vegetables go into the lower layers on their side. Drop close
+                    // to the actual supporting surface so they do not spear into a narrow gap.
+                    var turn = Quaternion.Euler(Range(rng, -13, 13), Range(rng, 0, 360), Range(rng, -14, 14));
+                    rotation = turn * Quaternion.FromToRotation(longAxis, Vector3.right) * Quaternion.AngleAxis(Range(rng, -60, 60), longAxis);
+                    var xAxis = rotation * (Vector3.right * (localSize.x * .5f));
+                    var yAxis = rotation * (Vector3.up * (localSize.y * .5f));
+                    var zAxis = rotation * (Vector3.forward * (localSize.z * .5f));
+                    var extents = Abs(xAxis) + Abs(yAxis) + Abs(zAxis);
+                    const float insideLip = BakeryBasketGeometry.MouthRadius - .16f;
+                    at.x = Mathf.Clamp(at.x, -insideLip + extents.x, insideLip - extents.x);
+                    at.z = Mathf.Clamp(at.z, -insideLip + extents.z, insideLip - extents.z);
+                    // On the steep shoulders the side of a horizontal root can sit much
+                    // higher than its center. Check the whole delivery footprint.
+                    height = HeightBelow(at);
+                    for (int x = -1; x <= 1; x += 2)
+                        for (int z = -1; z <= 1; z += 2)
+                            height = Mathf.Max(height, HeightBelow(at + new Vector3(x * extents.x, 0, z * extents.z)));
+                    height += extents.y + .42f;
+                }
+                // Load poses on both the transform and rigidbody before manual simulation;
+                // a collider created this frame can still have a pending transform sync.
+                var position = Origin + new Vector3(at.x, height, at.z);
+                root.SetPositionAndRotation(position, rotation);
+                body.position = position;
+                body.rotation = rotation;
+                if (theme == BakeryTheme.Produce || column == DropColumns - 1)
+                {
+                    // A fresh vegetable must be falling or at rest before measuring the
+                    // support for the next one; simultaneous tall deliveries form false ledges.
+                    int steps = theme == BakeryTheme.Produce ? 45 : 13;
+                    for (int step = 0; step < steps; step++) physics.Simulate(Step);
+                }
             }
         }
+
+        // The observed median pick radius grows from 11% of the mouth in the final
+        // quarter to 34% in the first. Drop earlier (buried) stock in the center.
+        private static float MarketDropRadius(float fill, float quantile)
+        {
+            float band = Mathf.Clamp(fill * 4 - .5f, 0, 3);
+            int lo = Mathf.FloorToInt(band), hi = Mathf.Min(lo + 1, 3);
+            return Mathf.Lerp(At(lo), At(hi), band - lo);
+
+            float At(int index)
+            {
+                Vector2 radii = index switch
+                {
+                    0 => new Vector2(.78f, 1.50f), 1 => new Vector2(1.13f, 2.05f),
+                    2 => new Vector2(1.70f, 2.53f), _ => new Vector2(2.17f, 3.04f)
+                };
+                return quantile <= .5f ? radii.x * Mathf.Sqrt(quantile * 2) :
+                    Mathf.LerpUnclamped(radii.x, radii.y, (quantile - .5f) / .4f);
+            }
+        }
+
+        private static Vector3 Abs(Vector3 vector) => new Vector3(Mathf.Abs(vector.x), Mathf.Abs(vector.y), Mathf.Abs(vector.z));
+
+        private float HeightBelow(Vector3 point)
+        {
+            var from = Origin + new Vector3(point.x, Depth + 3, point.z);
+            return physics.Raycast(from, Vector3.down, out var hit, Depth + 4, 1 << StageLayer, QueryTriggerInteraction.Ignore)
+                ? hit.point.y - Origin.y : 0;
+        }
+
+        // Observed pickups as percentages of the continuous market run, sorted within
+        // each kind (docs/research/goose-market-items.csv). Late pickups are delivered
+        // deeper. Small overlaps in the delivery bands keep the deal freely playable.
+        private static readonly byte[][] MarketPickupRanks =
+        {
+            new byte[] { 0, 0, 1, 7, 8, 8, 10, 10, 11, 11, 11, 12, 32, 32, 32, 40, 41, 41, 45, 45, 46, 52, 52, 53, 53, 53, 59, 87, 87, 88 }, // 白萝卜
+            new byte[] { 7, 8, 9, 23, 23, 24, 29, 29, 30, 33, 33, 34, 35, 35, 36, 42, 42, 43, 43, 43, 44, 59, 60, 60, 78, 78, 78 }, // 藕段
+            new byte[] { 1, 1, 2, 2, 2, 3, 4, 4, 5, 19, 19, 20, 21, 21, 21, 23, 31, 33, 76, 76, 76, 89, 89, 92 }, // 红甜椒
+            new byte[] { 3, 3, 4, 12, 12, 13, 13, 13, 14, 52, 68, 68, 69, 69, 73, 92, 97, 98 }, // 青尖椒
+            new byte[] { 5, 5, 6, 6, 6, 7, 28, 28, 29, 34, 34, 35, 39, 40, 40, 75, 75, 75 }, // 长山药
+            new byte[] { 14, 14, 15, 25, 25, 26, 26, 26, 27, 55, 55, 55, 69, 70, 70, 90, 91, 91 }, // 带棱绿瓜
+            new byte[] { 17, 17, 18, 18, 18, 19, 20, 20, 31, 58, 58, 58, 61, 62, 62, 85, 85, 85 }, // 红圆果
+            new byte[] { 27, 27, 28, 37, 37, 38, 47, 47, 48, 59, 60, 61, 79, 80, 80, 95, 95, 100 }, // 胡萝卜
+            new byte[] { 22, 22, 22, 24, 24, 25, 30, 30, 31, 66, 66, 66, 92, 97, 97 }, // 茄子
+            new byte[] { 36, 36, 37, 38, 38, 39, 51, 67, 68, 80, 81, 81, 93, 93, 93 }, // 西兰花
+            new byte[] { 9, 9, 10, 46, 46, 47, 83, 83, 83, 94, 94, 94 }, // 浅帽菇
+            new byte[] { 15, 15, 16, 16, 16, 17, 86, 86, 87, 99, 99, 100 }, // 扁豆荚
+            new byte[] { 39, 41, 42, 70, 71, 71, 73, 79, 81, 86, 91, 95 }, // 葱
+            new byte[] { 44, 44, 45, 74, 74, 74, 98, 98, 99 }, // 玉米
+            new byte[] { 48, 48, 49, 56, 56, 56, 71, 72, 72 }, // 白身灰尾鹅
+            new byte[] { 49, 49, 50, 62, 63, 63, 65, 65, 65 }, // 绿菜球鹅
+            new byte[] { 50, 51, 51, 64, 64, 64, 96, 96, 96 }, // 土豆状圆块
+            new byte[] { 77, 77, 77, 84, 84, 84, 89, 90, 90 }, // 姜
+            new byte[] { 54, 54, 54, 63, 88, 88 }, // 白菜
+            new byte[] { 57, 57, 57, 82, 82, 82 }, // 长斑皮瓜
+            new byte[] { 61, 67, 67 }, // 南瓜鹅
+            new byte[] { 72, 73, 79 }, // 紫洋葱鹅
+        };
 
         private Mesh[] BakeContacts(Mesh[] pieces, Vector3 center, float factor)
         {
@@ -473,40 +595,33 @@ namespace XanaduYonder.Runtime.BakeryBasket
 
         internal void Simulate()
         {
-            pickBoundsCurrent = false;
             if (pileNeedsWake)
             {
                 pileNeedsWake = false;
-                WakePile();
-            }
-            bool tossing = tossElapsed >= 0;
-            if (tossing)
-            {
-                MovePan();
-                shadowDirty = true;
-            }
-            // The final step before sleep can still change the resting pose.
-            if (!shadowDirty)
-            {
-                foreach (var piece in Pieces)
+                if (!marketCrate) WakePile();
+                else foreach (var piece in Pieces)
                 {
-                    if (!piece.InBasket || piece.Rigidbody.IsSleeping()) continue;
-                    shadowDirty = true;
-                    break;
+                    if (!piece.InBasket || !piece.Rigidbody.IsSleeping()) continue;
+                    float reach = piece.Length * .88f + .06f;
+                    if (removedSupports.SqrDistance(piece.Rigidbody.position) <= reach * reach)
+                        piece.Rigidbody.WakeUp();
                 }
             }
+            bool moving = false;
+            foreach (var piece in Pieces)
+                if (piece.InBasket && !piece.Rigidbody.IsSleeping()) { moving = true; break; }
+            if (!moving && marketCrate) return;
+            shadowDirty |= moving;
+            // The final step before sleep can still change the resting pose.
+            pickBoundsCurrent = false;
             physics.Simulate(Step);
             foreach (var piece in Pieces)
             {
                 if (!piece.InBasket) continue;
-                if (tossing && piece.Rigidbody.linearVelocity.y > MaximumTossSpeed)
-                {
-                    var speed = piece.Rigidbody.linearVelocity;
-                    speed.y = MaximumTossSpeed;
-                    piece.Rigidbody.linearVelocity = speed;
-                }
                 Vector3 local = piece.Rigidbody.position - Origin;
-                if (local.y >= -.45f && (local.x * local.x + local.z * local.z < OuterLimit * OuterLimit || local.y > 1.5f)) continue;
+                bool inside = marketCrate ? Mathf.Max(Mathf.Abs(local.x), Mathf.Abs(local.z)) < OuterLimit :
+                    local.x * local.x + local.z * local.z < OuterLimit * OuterLimit;
+                if (local.y >= -.45f && (inside || local.y > 1.5f)) continue;
 #if UNITY_EDITOR
                 Debug.Log($"BAKERY_RECOVERY {piece.Root.name}: {local}, speed={piece.Rigidbody.linearVelocity}");
 #endif
@@ -518,37 +633,133 @@ namespace XanaduYonder.Runtime.BakeryBasket
             }
         }
 
-        internal void Shake()
+        // Bring buried stock to a supported, pickable seat on top. Only two pieces
+        // change supports. The quarter turn preserves every other contact in the crate.
+        internal bool ShuffleRemaining()
         {
-            if (tossElapsed >= 0) return;
-            shakeIndex++;
-            tossElapsed = 0;
-            pileNeedsWake = false;
-            WakePile();
+            LastShuffleChangedPieces = 0;
+            var waiting = new List<int>();
+            for (int id = 0; id < Pieces.Length; id++)
+                if (Pieces[id].InBasket) waiting.Add(id);
+            if (waiting.Count < 2 || !waiting.Exists(id => Pieces[id].Kind != Pieces[waiting[0]].Kind)) return false;
+            waiting.Sort((a, b) => Pieces[a].Rigidbody.position.y.CompareTo(Pieces[b].Rigidbody.position.y));
+            int firstKind = -1;
+            int lastReveal = -1;
+            for (int i = 0; i < Mathf.Min(waiting.Count, 12) && LastShuffleChangedPieces < 2; i++)
+            {
+                int id = waiting[i];
+                var piece = Pieces[id];
+                if (piece.Kind == firstKind) continue;
+                // Start from the most deeply supported stock, working outwards if the
+                // first seat is occupied. Spread both reveals across the centre.
+                if (!BringToSurface(id, LastShuffleChangedPieces, waiting)) continue;
+                firstKind = piece.Kind;
+                lastReveal = id;
+                LastShuffleChangedPieces++;
+            }
+            if (lastReveal < 0) return false;
+
+            TurnPile(90);
+            // The round baskets are seen at an angle. If a neighbour now hides the
+            // reveal, keep the two new seats in the orientation where it was pickable.
+            if (!TryFindVisiblePoint(lastReveal, out _)) TurnPile(-90);
+            foreach (int id in waiting)
+            {
+                var body = Pieces[id].Rigidbody;
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.WakeUp();
+            }
+            shadowDirty = true;
+            return true;
+
+            void TurnPile(float degrees)
+            {
+                var turn = Quaternion.AngleAxis(degrees, Vector3.up);
+                foreach (int id in waiting)
+                {
+                    var piece = Pieces[id];
+                    var body = piece.Rigidbody;
+                    SetPose(piece, Origin + turn * (body.position - Origin), turn * body.rotation);
+                }
+                pickBoundsCurrent = false;
+            }
+        }
+
+        private bool BringToSurface(int id, int seat, List<int> waiting)
+        {
+            var piece = Pieces[id];
+            Vector3 original = piece.Rigidbody.position;
+            Quaternion originalRotation = piece.Rigidbody.rotation;
+            for (int i = 0; i < 6; i++)
+            {
+                float angle = (2 * i + seat) * GoldenAngle;
+                float radius = i == 4 ? .22f : .82f;
+                Vector3 at = new Vector3(Mathf.Cos(angle) * radius, 0, Mathf.Sin(angle) * radius);
+                Quaternion rotation = Quaternion.AngleAxis(-angle * Mathf.Rad2Deg, Vector3.up)
+                    * Quaternion.FromToRotation(piece.LongAxis, Vector3.right);
+                var half = piece.Dimensions * .5f;
+                Vector3 extents = Abs(rotation * (Vector3.right * half.x)) + Abs(rotation * (Vector3.up * half.y))
+                    + Abs(rotation * (Vector3.forward * half.z));
+                // Sample across the receiving footprint. A single centre ray can pass
+                // between the handles of two vegetables and propose a buried seat.
+                float top = HeightBelow(at);
+                top = Mathf.Max(top, HeightBelow(at + Vector3.right * extents.x * .72f));
+                top = Mathf.Max(top, HeightBelow(at - Vector3.right * extents.x * .72f));
+                top = Mathf.Max(top, HeightBelow(at + Vector3.forward * extents.z * .72f));
+                top = Mathf.Max(top, HeightBelow(at - Vector3.forward * extents.z * .72f));
+                Vector3 position = Origin + at + Vector3.up * (top + extents.y + ContactOffset);
+                if ((position - original).sqrMagnitude < 1f) continue;
+                for (int lift = 0; lift < 3; lift++, position.y += .22f)
+                {
+                    if (!FitsAt(piece, position, rotation, waiting)) continue;
+                    SetPose(piece, position, rotation);
+                    pickBoundsCurrent = false;
+                    if (TryFindVisiblePoint(id, out _)) return true;
+                    SetPose(piece, original, originalRotation);
+                    pickBoundsCurrent = false;
+                    break;
+                }
+            }
+            return false;
+        }
+
+        private static void SetPose(Piece piece, Vector3 position, Quaternion rotation)
+        {
+            piece.Root.SetPositionAndRotation(position, rotation);
+            piece.Rigidbody.position = position;
+            piece.Rigidbody.rotation = rotation;
+        }
+
+        private bool FitsAt(Piece moving, Vector3 position, Quaternion rotation, List<int> occupied)
+        {
+            if (Intersects(bowlCollider, basket.position, basket.rotation) ||
+                Intersects(containmentRim, containmentRim.transform.position, containmentRim.transform.rotation)) return false;
+            foreach (int id in occupied)
+            {
+                var other = Pieces[id];
+                if (other == moving) continue;
+                float reach = (moving.Length + other.Length) * .87f;
+                Vector3 at = other.Rigidbody.position;
+                if ((at - position).sqrMagnitude > reach * reach) continue;
+                foreach (var collider in other.Contacts)
+                    if (Intersects(collider, at, other.Rigidbody.rotation)) return false;
+            }
+            return true;
+
+            bool Intersects(Collider other, Vector3 at, Quaternion otherRotation)
+            {
+                foreach (var hull in moving.Contacts)
+                    if (Physics.ComputePenetration(hull, position, rotation, other, at, otherRotation, out _, out float depth)
+                        && depth > ContactOffset * 2) return true;
+                return false;
+            }
         }
 
         private void WakePile()
         {
             foreach (var piece in Pieces)
                 if (piece.InBasket && piece.Rigidbody.IsSleeping()) piece.Rigidbody.WakeUp();
-        }
-
-        private void MovePan()
-        {
-            float t = tossElapsed + Step;
-            float height;
-            if (t < .068f) height = Mathf.SmoothStep(0, -.048f, t / .068f);
-            else if (t < .225f) height = Mathf.SmoothStep(-.048f, tossHeight, (t - .068f) / .157f);
-            else if (t < .382f) height = Mathf.SmoothStep(tossHeight, -.026f, (t - .225f) / .157f);
-            else height = Mathf.SmoothStep(-.026f, 0, (t - .382f) / (TossDuration - .382f));
-
-            // The pan drives the contacts. A small tilt breaks up a flat launch without pushing the pile sideways.
-            float pitch = 2.4f * Mathf.Sin(2 * Mathf.PI * Mathf.InverseLerp(.051f, .385f, t));
-            float angle = GoldenAngle * shakeIndex;
-            Vector3 axis = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
-            pan.MovePosition(Origin + Vector3.up * height);
-            pan.MoveRotation(Quaternion.AngleAxis(pitch, axis));
-            tossElapsed = t < TossDuration ? t : -1;
         }
 
         internal int Pick(Vector2 viewport)
@@ -589,7 +800,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
             for (int id = 0; id < Pieces.Length; id++)
             {
                 var piece = Pieces[id];
-                if (piece.InBasket && piece.IsSmall && piece.Root.localPosition.y <= SmallBottom) ids.Add(id);
+                if (piece.InBasket && piece.IsSmall && piece.Root.localPosition.y <= smallBottom) ids.Add(id);
             }
             return ids;
         }
@@ -665,12 +876,66 @@ namespace XanaduYonder.Runtime.BakeryBasket
         internal void RemoveFromBasket(int id)
         {
             var piece = Pieces[id];
+            if (marketCrate)
+            {
+                Bounds support = piece.Renderers[0].bounds;
+                ReleaseCoveredPiece(piece, support);
+                if (pileNeedsWake) removedSupports.Encapsulate(support);
+                else removedSupports = support;
+            }
             piece.InBasket = false;
             piece.InFlight = true;
             piece.Rigidbody.isKinematic = true;
             piece.Rigidbody.detectCollisions = false;
             pileNeedsWake = true;
             shadowDirty = true;
+        }
+
+        private void ReleaseCoveredPiece(Piece removed, Bounds support)
+        {
+            // Relieve only the contact directly under this pick. A brief nudge and roll
+            // let an uncovered item present its side before another item fills the gap.
+            // Other contacts still support or block it, including the walls of the crate.
+            Piece underneath = null, adjacent = null;
+            float best = 0, second = 0;
+            foreach (var piece in Pieces)
+            {
+                if (!piece.InBasket || piece == removed || piece.Length < 1.45f) continue;
+                var body = piece.Rigidbody;
+                var pos = body.position;
+                if (pos.y >= support.center.y || pos.y < support.min.y - piece.Length * .60f ||
+                    body.linearVelocity.sqrMagnitude > 1.5f || body.angularVelocity.sqrMagnitude > 9f) continue;
+                var bounds = piece.Renderers[0].bounds;
+                if (bounds.max.y < support.min.y - .16f) continue;
+                float x = Mathf.Min(support.max.x, bounds.max.x) - Mathf.Max(support.min.x, bounds.min.x);
+                float z = Mathf.Min(support.max.z, bounds.max.z) - Mathf.Max(support.min.z, bounds.min.z);
+                if (x <= 0 || z <= 0) continue;
+                float score = x * z / (1 + support.center.y - pos.y);
+                if (score > best)
+                {
+                    second = best;
+                    adjacent = underneath;
+                    best = score;
+                    underneath = piece;
+                }
+                else if (score > second) { second = score; adjacent = piece; }
+            }
+            if (underneath == null) return;
+            RollIntoGap(underneath, 1);
+            if (adjacent != null && second > best * .55f) RollIntoGap(adjacent, .65f);
+
+            void RollIntoGap(Piece piece, float strength)
+            {
+                var exposed = piece.Rigidbody;
+                var inward = Vector3.ProjectOnPlane(Origin - exposed.position, Vector3.up);
+                var gap = Vector3.ProjectOnPlane(support.center - exposed.position, Vector3.up);
+                var axis = exposed.rotation * piece.LongAxis;
+                var side = Vector3.ProjectOnPlane(axis, Vector3.up);
+                if (side.sqrMagnitude < .01f) side = inward.sqrMagnitude > .01f ? inward : Vector3.right;
+                var release = Vector3.up * 1.45f + Vector3.ClampMagnitude(gap, .65f) + Vector3.ClampMagnitude(inward, 1) * .70f;
+                exposed.AddForce(release * strength, ForceMode.VelocityChange);
+                exposed.AddTorque(Vector3.Cross(axis, side.normalized) * (3.2f * strength), ForceMode.VelocityChange);
+            }
         }
 
         internal void MoveToTray(int id, int slot, Vector3 from, Quaternion fromRotation, float fromScale, float t)
@@ -701,6 +966,14 @@ namespace XanaduYonder.Runtime.BakeryBasket
             piece.Root.localScale = Vector3.one * TrayScale(piece);
         }
 
+        internal void SlideTray(int id, int fromSlot, int toSlot, float t)
+        {
+            var piece = Pieces[id];
+            piece.Root.SetPositionAndRotation(Vector3.Lerp(SlotPosition(fromSlot), SlotPosition(toSlot),
+                Mathf.SmoothStep(0, 1, t)), TrayRotation);
+            piece.Root.localScale = Vector3.one * TrayScale(piece);
+        }
+
         internal void PlaceReserve(int id, int slot)
         {
             var piece = Pieces[id];
@@ -721,7 +994,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
 
         private Vector3 CellPosition(float x, float y) =>
             camera.ViewportToWorldPoint(new Vector3(x / ViewWidth, 1 - y / ViewHeight, CellDepth));
-        private float ScaleAt(float depth) => camera.orthographic ? 1 : depth / StraightViewDistance;
+        private float ScaleAt(float depth) => camera.orthographic ? 1 : depth * Mathf.Tan(camera.fieldOfView * .5f * Mathf.Deg2Rad) / camera.orthographicSize;
         private float TrayScale(Piece piece) => .690f / piece.Length * ScaleAt(CellDepth);
         internal void RenderWhenChanged(bool animated)
         {
@@ -780,7 +1053,7 @@ namespace XanaduYonder.Runtime.BakeryBasket
             var material = Own(new Material(shader));
             material.SetTexture("_BakeryShadowMap", shadowMap);
             material.SetMatrix("_BakeryLightProjection", shadowCamera.projectionMatrix * shadowCamera.worldToCameraMatrix);
-            material.SetVector("_BakeryKey", KeyDirection);
+            material.SetVector("_BakeryKey", keyDirection);
             material.SetFloat(ShadowsOn, 1);
             litMaterials.Add(material);
             return material;

@@ -35,7 +35,8 @@ static NSString *Mime(NSString *path)
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         types = @{@"html":@"text/html", @"js":@"application/javascript", @"css":@"text/css",
-                  @"json":@"application/json", @"png":@"image/png", @"jpg":@"image/jpeg",
+                  @"json":@"application/json", @"wasm":@"application/wasm",
+                  @"webmanifest":@"application/manifest+json", @"png":@"image/png", @"jpg":@"image/jpeg",
                   @"jpeg":@"image/jpeg", @"webp":@"image/webp", @"gif":@"image/gif",
                   @"mp3":@"audio/mpeg", @"ogg":@"audio/ogg", @"wav":@"audio/wav",
                   @"m4a":@"audio/mp4", @"aac":@"audio/aac", @"mp4":@"audio/mp4",
@@ -226,6 +227,11 @@ static void Respond(int socket, int status, NSString *mime, NSData *data, NSUInt
         }
         if (!valid) { Respond(socketFD, 416, nil, nil, 0, 0, head, [NSString stringWithFormat:@"Content-Range: bytes */%lu\r\n", (unsigned long)content.length]); return; }
     }
-    Respond(socketFD, status, row[@"mime"], content, offset, count, head, extra);
+    NSString *mime = row[@"mime"];
+    if (self.documentContentSecurityPolicy.length && [mime hasPrefix:@"text/html"]) {
+        extra = [NSString stringWithFormat:@"%@Content-Security-Policy: %@\r\nReferrer-Policy: no-referrer\r\n",
+            extra ?: @"", self.documentContentSecurityPolicy];
+    }
+    Respond(socketFD, status, mime, content, offset, count, head, extra);
 }
 @end

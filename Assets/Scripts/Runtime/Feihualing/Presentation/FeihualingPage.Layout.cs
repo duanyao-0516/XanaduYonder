@@ -25,7 +25,7 @@ namespace XanaduYonder.Runtime.Feihualing
         private readonly Button[] playerOptions = new Button[2];
         private readonly Button[] goalOptions = new Button[GoalCount];
         private readonly Button[] ruleOptions = new Button[RuleCount];
-        private Button homeButton, backButton;
+        private Button homeButton, backButton, notebookButton;
         private Button startupAction, continueButton, startButton, changeTopic, chooseTopic, send, hint, pause, pass, endLearning;
         private Button gatePrimary, gateSave, gateAbandon;
         private InputField input;
@@ -53,7 +53,7 @@ namespace XanaduYonder.Runtime.Feihualing
             backButton = UiFactory.NavigationButton(header, UiIconKind.Back, BackFromPage, slots);
             var title = IdiomUi.Label(header, "飞花令", 264, 31, 192, 66, 35, UiFactory.Ink, TextAnchor.MiddleCenter, true);
             title.name = "Feihualing centered title";
-            UiFactory.NavigationButton(header, UiIconKind.Notebook, OpenNotebook, slots);
+            notebookButton = UiFactory.NavigationButton(header, UiIconKind.Notebook, OpenNotebook, slots);
             UiFactory.NavigationButton(header, UiIconKind.Book, ShowRules, slots);
             UiFactory.NavigationButton(header, UiIconKind.Settings, OpenSettings, slots);
 
@@ -68,6 +68,7 @@ namespace XanaduYonder.Runtime.Feihualing
             notice = IdiomUi.Label(column, "", 32, 1272, BodyWidth, 40, 19, Red, TextAnchor.MiddleCenter);
             notice.verticalOverflow = VerticalWrapMode.Truncate;
             BuildNotebookToast();
+            BuildNotebookPage();
             Render();
         }
 
@@ -198,6 +199,7 @@ namespace XanaduYonder.Runtime.Feihualing
 
         private void Render(bool followHistory = false)
         {
+            notebookButton.interactable = loading == null;
             homeButton.gameObject.SetActive(match == null);
             backButton.gameObject.SetActive(match != null);
             if (match != anchoredHintMatch || match?.Phase != PoetryPhase.Active || match.History.Count != anchoredHintTurn)
@@ -346,8 +348,8 @@ namespace XanaduYonder.Runtime.Feihualing
             PlaceButton(row.Button, x, 31, 566, 109);
             var saved = notebookStore.Contains(work.Id);
             row.Word.name = "Poetry history answer";
-            row.Word.text = entry.Input;
-            row.Word.fontSize = entry.Input.Length > 24 ? 22 : 28;
+            row.Word.text = catalog.DisplayAnswer(entry.LineId, entry.Input);
+            row.Word.fontSize = row.Word.text.Length > 24 ? 22 : 28;
             row.Word.verticalOverflow = VerticalWrapMode.Truncate;
             var starGap = row.Word.fontSize * .5f;
             IdiomUi.Place(row.Word.rectTransform, 18, 4, saved ? 530 - starGap - 17 : 530, 65);
@@ -371,17 +373,21 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             star.gameObject.SetActive(saved);
             if (!saved) return;
-            star.name = "Poetry saved star";
-            star.text = "★";
-            star.fontSize = 17;
-            star.color = UiFactory.Hex("D59C19");
-            IdiomUi.Place(star.rectTransform, 0, 0, 24, 30);
-
-            // Align the visible glyphs independently of their font baselines.
-            var answerInk = LastHistoryLineInk(answer);
-            var starInk = LastHistoryLineInk(star);
+            star.text = "";
+            var symbol = star.GetComponentInChildren<UiIconGraphic>();
+            if (symbol == null)
+            {
+                var rect = UiFactory.Rect(star.transform, "Poetry saved star", 0, 0, 22, 22);
+                symbol = rect.gameObject.AddComponent<UiIconGraphic>();
+                symbol.Kind = UiIconKind.Star;
+                symbol.color = UiFactory.Hex("D59C19");
+                symbol.raycastTarget = false;
+            }
+            // Insets account for the optical bounds of the rounded tips within the icon grid.
+            var ink = LastHistoryLineInk(answer);
+            IdiomUi.Place(star.rectTransform, 0, 0, 22, 22);
             star.rectTransform.anchoredPosition = answer.rectTransform.anchoredPosition +
-                new Vector2(answerInk.xMax + gap - starInk.xMin, answerInk.center.y - starInk.center.y);
+                new Vector2(ink.xMax + gap - 2, ink.center.y + 11);
         }
 
         private static Rect LastHistoryLineInk(Text label)
@@ -413,7 +419,7 @@ namespace XanaduYonder.Runtime.Feihualing
             if (!visible) return;
             Reflow();
             if (play.gameObject.activeSelf) history.Tick();
-            notebookList?.Tick();
+            if (NotebookOpen) notebookList.Tick();
         }
 
         private void Reflow(bool force = false)
@@ -429,6 +435,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 Mathf.Abs(inset - previousInset) < .5f && keyboardOpen == previousKeyboard && phase == previousPhase) return;
             var followHistory = history.NearBottom;
             previousWidth = width; previousHeight = height; previousInset = inset; previousKeyboard = keyboardOpen; previousPhase = phase;
+            ReflowNotebook();
             IdiomUi.Place(column, (width - 720) * .5f, 0, 720, height);
             IdiomUi.Place(setupViewport, ContentColumn.Inset, 0, BodyWidth, height - 149);
             if (!setup.gameObject.activeSelf) setupScroll.StopMovement();

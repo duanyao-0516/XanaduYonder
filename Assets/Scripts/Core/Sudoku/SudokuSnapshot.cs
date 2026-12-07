@@ -126,14 +126,25 @@ namespace XanaduYonder.Core.Sudoku
                 return true;
             }
             for (int i = 0; i < 81; i++)
-                if (oldNotes[i] != newNotes[i]) { if (target != -1) return false; target = i; }
+                if (oldNotes[i] != newNotes[i])
+                {
+                    if (target != -1) return IsFullCandidateFill(previous, newNotes);
+                    target = i;
+                }
             if (target == -1 || previous[target] != 0) return false;
             if (newNotes[target] == 0) return true; // The eraser clears all notes in this cell.
             int changedBit = oldNotes[target] ^ newNotes[target];
-            if ((changedBit & (changedBit - 1)) != 0) return false;
+            if ((changedBit & (changedBit - 1)) != 0) return IsFullCandidateFill(previous, newNotes);
             if ((newNotes[target] & changedBit) == 0) return true; // Removing a note precedes conflict checks.
             for (int other = 0; other < 81; other++)
                 if (SudokuGame.ArePeers(target, other) && previous[other] != 0 && (1 << (previous[other] - 1)) == changedBit) return false;
+            return true;
+        }
+
+        private static bool IsFullCandidateFill(int[] values, int[] candidates)
+        {
+            for (int cell = 0; cell < values.Length; cell++)
+                if (candidates[cell] != SudokuGame.CandidateMask(values, cell)) return false;
             return true;
         }
 

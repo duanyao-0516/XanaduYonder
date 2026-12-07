@@ -3,7 +3,7 @@ using UnityEngine.UI;
 
 namespace XanaduYonder.Runtime
 {
-    internal enum UiIconKind { Home, Settings, Notebook, Close, Book, Restart, Back, Undo, Eraser, Pencil, Bell, Lock, Chevron }
+    internal enum UiIconKind { Home, Settings, Notebook, Close, Book, Restart, Back, Undo, Eraser, Pencil, Bell, Lock, Chevron, Star, MagicPencil, Repeat }
 
     // Small UI symbols are meshes rather than font glyphs, so their shape and centering
     // do not depend on the bundled CJK font or platform font fallback.
@@ -27,6 +27,9 @@ namespace XanaduYonder.Runtime
             var center = bounds.center;
             switch (kind)
             {
+                case UiIconKind.Star:
+                    RoundedStar(mesh, center, size);
+                    break;
                 case UiIconKind.Chevron:
                     Stroke(mesh, center, size, new Vector2(-.16f, .29f), new Vector2(.13f, 0));
                     Stroke(mesh, center, size, new Vector2(.13f, 0), new Vector2(-.16f, -.29f));
@@ -89,6 +92,9 @@ namespace XanaduYonder.Runtime
                     }
                     break;
                 case UiIconKind.Restart:
+                    RestartArrow(mesh, center, size);
+                    break;
+                case UiIconKind.Repeat:
                     CircularArrow(mesh, center, size, 20, 155);
                     CircularArrow(mesh, center, size, 200, 335);
                     break;
@@ -115,6 +121,9 @@ namespace XanaduYonder.Runtime
                     });
                     Stroke(mesh, center, size, new Vector2(-.20f, .06f), new Vector2(.09f, -.23f));
                     Stroke(mesh, center, size, new Vector2(-.16f, -.34f), new Vector2(.40f, -.34f));
+                    break;
+                case UiIconKind.MagicPencil:
+                    DrawMagicPencil(mesh, center, size);
                     break;
                 case UiIconKind.Pencil:
                     Path(mesh, center, size, new[] {
@@ -145,6 +154,77 @@ namespace XanaduYonder.Runtime
             for (var i = 1; i < points.Length; i++) Stroke(mesh, center, size, points[i - 1], points[i]);
         }
 
+        private void RestartArrow(VertexHelper mesh, Vector2 center, float size)
+        {
+            const int segments = 40;
+            const float radius = .365f, weight = .102f;
+            const float inner = (radius - weight / 2) / radius;
+            const float outer = (radius + weight / 2) / radius;
+            var start = Vector2.left * radius;
+            var previous = start;
+            for (int i = 1; i <= segments; i++)
+            {
+                float angle = Mathf.Lerp(180, 510, i / (float)segments) * Mathf.Deg2Rad;
+                var next = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+                Quad(mesh, center + size * inner * previous, center + size * outer * previous,
+                    center + size * outer * next, center + size * inner * next);
+                previous = next;
+            }
+            Cap(mesh, center + size * start, size * weight / 2);
+            Stroke(mesh, center, size, previous, previous + new Vector2(.035f, .17f), weight);
+            Stroke(mesh, center, size, previous, previous + new Vector2(.17f, 0), weight);
+        }
+
+        // The first four points outline the barrel. The next six trace a bolt-shaped
+        // opening so the button surface shows through in both enabled and disabled states.
+        private static readonly Vector2[] MagicBarrel =
+        {
+            new Vector2(-.16f, .36f), new Vector2(.16f, .36f),
+            new Vector2(.16f, -.35f), new Vector2(-.16f, -.35f),
+            new Vector2(-.065f, .29f), new Vector2(.007f, .085f),
+            new Vector2(.078f, .154f), new Vector2(.075f, -.25f),
+            new Vector2(.006f, -.025f), new Vector2(-.073f, -.095f)
+        };
+        private static readonly int[] MagicBarrelTriangles =
+        {
+            3, 7, 8,   3, 8, 9,   0, 3, 9,   9, 4, 0,
+            1, 4, 5,   1, 5, 6,   1, 6, 7,   7, 2, 1,
+            4, 1, 0,   7, 3, 2
+        };
+
+        private void DrawMagicPencil(VertexHelper mesh, Vector2 center, float size)
+        {
+            // Construct on the pencil's own axes, then rotate towards the upper right.
+            Vector2 Point(float x, float y) => center + new Vector2(x + y, y - x) * (size * .70710678f);
+            int first = mesh.currentVertCount;
+            foreach (var point in MagicBarrel)
+                mesh.AddVert(Point(point.x, point.y), color, Vector2.zero);
+            for (int i = 0; i < MagicBarrelTriangles.Length; i += 3)
+                mesh.AddTriangle(first + MagicBarrelTriangles[i], first + MagicBarrelTriangles[i + 1],
+                    first + MagicBarrelTriangles[i + 2]);
+
+            // Outline the exposed wood and fill the graphite tip.
+            Quad(mesh, Point(-.16f, -.35f), Point(-.125f, -.35f), Point(-.044f, -.555f), Point(0, -.655f));
+            Quad(mesh, Point(.125f, -.35f), Point(.16f, -.35f), Point(0, -.655f), Point(.044f, -.555f));
+            first = mesh.currentVertCount;
+            mesh.AddVert(Point(-.055f, -.55f), color, Vector2.zero);
+            mesh.AddVert(Point(.055f, -.55f), color, Vector2.zero);
+            mesh.AddVert(Point(0, -.655f), color, Vector2.zero);
+            mesh.AddTriangle(first, first + 1, first + 2);
+
+            // A gap separates the rounded eraser from the solid barrel.
+            Quad(mesh, Point(-.16f, .402f), Point(.16f, .402f), Point(.16f, .445f), Point(-.16f, .445f));
+            first = mesh.currentVertCount;
+            mesh.AddVert(Point(0, .445f), color, Vector2.zero);
+            const int steps = 16;
+            for (int i = 0; i <= steps; i++)
+            {
+                float angle = Mathf.PI * i / steps;
+                mesh.AddVert(Point(.16f * Mathf.Cos(angle), .445f + .16f * Mathf.Sin(angle)), color, Vector2.zero);
+                if (i > 0) mesh.AddTriangle(first, first + i, first + i + 1);
+            }
+        }
+
         private void CircularArrow(VertexHelper mesh, Vector2 center, float size, float start, float end)
         {
             const int steps = 18;
@@ -163,12 +243,12 @@ namespace XanaduYonder.Runtime
             Stroke(mesh, center, size, previous, previous - direction * .17f - normal * .12f);
         }
 
-        private void Stroke(VertexHelper mesh, Vector2 center, float size, Vector2 start, Vector2 end)
+        private void Stroke(VertexHelper mesh, Vector2 center, float size, Vector2 start, Vector2 end, float weight = .07f)
         {
             var a = center + start * size;
             var b = center + end * size;
             var delta = b - a;
-            var radius = size * .035f;
+            var radius = size * weight * .5f;
             var normal = new Vector2(-delta.y, delta.x).normalized * radius;
             Quad(mesh, a - normal, a + normal, b + normal, b - normal);
             Cap(mesh, a, radius);
@@ -186,6 +266,34 @@ namespace XanaduYonder.Runtime
                 mesh.AddVert(center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius, color, Vector2.zero);
             }
             for (var i = 0; i < segments; i++) mesh.AddTriangle(first, first + 1 + i, first + 1 + (i + 1) % segments);
+        }
+
+        // Round the outer tips and inner corners of the same five-point silhouette.
+        private void RoundedStar(VertexHelper mesh, Vector2 center, float size)
+        {
+            var first = mesh.currentVertCount;
+            mesh.AddVert(center, color, Vector2.zero);
+            const int steps = 4;
+            for (var i = 0; i < 10; i++)
+            {
+                var corner = StarPoint(i);
+                var start = Vector2.Lerp(corner, StarPoint(i - 1), .23f);
+                var end = Vector2.Lerp(corner, StarPoint(i + 1), .23f);
+                for (var j = 0; j <= steps; j++)
+                {
+                    var t = j / (float)steps;
+                    var point = Vector2.Lerp(Vector2.Lerp(start, corner, t), Vector2.Lerp(corner, end, t), t);
+                    mesh.AddVert(center + (point + new Vector2(0, -.045f)) * size, color, Vector2.zero);
+                }
+            }
+            var count = 10 * (steps + 1);
+            for (var i = 0; i < count; i++) mesh.AddTriangle(first, first + i + 1, first + (i + 1) % count + 1);
+        }
+
+        private static Vector2 StarPoint(int i)
+        {
+            var angle = (90 - 36 * i) * Mathf.Deg2Rad;
+            return new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * ((i & 1) == 0 ? .5f : .245f);
         }
 
         private void Gear(VertexHelper mesh, Vector2 center, float size)

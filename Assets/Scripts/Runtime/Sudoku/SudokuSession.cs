@@ -8,6 +8,7 @@ namespace XanaduYonder.Runtime.Sudoku
     public sealed class SudokuSession
     {
         private readonly SudokuSaveData data;
+        private readonly SudokuProfile profile;
         private int hintRequestNumber;
         public SudokuGame Game { get; private set; }
         public SudokuControls Controls { get; private set; }
@@ -19,9 +20,10 @@ namespace XanaduYonder.Runtime.Sudoku
         public SudokuSavedHint CurrentHint { get { return ValidHint ? data.Hint.Copy() : null; } }
         private bool ValidHint { get { return data.Hint != null && data.Hint.Revision == Game.Revision && !Game.IsCorrect(data.Hint.Cell); } }
 
-        public SudokuSession(SudokuSaveData saved, bool restoring)
+        public SudokuSession(SudokuSaveData saved, bool restoring, SudokuProfile profile)
         {
             if (saved == null || saved.Game == null) throw new ArgumentException("A session needs a game.");
+            this.profile = profile ?? throw new ArgumentNullException(nameof(profile));
             data = saved.Copy();
             Game = new SudokuGame(data.Game);
             Controls = new SudokuControls { SelectedCell = data.SelectedCell, QuickDigit = data.QuickDigit, Quick = data.Quick, Pencil = data.Pencil };
@@ -42,11 +44,24 @@ namespace XanaduYonder.Runtime.Sudoku
         public SudokuMove SelectCell(int cell) { return CanPlay ? After(Controls.SelectCell(Game, cell)) : SudokuMove.NoOp(Game.Phase); }
         public SudokuMove SelectDigit(int digit) { return CanPlay ? After(Controls.SelectDigit(Game, digit)) : SudokuMove.NoOp(Game.Phase); }
         public SudokuMove Erase() { return CanPlay ? After(Game.Erase(Controls.SelectedCell)) : SudokuMove.NoOp(Game.Phase); }
+        public SudokuMove UseMagicPencil()
+        {
+            if (!CanPlay || profile.MagicPencils == 0) return SudokuMove.NoOp(Game.Phase);
+            var move = Game.FillCandidates();
+            if (move.Changed) profile.MagicPencils--;
+            return After(move);
+        }
         public SudokuMove Undo() { return CanPlay ? After(Game.Undo()) : SudokuMove.NoOp(Game.Phase); }
 
         private SudokuMove After(SudokuMove move)
         {
-            if (move.Changed) { data.Hint = null; CancelHint(); }
+            if (move.Changed)
+            {
+                data.Hint = null;
+                CancelHint();
+                // Only the move that actually wins grants a pencil. Rendering and restoring a result never do.
+                if (move.Phase == SudokuPhase.Won && profile.MagicPencils < int.MaxValue) profile.MagicPencils++;
+            }
             Controls.Normalize(Game);
             RecordCompletion();
             return move;

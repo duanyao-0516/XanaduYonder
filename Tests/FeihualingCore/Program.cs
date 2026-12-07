@@ -420,6 +420,14 @@ internal static class Program
         Answer(cached, "床前明日光", PoetryAnswerStatus.Accepted);
         Equal(1, cached.Count(0, true), "alias suggestion exposes the group");
 
+        var alternating = Game(catalog, "moon");
+        True(!alternating.AwaitingLearningReply, "no unanswered human input in a new match");
+        Answer(alternating, "# 床前明月光。", PoetryAnswerStatus.Accepted);
+        True(alternating.AwaitingLearningReply, "a valid player answer requests one reply");
+        True(PoetrySession.TryRestore(catalog, alternating.Capture(0), 3, out var pending) &&
+            pending.AwaitingLearningReply, "resuming recognizes a pending human answer");
+        Equal(PoetryAnswerStatus.Accepted, pending.Companion(4).Status, "the pending input receives a reply");
+        True(!pending.AwaitingLearningReply, "the companion cannot trigger another automatic reply");
         var companion = Game(catalog, "position");
         Equal(PoetryAnswerStatus.Accepted, companion.Companion(2).Status, "solo learning offers companion");
         True(companion.History[0].Companion, "companion is recorded as companion");

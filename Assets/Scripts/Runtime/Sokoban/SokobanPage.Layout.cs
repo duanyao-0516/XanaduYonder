@@ -51,7 +51,7 @@ namespace XanaduYonder.Runtime.Sokoban
             undoButton=ActionButton(operations,"Undo",0,24*s,166*s,48*s,Undo,12*s);
             ActionContents(undoButton,UiIconKind.Undo,"撤回",166*s);
             restartButton=ActionButton(operations,"Restart",0,80*s,166*s,48*s,ConfirmRestart,12*s);
-            ActionContents(restartButton,UiIconKind.Restart,"重来",166*s);
+            ActionContents(restartButton,UiIconKind.Repeat,"重来",166*s);
             float padX=197*s;
             Vector2[] positions={new Vector2(52,24),new Vector2(0,52),new Vector2(104,52),new Vector2(52,80)};
             for(int i=0;i<4;i++)

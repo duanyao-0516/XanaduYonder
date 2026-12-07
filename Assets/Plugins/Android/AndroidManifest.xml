@@ -17,6 +17,13 @@
                   android:hardwareAccelerated="true"
                   android:enableOnBackInvokedCallback="true"
                   android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <activity android:name="com.xanaduyonder.mojiang.MojiangActivity"
+                  android:exported="false"
+                  android:screenOrientation="sensorLandscape"
+                  android:configChanges="orientation|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale"
+                  android:hardwareAccelerated="true"
+                  android:enableOnBackInvokedCallback="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
         <activity android:name="com.unity3d.player.UnityPlayerActivity" android:theme="@style/UnityThemeSelector">
             <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
             <!-- Xiaomi content capture otherwise rewrites a held touch UP to CANCEL. -->

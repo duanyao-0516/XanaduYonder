@@ -95,6 +95,33 @@ namespace XanaduYonder.Core.Sudoku
             return new SudokuMove(true, false, false, null, cell, digit, Phase);
         }
 
+        // Uses only the visible numbers, including any erroneous entry still on the board.
+        internal static int CandidateMask(int[] board, int cell)
+        {
+            if (board[cell] != 0) return 0;
+            int available = 511;
+            for (int other = 0; other < 81; other++)
+                if (board[other] != 0 && ArePeers(cell, other)) available &= ~(1 << (board[other] - 1));
+            return available;
+        }
+
+        public SudokuMove FillCandidates()
+        {
+            if (Phase != SudokuPhase.Playing || revision == int.MaxValue) return SudokuMove.NoOp(Phase);
+            var filled = new int[81];
+            bool changed = false;
+            for (int cell = 0; cell < filled.Length; cell++)
+            {
+                filled[cell] = CandidateMask(values, cell);
+                changed |= filled[cell] != notes[cell];
+            }
+            if (!changed) return SudokuMove.NoOp(Phase);
+            Remember();
+            notes = filled;
+            revision++;
+            return new SudokuMove(true, false, false, null, -1, 0, Phase);
+        }
+
         public SudokuMove Erase(int cell)
         {
             if (!CanEdit(cell) || (values[cell] == 0 && notes[cell] == 0)) return SudokuMove.NoOp(Phase, cell);

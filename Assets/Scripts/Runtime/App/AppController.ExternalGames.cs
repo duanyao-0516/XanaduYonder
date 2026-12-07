@@ -5,7 +5,7 @@ namespace XanaduYonder.Runtime
     public sealed partial class AppController
     {
         private CanvasGroup externalGameLobbyInput;
-        private bool IsExternalGameRunning => IsLevelDevilRunning || IsCutTheRopeRunning || IsZhaoyunAdouRunning || IsBombItRunning;
+        private bool IsExternalGameRunning => IsLevelDevilRunning || IsCutTheRopeRunning || IsZhaoyunAdouRunning || IsBombItRunning || mojiangRunning;
 
         private void SetExternalGameLobbyInput(bool enabled)
         {

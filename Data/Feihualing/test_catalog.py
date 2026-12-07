@@ -134,8 +134,27 @@ class CatalogChecks(unittest.TestCase):
             self.assertTrue(path.endswith(".json"))
             self.assertGreaterEqual(int(record), 0)
 
+    def test_display_sources_reprints_and_historical_rules(self):
+        d = self.catalog
+        review = json.loads((ROOT / "Data/Feihualing/editorial-display.json").read_bytes())
+        forms = str.maketrans(review["characters"])
+        for work in d["works"]:
+            self.assertTrue(work[4])
+            self.assertEqual(work[1:4], [field.translate(forms) for field in work[1:4]])
+        for old_id, preferred_id in d["reprints"]:
+            old, preferred = d["works"][old_id], d["works"][preferred_id]
+            self.assertEqual(old[1], preferred[1])
+            self.assertEqual("".join(c for c in old[3] if c.isalpha()),
+                             "".join(c for c in preferred[3] if c.isalpha()))
+        old = {key: list(d[key]) for key in ("works", "lines", "cards", "retired")}
+        old["works"] = [work[:4] for work in old["works"]]
+        for key, replacements in zip(("works", "lines", "cards"), d["legacy"]):
+            for index, value in replacements:
+                old[key][index] = value
+        self.assertEqual(importer().corpus_id(old), review["baseCorpus"])
+
     def test_common_song_poetry_spans_multiple_authors(self):
-        known = {(author, title) for stable_id, author, title, body in self.catalog["works"]
+        known = {(author, title) for stable_id, author, title, body, source in self.catalog["works"]
                  if stable_id.startswith("song-")}
         self.assertTrue({
             ("苏轼", "题西林壁"), ("朱熹", "春日"), ("叶绍翁", "游园不值"),

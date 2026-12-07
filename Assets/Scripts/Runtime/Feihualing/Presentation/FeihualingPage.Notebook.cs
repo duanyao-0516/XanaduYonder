@@ -29,7 +29,7 @@ namespace XanaduYonder.Runtime.Feihualing
         private void EnsureNotebookLoaded()
         {
             if (notebookStore != null) return;
-            notebookStore = new FeihualingNotebookStore(Application.persistentDataPath);
+            notebookStore = new FeihualingNotebookStore(Application.persistentDataPath, id => catalog?.FindWork(id));
             notebookStore.LoadNotebook(out notebookWarning);
         }
 
@@ -51,81 +51,127 @@ namespace XanaduYonder.Runtime.Feihualing
             return result;
         }
 
+        private const float NotebookRowHeight = 108;
+        private RectTransform notebookPage, notebookBody;
+        private Text notebookEmpty;
+        private int expandedNotebookIndex = -1;
+        private float notebookCollapsedOffset;
+        private bool NotebookOpen => notebookPage != null && notebookPage.gameObject.activeSelf;
+
+        private void BuildNotebookPage()
+        {
+            notebookPage = UiFactory.Rect(root, "Poetry collection page", 0, 0, 720, 1320);
+            var header = UiFactory.Rect(notebookPage, "Poetry notebook header", 0, 0, 720, 104);
+            UiFactory.NavigationButton(header, UiIconKind.Back, CloseNotebook, ContentColumn.Navigation());
+            IdiomUi.Label(header, "诗词收藏", 170, 31, 380, 66, 35, UiFactory.Ink, TextAnchor.MiddleCenter, true);
+            notebookEmpty = IdiomUi.Label(notebookPage, "", ContentColumn.Inset, 126, BodyWidth, 112,
+                24, UiFactory.Muted, TextAnchor.UpperLeft);
+            notebookList = new IdiomVirtualList(notebookPage, "Scrollable poetry notebook", NotebookRowHeight,
+                BindNotebookRow, ToggleNotebookEntry);
+            notebookPage.gameObject.SetActive(false);
+        }
+
         private void OpenNotebook()
         {
-            if (!CanInteract) return;
+            if (!CanInteract || loading != null) return;
             SuspendForMenu();
             EnsureNotebookLoaded();
-            ShowNotebook(0);
+            column.gameObject.SetActive(false);
+            notebookPage.gameObject.SetActive(true);
+            notebookEmpty.text = notebookWarning ?? (notebookStore.Entries.Count == 0
+                ? "还没有收藏。点开任意已答诗句的原诗，即可收藏整首。" : "");
+            notebookEmpty.gameObject.SetActive(!string.IsNullOrEmpty(notebookEmpty.text));
+            ReflowNotebook();
+            notebookList.SetCount(notebookStore.Entries.Count, false);
+            notebookList.SetOffset(0);
+            notebookList.Tick();
         }
 
-        private void ShowNotebook(float scrollOffset)
+        private void CloseNotebook()
         {
-            var entries = notebookStore.Entries;
-            var panel = OpenDialog("诗词收藏", entries.Count == 0 ? 340 : DetailHeight());
-            DialogUi.AlignReadingTitle(panel, ModalMargin);
-            var bottom = panel.rect.height - 82;
-            float top = 110;
-            Text warning = null;
-            if (!string.IsNullOrEmpty(notebookWarning))
-            {
-                warning = AddNotebookNote(panel, notebookWarning, top, 19);
-                top += warning.rectTransform.rect.height + 14;
-            }
-            if (entries.Count == 0)
-            {
-                var message = string.IsNullOrEmpty(notebookWarning)
-                    ? "还没有收藏。点开任意已答诗句的原诗，即可收藏整首。"
-                    : "可以继续点开已答诗句查看原诗。";
-                var note = AddNotebookNote(panel, message, top, 24);
-                var actions = new DialogActionGroup(panel, ModalMargin, 0, ModalWidth, 58, fontSize: 22);
-                actions.Add("关闭", CloseDialog);
-                DialogCompactTextLayout.Fit(panel, new[] { warning, note }, actions);
-                return;
-            }
-            else
-            {
-                notebookList = new IdiomVirtualList(panel, "Scrollable poetry notebook", 108, BindNotebookRow, OpenNotebookEntry);
-                IdiomUi.Place(notebookList.Viewport, ModalMargin, top, ModalWidth, bottom - top - 16);
-                notebookList.SetCount(entries.Count, false);
-                notebookList.SetOffset(scrollOffset);
-            }
-            DialogUi.ActionButton(panel, "关闭", ModalMargin, bottom, ModalWidth, 58, CloseDialog, false, 22);
+            if (!NotebookOpen) return;
+            ClearNotebookBody();
+            notebookList.ExpandRow(-1, 0);
+            notebookPage.gameObject.SetActive(false);
+            column.gameObject.SetActive(true);
+            Render();
         }
 
-        private static Text AddNotebookNote(RectTransform panel, string text, float top, int size)
+        private void ReflowNotebook()
         {
-            var note = IdiomUi.Label(panel, text, ModalMargin, top, ModalWidth, 1,
-                DialogTypography.FitSize(panel, size, DialogTypography.Note), UiFactory.Muted, TextAnchor.UpperLeft);
-            float height = Mathf.Ceil(note.preferredHeight) + 4;
-            note.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
-            return note;
+            IdiomUi.Place(notebookPage, (root.rect.width - 720) * .5f, 0, 720, root.rect.height);
+            var top = notebookEmpty.gameObject.activeSelf ? 238 : 116;
+            IdiomUi.Place(notebookList.Viewport, ContentColumn.Inset, top, BodyWidth, root.rect.height - top - 24);
         }
 
         private void BindNotebookRow(IdiomVirtualList.Row row, int index)
         {
             var entry = notebookStore.Entries[index];
+            var current = catalog?.FindWork(entry.WorkId);
             row.Actor.gameObject.SetActive(false);
-            row.Note.gameObject.SetActive(false);
             row.Button.targetGraphic.color = Color.white;
-            PlaceButton(row.Button, 0, 0, ModalWidth - 4, 96);
-            row.Word.text = "《" + entry.Title + "》";
+            PlaceButton(row.Button, 0, 0, BodyWidth, NotebookRowHeight - 10);
+            row.Word.text = "《" + (current?.Title ?? entry.Title) + "》";
             row.Word.fontSize = 24;
             row.Word.verticalOverflow = VerticalWrapMode.Truncate;
-            IdiomUi.Place(row.Word.rectTransform, 18, 6, ModalWidth - 42, 51);
-            row.Pinyin.text = entry.Author;
+            IdiomUi.Place(row.Word.rectTransform, 18, 7, BodyWidth - 88, 47);
+            row.Pinyin.text = current?.Author ?? entry.Author;
             row.Pinyin.fontSize = 19;
-            IdiomUi.Place(row.Pinyin.rectTransform, 18, 58, ModalWidth - 42, 30);
+            row.Pinyin.horizontalOverflow = HorizontalWrapMode.Wrap;
+            row.Pinyin.verticalOverflow = VerticalWrapMode.Truncate;
+            row.Pinyin.color = UiFactory.Muted;
+            IdiomUi.Place(row.Pinyin.rectTransform, 18, 53, BodyWidth - 88, 34);
+            row.Note.text = "";
+            var icon = row.Note.GetComponentInChildren<UiIconGraphic>(true);
+            if (icon == null)
+            {
+                var glyph = UiFactory.Rect(row.Note.transform, "Disclosure", 0, 0, 25, 25);
+                glyph.pivot = new Vector2(.5f, .5f);
+                glyph.anchoredPosition = Vector2.zero;
+                icon = glyph.gameObject.AddComponent<UiIconGraphic>();
+                icon.Kind = UiIconKind.Chevron;
+                icon.color = UiFactory.Muted;
+                icon.raycastTarget = false;
+            }
+            IdiomUi.Place(row.Note.rectTransform, BodyWidth - 40, 48, 28, 28);
+            icon.rectTransform.localRotation = Quaternion.Euler(0, 0, expandedNotebookIndex == index ? 90 : -90);
         }
 
-        private void OpenNotebookEntry(int index)
+        private void ClearNotebookBody()
         {
-            if (!modalOpen || notebookList == null || index < 0 || index >= notebookStore.Entries.Count) return;
-            var entry = notebookStore.Entries[index];
-            var offset = notebookList.Offset;
-            var work = new PoetryWork(entry.WorkId, entry.Author, entry.Title, entry.Body);
-            OpenPoemDetail(work, (parent, width) => AddPoem(parent, work.Title, work.Author, work.Body, 0, width, flat: true),
-                () => ShowNotebook(offset));
+            expandedNotebookIndex = -1;
+            if (notebookBody == null) return;
+            notebookBody.gameObject.SetActive(false);
+            if (Application.isPlaying) Destroy(notebookBody.gameObject);
+            else DestroyImmediate(notebookBody.gameObject);
+            notebookBody = null;
+        }
+
+        private void ToggleNotebookEntry(int index)
+        {
+            if (!NotebookOpen || index < 0 || index >= notebookStore.Entries.Count) return;
+            var collapse = expandedNotebookIndex == index;
+            if (!collapse)
+            {
+                var previousGap = expandedNotebookIndex >= 0 && expandedNotebookIndex < index ? notebookBody.rect.height : 0;
+                notebookCollapsedOffset = Mathf.Max(0, notebookList.Offset - previousGap);
+            }
+            ClearNotebookBody();
+            var height = 0f;
+            if (!collapse)
+            {
+                expandedNotebookIndex = index;
+                var entry = notebookStore.Entries[index];
+                var current = catalog?.FindWork(entry.WorkId);
+                var top = index * NotebookRowHeight + NotebookRowHeight - 12;
+                notebookBody = UiFactory.Panel(notebookList.Content, "Collected verses", 0, top, BodyWidth, 1, Color.white).rectTransform;
+                var at = string.IsNullOrEmpty(current?.Source) ? 8 :
+                    AddOriginalText(notebookBody, "出处 · " + current.Source, 8, BodyWidth - 36, 19, UiFactory.Muted, inset: 18);
+                height = AddPoemBody(notebookBody, current?.Body ?? entry.Body, at, BodyWidth - 36, 18) + 12;
+                notebookBody.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            }
+            notebookList.ExpandRow(expandedNotebookIndex, height);
+            notebookList.SetOffset(collapse ? notebookCollapsedOffset : index * NotebookRowHeight);
         }
     }
 }

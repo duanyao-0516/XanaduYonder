@@ -29,6 +29,7 @@ THEMES = DATA / "editorial-themes.json"
 CANON = DATA / "editorial-canon.json"
 SUPPLEMENTS = DATA / "editorial-supplements.json"
 CLASSICS = DATA / "editorial-classics-amendments.json"
+DISPLAY = DATA / "editorial-display.json"
 FONT = ROOT / "Assets/Resources/Fonts/NotoSansCJKsc-Regular.otf"
 ANTHOLOGIES = {"全唐诗/唐诗三百首.json": "tang", "宋词/宋词三百首.json": "ci"}
 QUOTAS = {"tang": 10_000, "song": 11_000, "ci": 6_000}
@@ -722,6 +723,106 @@ def apply_amendments(source_files, selected, editorial, block, converter, font_c
     return content, citations, discarded, cards, len(additions)
 
 
+def source_label(kind, path, row):
+    filename = path.split("/")[-1].removesuffix(".json")
+    if filename in ("唐诗三百首", "宋词三百首"):
+        return f"《{filename}》第 {int(row) + 1} 条"
+    if path.startswith("五代诗词/"):
+        return f"《南唐二主词》第 {int(row) + 1} 条"
+    if path.startswith("水墨唐诗/"):
+        return f"《水墨唐诗》第 {int(row) + 1} 条"
+    name = {"ci": "宋词", "song": "宋诗", "tang": "全唐诗"}[kind]
+    offset = int(filename.rsplit(".", 1)[1])
+    return f"《{name}》电子底本 · 第 {offset + int(row) + 1} 条"
+
+
+def apply_display_revision(base, citations, editorial, converter):
+    review = json.loads(DISPLAY.read_bytes())
+    if corpus_id(base) != review["baseCorpus"]:
+        raise ValueError("display revision requires the verified 1.0.0 catalog")
+    forms = str.maketrans(review["characters"])
+    editions = {entry["id"]: entry for entry in review["editions"]}
+    works, lines, texts, by_citation = [], [], [], {}
+    old_works, old_lines = [], []
+    # Persist sparse inverse edits. A resumed game can use its original repeat groups,
+    # hint ordering, spellings and computer choices without shipping a second corpus.
+    for index, ((stable_id, author, title, body), (_, kind, path, row)) in enumerate(zip(base["works"], citations)):
+        label = source_label(kind, path, row)
+        display = body.translate(forms)
+        edition = editions.get(stable_id, {})
+        for old, new in edition.get("replace", {}).items():
+            if display.count(old) != 1:
+                raise ValueError(f"ambiguous edition change: {stable_id} {old}")
+            display = display.replace(old, new)
+        if edition:
+            label += "；" + edition["source"]
+        fields = [stable_id, author.translate(forms), title.translate(forms), display]
+        if fields != base["works"][index]:
+            old_works.append([index, base["works"][index]])
+        works.append([*fields, label])
+    # All edits are equal in UTF-16 width, so every published line offset stays valid.
+    bodies = [w[3].encode("utf-16-le") for w in works]
+    old_bodies = [w[3].encode("utf-16-le") for w in base["works"]]
+    alias_forms = sorted({a for line in base["lines"] for a in line[5]} |
+                         {a for edit in editions.values() for variants in edit["aliases"].values() for a in variants})
+    simp = json.loads(subprocess.check_output([converter, "-x", "Traditional-Simplified"], input=json_bytes(alias_forms)))
+    spelling = {a: b.translate(forms) for a, b in zip(alias_forms, simp)}
+    owners, parent, display_forms = {}, {}, {}
+    def root(group):
+        while group in parent:
+            group = parent[group]
+        return group
+    for old_line in base["lines"]:
+        w, start, length, group, common, aliases = old_line
+        extract = slice(2 * start, 2 * (start + length))
+        text = bodies[w][extract].decode("utf-16-le")
+        old = old_bodies[w][extract].decode("utf-16-le")
+        _, _, path, row = citations[w]
+        by_citation.setdefault((path, int(row), old), len(lines))
+        forms_for_line = list(aliases)
+        if text != old:
+            forms_for_line.append(old)
+        forms_for_line.extend(editions.get(works[w][0], {}).get("aliases", {}).get(text, []))
+        accepted = []
+        for alias in list(dict.fromkeys(forms_for_line)):
+            simple = spelling.get(alias, alias.translate(forms))
+            for form in (simple, alias):
+                if form != text and form not in accepted:
+                    accepted.append(form)
+            if simple != text:
+                display_forms[normalize_answer(alias)] = simple
+                display_forms[normalize_answer(simple)] = simple
+        for form in [text, *accepted]:
+            key = normalize_answer(form)
+            owner = owners.setdefault(key, group)
+            a, b = root(owner), root(group)
+            if a != b:
+                parent[max(a, b)] = min(a, b)
+        texts.append(text)
+        lines.append([w, start, length, group, common, accepted])
+    for index, line in enumerate(lines):
+        line[3] = root(line[3])
+        if line != base["lines"][index]:
+            old_lines.append([index, base["lines"][index]])
+    cards, audit = build_cards(works, lines, texts, by_citation, editorial, set(base.get("retired", ())))
+    old_cards = [[i, old] for i, old in enumerate(base["cards"]) if old != cards[i]]
+    reprints = defaultdict(list)
+    for i, work in enumerate(works):
+        reprints[work[1], answer_chars(work[3])].append(i)
+    redirects = []
+    for (_, text), indices in reprints.items():
+        original_bodies = {answer_chars(base["works"][i][3]) for i in indices}
+        if len(original_bodies) == 1:
+            continue
+        # Different textual editions stay distinct. A character-for-character normalized
+        # reprint points to the publication that already used the adopted spelling.
+        preferred = next((i for i in indices if answer_chars(base["works"][i][3]) == text), indices[0])
+        redirects.extend([i, preferred] for i in indices if i != preferred)
+    compatibility = [old_works, old_lines, old_cards]
+    return {**base, "works": works, "lines": lines, "cards": cards,
+            "displayForms": sorted(display_forms.items()), "reprints": sorted(redirects), "legacy": compatibility}, audit
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-cache", type=Path, required=True, help="desktop cache outside Unity Assets")
@@ -735,7 +836,7 @@ def main():
         parser.error(f"expected {CONVERTER_VERSION}, found ICU {found_version}")
 
     lock_bytes = SOURCE_LOCK.read_bytes()
-    editorial_bytes = {path.name: path.read_bytes() for path in (EDITORIAL, THEMES, CANON, SUPPLEMENTS, CLASSICS)}
+    editorial_bytes = {path.name: path.read_bytes() for path in (EDITORIAL, THEMES, CANON, SUPPLEMENTS, CLASSICS, DISPLAY)}
     supplement = json.loads(editorial_bytes[SUPPLEMENTS.name])
     classics = json.loads(editorial_bytes[CLASSICS.name])
     lock, editorial = json.loads(lock_bytes), json.loads(editorial_bytes[EDITORIAL.name])
@@ -758,6 +859,7 @@ def main():
     content, citations, redundant_aliases, card_audit, classics_count = apply_amendments(
         source_files, selected, editorial, classics, args.uconv, font_coverage, previous, preserve_aliases=True
     )
+    content, card_audit = apply_display_revision(content, citations, editorial, args.uconv)
     works, lines, cards = content["works"], content["lines"], content["cards"]
     version = corpus_id(content)
     catalog = gzip_bytes(json_bytes({"version": 1, "corpus": version, **content}))

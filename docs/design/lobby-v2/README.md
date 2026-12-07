@@ -72,3 +72,7 @@ image.preserveAspect = true;
 2026-11-06，割绳子、赵云与阿斗、经典黄金矿工、只有一道门、切水果大师的单列大图与飞机大战统一使用 96×96、18 单位圆角遮罩，再适配到原有 63×63 槽位；前四款保留原图片文件。真实 Unity 大厅检查通过 4,851 项断言，覆盖 720×1320、720×1582 及三种展示方式；截图与报告位于 `artifacts/lobby-design/`。此结果不代替 Android 真机验收。
 
 本次日志在 Editor 启动索引阶段记录了 `UnityEditor.Search.SearchDatabase` 的 `ArgumentOutOfRangeException`；之后大厅用例与截图均完成，进程退出码为 0。该异常堆栈不经过大厅代码，未在本次视觉调整中修改编辑器索引。
+
+## 四川麻将补充图标
+
+双列和分类目录使用原创叠牌线稿，前牌绘制一筒，后牌露出上沿和右沿。小图沿用 24×24 设计画布、圆角线条和 `#276653` 墨绿，导出为 96×96 透明 RGBA PNG。小图标通过游戏 ID 读取 `Lobby/Icons/mojiang`，单列预览通过 `Lobby/Icons/mojiang-logo` 读取彩色图。

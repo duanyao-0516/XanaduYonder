@@ -16,10 +16,28 @@ internal static class NotebookChecks
     public static void Run()
     {
         InTemporaryDirectory(CheckRoundTrip);
+        InTemporaryDirectory(CheckReprintMigration);
         InTemporaryDirectory(CheckFailedWrite);
         InTemporaryDirectory(CheckCorruptFiles);
         InTemporaryDirectory(CheckFutureFile);
         Console.WriteLine("Feihualing notebook checks passed.");
+    }
+
+    private static void CheckReprintMigration(string directory)
+    {
+        var reprint = new PoetryWork("old-reprint", First.Author, First.Title, First.Body);
+        var previous = new FeihualingNotebookStore(directory);
+        previous.Add(reprint, out _);
+        previous.Add(Third, out _);
+        previous.Add(First, out _);
+        var path = Path.Combine(directory, FileName);
+        var oldFile = File.ReadAllText(path);
+        var current = new FeihualingNotebookStore(directory, id => id == First.Id || id == reprint.Id ? First : null);
+        Require(current.LoadNotebook(out _) && current.Entries.Count == 2 && current.Entries[0].WorkId == First.Id &&
+                current.Entries[1].Body == Third.Body && current.Contains(reprint.Id),
+            "Reading an earlier edition must fold reprints and preserve unknown works in collection order");
+        Require(current.Add(reprint, out _) == FeihualingNotebookAddResult.AlreadySaved && File.ReadAllText(path) == oldFile,
+            "Reading or revisiting a reprint must preserve the installed notebook on disk");
     }
 
     private static void CheckRoundTrip(string directory)

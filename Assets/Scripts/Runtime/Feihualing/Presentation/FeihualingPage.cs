@@ -29,7 +29,7 @@ namespace XanaduYonder.Runtime.Feihualing
         private PoetryCatalog catalog;
         private FeihualingSaveStore store;
         private FeihualingProfile profile;
-        private Task<PoetryCatalog> loading;
+        private Task loading;
         private PoetrySession match;
         private bool visible, modalOpen, writingDraft, dirty;
         private string loadError, initialWarning, inlineMessage;
@@ -45,7 +45,8 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             if (!visible || !ShowsAutoCompanionSetting || enabled == profile.AutoCompanion) return;
             profile.AutoCompanion = enabled;
-            Commit();
+            ReplyToLastPlayerLine();
+            Commit(true);
         }
 
         public bool KeyboardVisible => keyboard != null && keyboard.IsVisible;
@@ -53,7 +54,7 @@ namespace XanaduYonder.Runtime.Feihualing
         internal bool NeedsCheckpointRetry => dirty && SaveError != null && store != null && store.CanWrite;
         public string SaveError { get; private set; }
         private static long Now => Clock.ElapsedMilliseconds;
-        private bool CanInteract => visible && !modalOpen && acceptsInput();
+        private bool CanInteract => visible && !NotebookOpen && !modalOpen && acceptsInput();
         private bool CanAnswer => CanInteract && store?.NeedsRecovery == false &&
             match?.Phase == PoetryPhase.Active && !match.ComputerTurn;
         private int Slot => profile.SelectedSlot;
@@ -93,6 +94,7 @@ namespace XanaduYonder.Runtime.Feihualing
         public void Leave()
         {
             if (!visible) return;
+            CloseNotebook();
             PauseForBackground();
             match = null;
             anchoredHintMatch = null;
@@ -111,6 +113,7 @@ namespace XanaduYonder.Runtime.Feihualing
             // A failed checkpoint must still own its validator and unsaved profile for retry.
             if (visible || dirty || catalog == null) return;
             catalog = null;
+            notebookStore = null;
             store = null;
             profile = null;
             initialWarning = null;
@@ -141,6 +144,7 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             if (!visible) return false;
             if (modalOpen) { if (sheetDismiss != null) sheetDismiss(); else DismissDialog(); return true; }
+            if (NotebookOpen) { CloseNotebook(); return true; }
             if (KeyboardVisible || input.isFocused) { HideKeyboard(); Save(); return true; }
             if (keyboard.JustClosed) return true;
             BackFromPage();
@@ -198,6 +202,7 @@ namespace XanaduYonder.Runtime.Feihualing
 
         private void BeginLoad()
         {
+            if (loading != null) return;
             loadError = null;
             var asset = Resources.Load<TextAsset>(FeihualingCatalogReader.ResourcePath);
             if (asset == null) loadError = "随包诗库暂不可用。";
@@ -205,31 +210,38 @@ namespace XanaduYonder.Runtime.Feihualing
             {
                 var compressed = asset.bytes;
                 Resources.UnloadAsset(asset);
-                loading = Task.Run(() => FeihualingCatalogReader.Read(compressed));
-                CompleteLoad(loading);
+                var directory = Application.persistentDataPath;
+                var pending = Task.Run(() =>
+                {
+                    var library = FeihualingCatalogReader.Read(compressed);
+                    var save = new FeihualingSaveStore(directory, library);
+                    var progress = save.LoadProfile(out var warning);
+                    return (library, save, progress, warning);
+                });
+                loading = pending;
+                CompleteLoad(pending);
             }
             Render();
         }
 
-        private async void CompleteLoad(Task<PoetryCatalog> pending)
+        private async void CompleteLoad(Task<(PoetryCatalog library, FeihualingSaveStore save, FeihualingProfile progress, string warning)> pending)
         {
             try
             {
-                var loadedCatalog = await pending;
-                // Continuation runs on the Unity thread even if this page was hidden during decoding.
-                if (this == null || !visible) return;
-                var loadedStore = new FeihualingSaveStore(Application.persistentDataPath, loadedCatalog);
-                var loadedProfile = loadedStore.LoadProfile(out initialWarning);
-                store = loadedStore;
-                catalog = loadedCatalog;
-                profile = loadedProfile ?? (store.CanWrite ? new FeihualingProfile() : null);
+                var loaded = await pending;
+                if (this == null || !visible || pending != loading) return;
+                catalog = loaded.library;
+                notebookStore = null; // A retry can replace a collection read from fallback snapshots.
+                store = loaded.save;
+                initialWarning = loaded.warning;
+                profile = loaded.progress ?? (store.CanWrite ? new FeihualingProfile() : null);
             }
             catch (Exception exception)
             {
                 loadError = "本地诗库或进度暂时无法读取，可以重试。";
                 Debug.LogWarning("Feihualing load failed: " + exception);
             }
-            finally { loading = null; }
+            finally { if (pending == loading) loading = null; }
             if (this != null && visible) Render();
         }
 
@@ -349,7 +361,7 @@ namespace XanaduYonder.Runtime.Feihualing
             opponentDueAt = 0;
             SetDraft(match.Phase == PoetryPhase.Finished ? "" : profile.Drafts[Slot]);
             inlineMessage = null;
-            Render(true);
+            if (ReplyToLastPlayerLine()) Commit(true); else Render(true);
         }
 
         private void ReturnToSetup()
@@ -419,12 +431,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 inlineMessage = null;
                 HideKeyboard();
                 SetDraft("");
-                if (Learning && !Duo && AutoCompanionEnabled && match.Phase == PoetryPhase.Active)
-                {
-                    var reply = match.Companion(Now);
-                    if (reply.Status == PoetryAnswerStatus.Unavailable && match.Phase == PoetryPhase.Active)
-                        inlineMessage = "暂时没有陪练句，可以继续作答。";
-                }
+                ReplyToLastPlayerLine();
                 Commit(true);
                 AnswerAccepted?.Invoke();
                 return;
@@ -437,6 +444,15 @@ namespace XanaduYonder.Runtime.Feihualing
             }
             if (answer.Status == PoetryAnswerStatus.Duplicate) ShowPreviousAnswer(answer.LineId);
             ShowInline(AnswerMessage(answer.Status));
+        }
+
+        private bool ReplyToLastPlayerLine()
+        {
+            if (!AutoCompanionEnabled || match?.AwaitingLearningReply != true || store?.NeedsRecovery != false) return false;
+            var reply = match.Companion(Now);
+            if (reply.Status == PoetryAnswerStatus.Accepted) return true;
+            inlineMessage = "暂时没有陪练句，可以继续作答。";
+            return false;
         }
 
         private void ShowPreviousAnswer(int lineId)

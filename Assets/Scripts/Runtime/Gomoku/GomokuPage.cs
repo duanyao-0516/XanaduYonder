@@ -69,7 +69,13 @@ namespace XanaduYonder.Runtime.Gomoku
         private bool Allowed { get { return visible && foreground && !settingsOpen && dialog == null && acceptsInput(); } }
         private void Select(int index)
         {
-            if (!Allowed || session == null || !session.TrySelect(index)) return;
+            if (!Allowed || session == null) return;
+            if (session.SelectedIndex == index)
+            {
+                if (session.ConfirmSelection()) Committed();
+                return;
+            }
+            if (!session.TrySelect(index)) return;
             Refresh();
         }
         private void Confirm()

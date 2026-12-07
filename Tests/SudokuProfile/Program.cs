@@ -15,6 +15,7 @@ internal static class Program
         Check("Fresh profile and game creation never invent an active slot", FreshProfile);
         Check("Completion totals are counted independently for each difficulty", CompletionCounts);
         Check("Completion totals refresh after capture without counting replays twice", CompletionCountsAfterCapture);
+        Check("Legacy profiles receive one magic pencil and persist all later balances", MagicPencilBalance);
         Check("All four slots, pages and global completion metadata round trip", FourSlots);
         Check("Replacing one difficulty preserves all other slots", ReplaceOne);
         Check("Terminal capture clears only its slot and merges global completion", TerminalCapture);
@@ -61,10 +62,27 @@ internal static class Program
         var original = FilledProfile();
         var json = SudokuProfileCodec.Encode(original);
         var root = JObject.Parse(json);
-        Assert((int)root["schemaVersion"] == 2 && (string)root["gameId"] == "sudoku", "Wrong v2 schema.");
+        Assert((int)root["schemaVersion"] == 3 && (string)root["gameId"] == "sudoku", "Wrong profile schema.");
         Assert(SudokuProfileCodec.TryDecode(json, out var decoded, out var error), error);
         EqualProfile(original, decoded);
         for (var difficulty = 0; difficulty < 4; difficulty++) EqualSave(original.GetSlot(difficulty), decoded.GetSlot(difficulty));
+    }
+
+    private static void MagicPencilBalance()
+    {
+        var original = FilledProfile();
+        var old = JObject.Parse(SudokuProfileCodec.Encode(original));
+        old.Remove("magicPencils");
+        old["schemaVersion"] = 2;
+        Assert(SudokuProfileCodec.TryDecode(old.ToString(), out var upgraded, out var error), error);
+        EqualProfile(original, upgraded);
+        Assert(upgraded.MagicPencils == 1, "Existing and new players each receive one starting pencil.");
+        foreach (int balance in new[] { 0, 2 })
+        {
+            upgraded.MagicPencils = balance;
+            Assert(SudokuProfileCodec.TryDecode(SudokuProfileCodec.Encode(upgraded), out var restored, out error), error);
+            Assert(restored.MagicPencils == balance, "Saving or reloading changed the balance.");
+        }
     }
 
     private static void CompletionCounts()
@@ -197,10 +215,10 @@ internal static class Program
 
     private static void StrictFields()
     {
-        foreach (var path in new[] { "schemaVersion", "selectedDifficulty", "pages[0]" })
+        foreach (var path in new[] { "schemaVersion", "selectedDifficulty", "magicPencils", "pages[0]" })
             foreach (var value in new JToken[] { "1", 1.0, true, long.MaxValue, JValue.CreateNull(), new JObject() }) Invalid(path, value);
         foreach (var value in new JToken[] { 1, true, new JObject() }) Invalid("gameId", value);
-        Invalid("schemaVersion", 1); Invalid("gameId", "sheep"); Invalid("selectedDifficulty", 4); Invalid("pages[0]", 10);
+        Invalid("magicPencils", -1); Invalid("schemaVersion", 1); Invalid("gameId", "sheep"); Invalid("selectedDifficulty", 4); Invalid("pages[0]", 10);
         foreach (var path in new[] { "pages", "slots", "completedIds", "unassistedIds" })
             foreach (var value in new JToken[] { "[]", 1, new JObject() }) Invalid(path, value);
         Invalid("pages", new JArray(0, 0, 0)); Invalid("slots", new JArray()); Invalid("slots[0]", 1);
@@ -221,7 +239,7 @@ internal static class Program
     private static void InvalidDocuments()
     {
         var valid = SudokuProfileCodec.Encode(FilledProfile());
-        foreach (var invalid in new[] { (string)null, "", "[]", "null", "{}", "{", valid + "{}", valid.Replace("\"schemaVersion\":2", "\"schemaVersion\":2,\"schemaVersion\":2"), valid.Replace("\"pencil\":false", "\"pencil\":false,\"pencil\":false") }) Reject(invalid, "invalid document");
+        foreach (var invalid in new[] { (string)null, "", "[]", "null", "{}", "{", valid + "{}", valid.Replace("\"schemaVersion\":3", "\"schemaVersion\":3,\"schemaVersion\":3"), valid.Replace("\"pencil\":false", "\"pencil\":false,\"pencil\":false") }) Reject(invalid, "invalid document");
     }
 
     private static void MissingStore()

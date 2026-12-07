@@ -126,14 +126,14 @@ namespace XanaduYonder.Runtime.Sudoku
         private void ResumeSlot(SudokuSaveData saved)
         {
             CancelHint(); ClearFlash(); CloseDialog(); session.Pause(); Save();
-            session = new SudokuSession(saved, true); sessionStarted = true; ShowBoard(); session.Resume(); Save(); Refresh();
+            session = new SudokuSession(saved, true, profile); sessionStarted = true; ShowBoard(); session.Resume(); Save(); Refresh();
         }
         private void StartLevel(SudokuPuzzle puzzle, bool fresh)
         {
             ResultPresentation.Clear(this);
             if (puzzle == null) return;
             CancelHint(); ClearFlash(); CloseDialog(); session.Pause(); Save();
-            session = new SudokuSession(profile.CreateGame(puzzle), false); sessionStarted = true;
+            session = new SudokuSession(profile.CreateGame(puzzle), false, profile); sessionStarted = true;
             ShowBoard(); Save(); Refresh();
         }
         private void ShowBoard()

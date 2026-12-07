@@ -15,8 +15,8 @@ namespace XanaduYonder.EditorTools
     {
         public const string ScenePath = "Assets/Scenes/Bootstrap.unity";
         public const string PackageName = "com.duanyao.xanaduyonder";
-        public const string Version = "1.0.0";
-        public const int VersionCode = 18;
+        public const string Version = "1.1.0";
+        public const int VersionCode = 19;
 
         [MenuItem("XanaduYonder/Prepare project")]
         public static void PrepareProject()
@@ -588,6 +588,8 @@ namespace XanaduYonder.EditorTools
                     ", connectProfiler=" + EditorUserBuildSettings.connectProfiler + ".");
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
                 throw new InvalidOperationException("Install this Editor's Android Build Support, SDK/NDK and OpenJDK modules.");
+            RunMojiangPackaging("");
+            AssetDatabase.ImportAsset("Assets/Plugins/Android/MojiangContent.aar", ImportAssetOptions.ForceSynchronousImport);
             var output = Path.GetFullPath("artifacts/builds/XanaduYonder-" + (version ?? Version) + suffix);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             // DetailedBuildReport omits packedAssets when Unity reuses Android player data.
@@ -608,8 +610,28 @@ namespace XanaduYonder.EditorTools
                 throw new IOException("Unity reported success but the APK does not exist: " + output);
             RemovedGamesBuildGuard.WritePackedAssets(report, output + ".packed-assets.txt");
             VerifyAndroidRuntime(output);
+            RunMojiangPackaging(" --verify-apk " + QuoteBuildArgument(output));
             Debug.Log($"Android APK: {output} ({new FileInfo(output).Length} bytes)");
             completed?.Invoke(report);
+        }
+
+        private static void RunMojiangPackaging(string arguments)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("python3",
+                QuoteBuildArgument(Path.GetFullPath("scripts/mojiang/build-content.py")) + arguments)
+            {
+                WorkingDirectory = Path.GetFullPath("."),
+                UseShellExecute = false,
+                RedirectStandardError = true
+            };
+            using (var process = System.Diagnostics.Process.Start(start))
+            {
+                if (process == null) throw new BuildFailedException("Could not prepare offline Mojiang content.");
+                var errors = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+                if (process.ExitCode != 0)
+                    throw new BuildFailedException("Mojiang content verification failed: " + errors);
+            }
         }
 
         private static void VerifyAndroidRuntime(string apk)

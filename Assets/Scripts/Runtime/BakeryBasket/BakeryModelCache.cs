@@ -1,24 +1,28 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using XanaduYonder.Core.BakeryBasket;
 using Object = UnityEngine.Object;
 
 namespace XanaduYonder.Runtime.BakeryBasket
 {
-    // Piece geometry is immutable across the two baskets and across rounds in one visit.
+    // Meshes, pick trees and collider hulls are shared across all pieces of a theme.
     internal sealed class BakeryModelCache : IDisposable
     {
-        internal readonly GameObject[] Prefabs = new GameObject[BakeryRound.KindCount];
-        internal readonly BakeryFood.Shape[] Shapes = new BakeryFood.Shape[BakeryRound.KindCount];
-        internal readonly Bounds?[] Bounds = new Bounds?[BakeryRound.KindCount];
-        internal readonly Mesh[][] Hulls = new Mesh[BakeryRound.KindCount][];
+        internal readonly GameObject[] Prefabs;
+        internal readonly BakeryFood.Shape[] Shapes;
+        internal readonly Bounds?[] Bounds;
+        internal readonly Mesh[][] Hulls;
         internal readonly Dictionary<Mesh, BakeryMesh> Picks = new Dictionary<Mesh, BakeryMesh>();
         internal readonly Dictionary<Mesh, Mesh> Outlines = new Dictionary<Mesh, Mesh>();
         private readonly List<Mesh> owned = new List<Mesh>();
 
         internal BakeryModelCache(BakeryThemeCatalog catalog)
         {
+            int count = catalog.Names.Length;
+            Prefabs = new GameObject[count];
+            Shapes = new BakeryFood.Shape[count];
+            Bounds = new Bounds?[count];
+            Hulls = new Mesh[count][];
             try { Load(catalog); }
             catch { Dispose(); throw; }
         }

@@ -104,7 +104,7 @@ namespace XanaduYonder.Runtime.Idiom
             IdiomUi.PageButton(bookRoot, "‹ 返回", ContentColumn.Inset, 34, 130, 58, () => { if (CanNavigate) ReturnFromNotebook(); });
             IdiomUi.Label(bookRoot, "生词本", 210, 30, 300, 66, 35, UiFactory.Ink, TextAnchor.MiddleCenter, true);
             bookCount = IdiomUi.Label(bookRoot, "", 500, 40, 188, 50, 22, UiFactory.Accent, TextAnchor.MiddleRight);
-            IdiomUi.Label(bookRoot, "适时复习 · 点开后可标记“我记住了”", ContentColumn.Inset, 108, ContentColumn.Width, 50, 23, UiFactory.Muted);
+            IdiomUi.Label(bookRoot, "点开复习，记住后可标记为熟悉词", ContentColumn.Inset, 108, ContentColumn.Width, 50, 23, UiFactory.Muted);
             bookList = new IdiomVirtualList(bookRoot, "Saved idiom list", 158, BindNotebookRow, index =>
             {
                 if (CanNavigate && notebookVisible && index < notebookItems.Count)
@@ -314,12 +314,20 @@ namespace XanaduYonder.Runtime.Idiom
         private void BindNotebookRow(IdiomVirtualList.Row row, int index)
         {
             var item = notebookItems[index];
-            IdiomUi.Place(row.Button.GetComponent<RectTransform>(), 0, 4, 656, 140);
+            if (row.RemoveGuard == null)
+            {
+                var remove = IdiomUi.PageButton(row.Root, "移出", 552, 40, 104, 68, null, size: 22);
+                remove.navigation = new Navigation { mode = Navigation.Mode.Automatic };
+                row.RemoveGuard = remove.gameObject.AddComponent<IdiomTapGuard>();
+                row.RemoveGuard.Activate = () => RemoveFromNotebook(row.Index);
+            }
+            row.RemoveGuard.BoundIndex = index;
+            IdiomUi.Place(row.Button.GetComponent<RectTransform>(), 0, 4, 536, 140);
             row.Button.GetComponent<Image>().color = UiFactory.Hex("E8EDDF");
             row.Actor.gameObject.SetActive(false);
-            IdiomUi.Place(row.Word.rectTransform, 22, 5, 600, 50);
-            IdiomUi.Place(row.Pinyin.rectTransform, 22, 55, 600, 32);
-            IdiomUi.Place(row.Note.rectTransform, 22, 92, 600, 36);
+            IdiomUi.Place(row.Word.rectTransform, 22, 5, 492, 50);
+            IdiomUi.Place(row.Pinyin.rectTransform, 22, 55, 492, 32);
+            IdiomUi.Place(row.Note.rectTransform, 22, 92, 492, 36);
             row.Word.text = item.Word; row.Pinyin.text = IdiomDefinitionText.CompactPinyin(item.Pinyin);
             row.Note.text = (item.Meaning ?? "").Replace("\r", " ").Replace("\n", " ");
             row.Note.gameObject.SetActive(true);

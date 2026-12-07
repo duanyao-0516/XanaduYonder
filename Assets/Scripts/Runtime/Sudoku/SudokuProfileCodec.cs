@@ -21,7 +21,7 @@ namespace XanaduYonder.Runtime.Sudoku
                 slots.Add(slot == null ? (JToken)JValue.CreateNull() : JObject.Parse(SudokuSaveCodec.Encode(slot)));
             var root = new JObject
             {
-                ["schemaVersion"] = 2, ["gameId"] = "sudoku",
+                ["schemaVersion"] = 3, ["gameId"] = "sudoku", ["magicPencils"] = saved.MagicPencils,
                 ["selectedDifficulty"] = saved.SelectedDifficulty, ["pages"] = new JArray(saved.Pages),
                 ["completedIds"] = new JArray(saved.CompletedIds), ["unassistedIds"] = new JArray(saved.UnassistedIds),
                 ["slots"] = slots
@@ -50,15 +50,18 @@ namespace XanaduYonder.Runtime.Sudoku
                     root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
                     if (reader.Read()) throw new FormatException("Trailing data after sudoku profile object.");
                 }
-                if (root.Count != RootFields.Length) throw new FormatException("Unexpected sudoku profile fields.");
+                int version = Integer(root["schemaVersion"]);
+                if (version != 2 && version != 3) throw new FormatException("Unsupported sudoku profile schema.");
+                if (root.Count != RootFields.Length + (version == 3 ? 1 : 0)) throw new FormatException("Unexpected sudoku profile fields.");
                 foreach (var field in RootFields)
                     if (root.Property(field) == null) throw new FormatException("Missing sudoku profile field: " + field);
-                if (Integer(root["schemaVersion"]) != 2 || Text(root["gameId"]) != "sudoku")
+                if (Text(root["gameId"]) != "sudoku")
                     throw new FormatException("Unsupported sudoku profile schema.");
                 var pages = Array(root["pages"], 4, true);
                 var slotTokens = Array(root["slots"], 4, true);
                 var decoded = new SudokuProfile
                 {
+                    MagicPencils = version == 2 ? 1 : Integer(root["magicPencils"]),
                     SelectedDifficulty = Integer(root["selectedDifficulty"]),
                     CompletedIds = TextArray(root["completedIds"]), UnassistedIds = TextArray(root["unassistedIds"])
                 };

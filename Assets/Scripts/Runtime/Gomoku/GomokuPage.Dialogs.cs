@@ -59,6 +59,11 @@ namespace XanaduYonder.Runtime.Gomoku
             dismissDialog = () => finish(cancel);
             dialogBackLeavesGame = cancel != null && cancel == returnLobby;
         }
+        private void RequestNewGame()
+        {
+            if (Allowed) ShowSetup(false);
+        }
+
         private void ShowSetup(bool rematch)
         {
             var mode = data.SelectedMode;
@@ -137,7 +142,7 @@ namespace XanaduYonder.Runtime.Gomoku
             void Finish() { CloseDialog(); Refresh(); EnsureSearch(); }
             var sheet = Overlay("五子棋玩法", 400, Finish);
             var rows = new DialogSheetSections(sheet, 96);
-            var instructions = rows.Body("黑棋先手，双方轮流在交叉点落子。\n横、竖、斜方向连续五子或更多即获胜。\n采用自由规则，无禁手；满盘未分胜负为和棋。\n\n点击预选，再按确认；落子前可取消或换点。\n坐标从左到右 A–O，从下到上 1–15。\n\n人机悔棋撤回你上一回合；双人需对方同意。\n两种模式分别保存一局，恢复后点击继续。");
+            var instructions = rows.Body("黑棋先手，双方轮流在交叉点落子。\n横、竖、斜方向连续五子或更多即获胜。\n采用自由规则，无禁手；满盘未分胜负为和棋。\n\n点交叉点预选，再点同一处落子。也可以按确认按钮；落子前可取消或换点。\n坐标从左到右 A–O，从下到上 1–15。\n\n人机悔棋撤回你上一回合；双人需对方同意。\n两种模式分别保存一局，恢复后点击继续。");
             DialogReadingHeader.Attach(sheet, instructions);
             rows.ActionGroup(1).Add("知道了", dismissDialog, true);
             rows.Finish();

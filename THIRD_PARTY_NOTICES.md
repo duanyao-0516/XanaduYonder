@@ -220,6 +220,11 @@ SOFTWARE.
 - Ruffle [v0.7.1](https://github.com/ruffle-rs/ruffle/releases/tag/v0.7.1) is distributed under MIT OR Apache-2.0. Both original licenses are retained under [ThirdParty/Ruffle](ThirdParty/Ruffle/) and bundled alongside the runtime. The fixed upstream archive and all retained files have pinned hashes; source maps and development metadata are not shipped. Android and iOS reuse their system WebView engines.
 - The large lobby logo is bitmap 425 extracted unchanged from the original SWF and retains the original game's rights. The small green bomb outline is original project artwork, with editable SVG in `docs/design/lobby-v2/additional-icons/svg/bomb-it.svg`.
 
+## Mojiang (34 · 四川麻将)
+
+- Mojiang's game and bundled resources use the MIT license. The official web build is pinned to commit `21027e0a5019985e1b4744d788ec455b97a26912` and includes the original game, artwork, animation and audio. [Upstream license](https://github.com/huacnlee/mahjong/blob/21027e0a5019985e1b4744d788ec455b97a26912/LICENSE).
+- The bundled Native Shell browser runtime uses Apache-2.0. The distribution includes the original notices and license texts for both projects. The native hosts and compact lobby icon are local integration work. [Provenance, license and content hashes](ThirdParty/Mojiang/README.md).
+
 ## chinese-poetry corpus (飞花令)
 
 - Source is [chinese-poetry/chinese-poetry](https://github.com/chinese-poetry/chinese-poetry/tree/b8594f81a89752241442f2ce267d6f66f96704ee), pinned to commit `b8594f81a89752241442f2ce267d6f66f96704ee`. The upstream MIT license and its 2016 JackeyGao copyright notice are reproduced in [Chinese-Poetry-MIT.txt](Assets/Resources/Feihualing/Licenses/Chinese-Poetry-MIT.txt).

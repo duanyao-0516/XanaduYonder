@@ -161,13 +161,12 @@ namespace XanaduYonder.Runtime.Idiom
             var pinyinCaption = found ? IdiomDefinitionText.PinyinCaption(definition) : IdiomDefinitionText.CompactPinyin(pinyin);
             IdiomUi.Label(panel, pinyinCaption, 32, 104, 532, 42, 25, UiFactory.Accent, TextAnchor.MiddleLeft);
             var added = FindNotebookItem(id) != null;
-            var canRemove = added;
             var text = found ? DefinitionText(definition, expanded) : saved != null ?
                 "已保存的释义\n" + saved.Meaning + "\n\n当前资料暂不可用，仍为你保留加入时的内容。" :
                 "详情暂不可用。\n请重试，接龙进度不会受影响。";
             var longStories = found && IdiomDefinitionText.HasLongStories(definition);
             const float actionHeight = 64, gap = 12;
-            int count = 2 + (longStories || !found ? 1 : 0) + (canRemove ? 1 : 0);
+            int count = 2 + (longStories || !found ? 1 : 0);
             float footerHeight = count * actionHeight + (count - 1) * gap + 62;
             float textHeight = ScrollDefinition(panel, text, Mathf.Max(1, panel.rect.height - 184 - footerHeight));
             float footerTop = 184 + textHeight;
@@ -213,17 +212,6 @@ namespace XanaduYonder.Runtime.Idiom
             {
                 GUIUtility.systemCopyBuffer = word; setStatus("已复制“" + word + "”。");
             });
-            if (canRemove)
-                actions.Add("移出生词本", () =>
-                {
-                    if (notebook == null || store == null || !store.CanWrite)
-                    {
-                        ConfirmNotebookRecovery(() => ShowDefinition(id, back, saved, expanded)); return;
-                    }
-                    var updated = CopyNotebook();
-                    updated.Entries.RemoveAll(item => item.Id == id);
-                    if (SaveNotebook(updated, () => learning.RemoveNotebook(id))) { ReturnFromDialog(); RefreshNotebook(); }
-                });
             var source = found ? (definition.Sources != null ? "各词库原文分别列示" : definition.SourceLabel) : saved != null ? "显示加入生词本时保存的资料" : "本地离线资料";
             var sourceLabel = IdiomUi.Label(panel, source, 32, panel.rect.height - 48, 532, 32, 16, UiFactory.Muted, TextAnchor.MiddleLeft);
             sourceLabel.verticalOverflow = VerticalWrapMode.Truncate;
@@ -327,7 +315,7 @@ namespace XanaduYonder.Runtime.Idiom
                 "人机模式统计你接出的成语；双人模式统计总数和双方各自的数量。没有倒计时，也没有错误次数限制。\n\n" +
                 "点开成语查看各词库的原拼音、释义和典故，加入生词本。APP 会适时带你复习生词。\n\n" +
                 "人机对战中，生词本外独立接出的词会进入个人熟悉词；本回合提示过或查看过释义的词不算独立输入。生词仍由你点击“我记住了”确认。双人不会积累个人熟悉词。\n\n" +
-                "生词本中的“我记住了”会把词转为熟悉词；单纯移出只取消收藏。四种对局各自续玩，生词本共用。";
+                "点“我记住了”会把词转为熟悉词。误收的词可在生词本列表点“移出”。四种对局各自续玩，生词本共用。";
 
         private void ShowHelp(Action back)
         {
@@ -468,6 +456,20 @@ namespace XanaduYonder.Runtime.Idiom
             if (notebook != null && notebook.Entries != null)
                 foreach (var item in notebook.Entries) if (item.Id == id) return item;
             return null;
+        }
+
+        private void RemoveFromNotebook(int index)
+        {
+            if (!CanNavigate || !notebookVisible || index < 0 || index >= notebookItems.Count) return;
+            if (notebook == null || store == null || !store.CanWrite)
+            {
+                ConfirmNotebookRecovery(null);
+                return;
+            }
+            var id = notebookItems[index].Id;
+            var updated = CopyNotebook();
+            updated.Entries.RemoveAll(item => item.Id == id);
+            SaveNotebook(updated, () => learning.RemoveNotebook(id));
         }
 
         private IdiomNotebookData CopyNotebook()

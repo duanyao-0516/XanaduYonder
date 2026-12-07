@@ -16,20 +16,19 @@ namespace XanaduYonder.Runtime.Feihualing
         private Text hintNotice;
         private Button hintRefresh;
         private IReadOnlyList<int> hintCandidates;
-        private int expandedLine = -1;
+        private int expandedLine = -1, revealedLine = -1;
         private PoetrySession anchoredHintMatch;
         private int anchoredHintTurn, anchoredHintLine;
         private float anchoredHintOffset;
-        private Action modalBack, sheetDismiss;
+        private Action sheetDismiss;
 
-        private RectTransform OpenDialog(string title, float height, Action back = null, bool decision = false, bool rules = false)
+        private RectTransform OpenDialog(string title, float height, bool decision = false, bool rules = false)
         {
             HideKeyboard();
             CloseDialog();
             var panel = openModal(title, height, DismissDialog);
             if (!decision) DialogSheetLayout.Present(panel);
             modalOpen = true;
-            modalBack = back;
             if (!rules) UiFactory.CircleButton(panel, UiIconKind.Close, panel.rect.width - 72, 43, 48, DismissDialog);
             RefreshSend();
             return panel;
@@ -38,9 +37,7 @@ namespace XanaduYonder.Runtime.Feihualing
         private void DismissDialog()
         {
             if (!modalOpen) return;
-            var back = modalBack;
             CloseDialog();
-            back?.Invoke();
         }
 
         private void CloseDialog()
@@ -54,8 +51,8 @@ namespace XanaduYonder.Runtime.Feihualing
                 anchoredHintOffset = hintContent.anchoredPosition.y;
             }
             modalOpen = false;
-            modalBack = sheetDismiss = null;
-            notebookList = null;
+            sheetDismiss = null;
+            revealedLine = -1;
             hintCandidates = null;
             hintRefresh = null;
             hintContent = null;
@@ -88,7 +85,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 "单机 · 竞速\n在 " + (PoetrySession.SoloMilliseconds / 1000) + " 秒内答出 " + PoetrySession.SoloTarget + " 个不同的有效分句。\n\n" +
                 "同机双人 · 竞速\n每回合 " + (PoetrySession.DuoMilliseconds / 1000) + " 秒，点「准备好了」才开始计时。超时或接不上输掉这小局，题库用尽的小局记平。\n\n" +
                 "双人竞技和竞速每小局交换先手，先赢两小局获胜。最多 " + PoetrySession.MaximumRounds + " 小局，最后按胜场结算，胜场相同则为平局。\n\n" +
-                "竞技每场共 " + PoetrySession.CompetitionHintLimit + " 条提示，双人共享。每条只显示线索，同一回合重开已看的线索不扣额度。竞速没有提示。\n\n" +
+                "竞技每场共 " + PoetrySession.CompetitionHintLimit + " 条提示，双人共享。先看线索，展开原诗后可点「查看诗句」揭示这一句，同一回合重开已看的线索不扣额度。竞速没有提示。\n\n" +
                 "点开历史里的任意答句即可阅读完整原诗并收藏。单机竞技也可长按电脑答句直接收藏。已收藏的诗词在答句末尾标有黄星，右上角可打开收藏。\n\n" +
                 "竞速中打开说明或原诗会暂停，返回后点「继续」再计时。",
                 ModalMargin, 116, ModalWidth, panel.rect.height - 218, 24);
@@ -246,7 +243,7 @@ namespace XanaduYonder.Runtime.Feihualing
             }
             hintCandidates = candidates;
             hintNotice.text = HintCaption();
-            expandedLine = -1;
+            expandedLine = revealedLine = -1;
             RenderHints();
             ExposeVisibleClues();
             SaveExposure();
@@ -291,12 +288,21 @@ namespace XanaduYonder.Runtime.Feihualing
                 if (context.Count == 0)
                     clueY = AddOriginalText(card.transform, "可展开原诗查看上下文。", clueY, 492, 23, UiFactory.Muted, inset: 18);
                 var expanded = lineId == expandedLine;
-                DialogUi.ActionButton(card.transform, expanded ? "收起原诗" : "展开原诗", 16, clueY + 8, 220, 49,
-                    () => ToggleOriginal(lineId), false, 21);
-                IdiomUi.Place(card.rectTransform, 0, y, ModalWidth - 4, clueY + 69);
-                y += clueY + 73;
-                if (expanded) y += AddOriginal(hintContent, lineId, y, ModalWidth - 4, true);
-                y += 12;
+                var controls = new DialogActionGroup(card.transform, 18, clueY + 8, ModalWidth - 40,
+                    52, 12, expanded ? 2 : 1, 21);
+                controls.Add(expanded ? "收起原诗" : "展开原诗", () => ToggleOriginal(lineId));
+                var cardHeight = controls.Bottom + 12;
+                if (expanded)
+                {
+                    var showAnswer = revealedLine == lineId;
+                    controls.Add(showAnswer ? "收起诗句" : "查看诗句", () => ToggleHintAnswer(lineId));
+                    if (showAnswer)
+                        cardHeight = AddOriginalText(card.transform, "本句 · " + catalog.DisplayAnswer(lineId, match.Suggestion(lineId)), cardHeight,
+                            ModalWidth - 40, 23, UiFactory.Accent, true, 18) + 8;
+                    cardHeight += AddOriginal(card.transform, lineId, cardHeight, ModalWidth - 4, true);
+                }
+                IdiomUi.Place(card.rectTransform, 0, y, ModalWidth - 4, cardHeight);
+                y += cardHeight + 12;
             }
             var height = Mathf.Max(hintViewport.rect.height, y);
             hintContent.sizeDelta = new Vector2(ModalWidth, height);
@@ -308,12 +314,21 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             if (!modalOpen || hintCandidates == null) return;
             expandedLine = expandedLine == lineId ? -1 : lineId;
+            revealedLine = -1;
             RenderHints(lineId);
             if (expandedLine != lineId || !Learning) return;
             var changed = false;
             foreach (var candidate in catalog.WorkLineIds(catalog.Lines[lineId].WorkIndex))
                 changed |= ExposeVisibleLine(candidate, lineId);
             if (changed) SaveExposure();
+        }
+
+        private void ToggleHintAnswer(int lineId)
+        {
+            if (!modalOpen || hintCandidates == null || expandedLine != lineId) return;
+            revealedLine = revealedLine == lineId ? -1 : lineId;
+            if (revealedLine == lineId && Learning && match.ExposeLine(lineId)) SaveExposure();
+            RenderHints(lineId);
         }
 
         private void ExposeVisibleClues()
@@ -338,18 +353,18 @@ namespace XanaduYonder.Runtime.Feihualing
             if (!CanInteract || match == null || index < 0 || index >= match.History.Count) return;
             var entry = match.History[index];
             var workIndex = catalog.Lines[entry.LineId].WorkIndex;
-            OpenPoemDetail(catalog.Works[workIndex], (parent, width) => AddOriginal(parent, entry.LineId, 0, width));
+            OpenPoemDetail(entry.LineId);
             if (match.Phase == PoetryPhase.Active && match.ExposeWork(workIndex)) SaveExposure();
         }
 
-        private void OpenPoemDetail(PoetryWork work, Func<Transform, float, float> render, Action back = null)
+        private void OpenPoemDetail(int lineId)
         {
+            var work = catalog.Works[catalog.Lines[lineId].WorkIndex];
             SuspendForMenu();
             EnsureNotebookLoaded();
             CloseDialog();
             var panel = openSheet("原诗", 500, DismissDialog);
             modalOpen = true;
-            modalBack = back;
             sheetDismiss = DialogSheetLayout.AfterClose(panel, DismissDialog);
             RefreshSend();
 
@@ -357,7 +372,7 @@ namespace XanaduYonder.Runtime.Feihualing
             DialogUi.AlignReadingTitle(panel, rows.Inset);
             UiFactory.CircleButton(panel, UiIconKind.Close, panel.rect.width - rows.Inset - 58, 22, 58, sheetDismiss);
             var verses = UiFactory.Rect(panel, "Poem verses", rows.Inset, rows.Top, rows.Width, 1);
-            var height = render(verses, rows.Width);
+            var height = AddOriginal(verses, lineId, 0, rows.Width);
             verses.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
             rows.Reserve(height);
             Text error = null;
@@ -401,14 +416,14 @@ namespace XanaduYonder.Runtime.Feihualing
             var work = catalog.Works[catalog.Lines[lineId].WorkIndex];
             if (maskTargets)
                 return AddPoem(parent, match.MaskClue(work.Title, lineId), match.MaskClue(work.Author, lineId),
-                    match.MaskClue(work.Body, lineId), y, width, "待答诗句已遮盖", UiFactory.Muted);
+                    match.MaskClue(work.Body, lineId), y, width, "待答诗句已遮盖", UiFactory.Muted, source: work.Source);
             match.Card.Reasons.TryGetValue(lineId, out var reason);
             return AddPoem(parent, work.Title, work.Author, work.Body, y, width, "原句 · " + catalog.Text(lineId),
-                UiFactory.Accent, reason, flat: true);
+                UiFactory.Accent, reason, flat: true, source: work.Source);
         }
 
         private float AddPoem(Transform parent, string title, string author, string body, float y, float width,
-            string note = null, Color? noteColor = null, string reason = null, bool flat = false)
+            string note = null, Color? noteColor = null, string reason = null, bool flat = false, string source = null)
         {
             var original = flat
                 ? UiFactory.Rect(parent, "Original poem", 0, y, width, 1)
@@ -418,6 +433,8 @@ namespace XanaduYonder.Runtime.Feihualing
             var column = UiFactory.Rect(original, "Poem text", inset, 0, contentWidth, 1);
             var at = AddOriginalText(column, "《" + title + "》", flat ? 0 : 15, contentWidth, 27, UiFactory.Ink, true);
             at = AddOriginalText(column, author, at + 2, contentWidth, 20, UiFactory.Muted);
+            if (!string.IsNullOrEmpty(source))
+                at = AddOriginalText(column, "出处 · " + source, at + 4, contentWidth, 19, UiFactory.Muted);
             if (!string.IsNullOrEmpty(note))
             {
                 var highlight = noteColor == UiFactory.Accent;
@@ -427,6 +444,14 @@ namespace XanaduYonder.Runtime.Feihualing
             if (!string.IsNullOrEmpty(reason))
                 at = AddOriginalText(column, "归类依据 · " + reason, at + 8, contentWidth, 20, UiFactory.Accent);
 
+            at = AddPoemBody(column, body, at, contentWidth);
+            column.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, at);
+            IdiomUi.Place(original, 0, y, width, at + inset);
+            return at + inset;
+        }
+
+        private static float AddPoemBody(Transform column, string body, float at, float contentWidth, float inset = 0)
+        {
             // Keep long source text scrollable without asking legacy UGUI Text to
             // put a whole unusually long poem into one vertex buffer.
             foreach (var stanza in body.Split('\n'))
@@ -436,13 +461,11 @@ namespace XanaduYonder.Runtime.Feihualing
                 {
                     var count = Mathf.Min(420, stanza.Length - start);
                     if (start + count < stanza.Length && char.IsHighSurrogate(stanza[start + count - 1])) count--;
-                    at = AddOriginalText(column, stanza.Substring(start, count), at, contentWidth, 25, UiFactory.Ink);
+                    at = AddOriginalText(column, stanza.Substring(start, count), at, contentWidth, 25, UiFactory.Ink, inset: inset);
                     start += count;
                 }
             }
-            column.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, at);
-            IdiomUi.Place(original, 0, y, width, at + inset);
-            return at + inset;
+            return at;
         }
 
         private static float AddOriginalText(Transform parent, string text, float y, float width, int size, Color color, bool bold = false, float inset = 0)

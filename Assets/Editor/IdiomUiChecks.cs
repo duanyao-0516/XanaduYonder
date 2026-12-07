@@ -764,10 +764,7 @@ namespace XanaduYonder.EditorTools
                     if (caption.text == "移出生词本") remove = button;
                 }
                 Require(remembered != null, "Notebook definition exposes explicit remembered action");
-                Require(remove != null, "Notebook keeps removal separate from remembered action");
-                var rememberedBounds = WorldRect((RectTransform)remembered.transform);
-                var removeBounds = WorldRect((RectTransform)remove.transform);
-                Require(!rememberedBounds.Overlaps(removeBounds), "Remembered and removal hit targets must not overlap");
+                Require(remove == null, "A saved definition has only one notebook learning action");
                 Require(((RectTransform)remembered.transform).rect.height >= 48, "Remembered action retains accessible hit height");
                 fixture.Click(Center((RectTransform)remembered.transform));
                 Require(profile.IsFamiliar(saved.Id) && !profile.IsNotebook(saved.Id), "Remember click updates shared learner");
@@ -801,20 +798,27 @@ namespace XanaduYonder.EditorTools
                     Pinyin = "yì qì fēng fā", Meaning = "精神振奋。", AddedAt = 2, DictionaryVersion = lexicon.Version };
                 book.Entries.Add(removed);
                 profile.AddNotebook(removed.Id, removed.AddedAt);
-                Invoke(page, "ShowDefinition", removed.Id, null, removed, false);
-                fixture.Flush();
                 Directory.Delete(disk.SavePath + ".tmp");
-                foreach (var button in Get<GameObject>(shell, "modal").GetComponentsInChildren<Button>())
-                {
-                    var caption = button.GetComponentInChildren<Text>();
-                    if (caption != null && caption.text == "移出生词本") { remove = button; break; }
-                }
+                Invoke(page, "RebuildNotebookItems");
+                Invoke(page, "OpenNotebook", false);
+                fixture.Flush();
+                var savedList = Get<RectTransform>(page, "bookRoot");
+                var removedLabel = savedList.GetComponentsInChildren<Text>().Single(t => t.text == removed.Word);
+                var row = removedLabel.transform.parent.parent;
+                remove = FindButton(row.gameObject, "移出");
+                Require(!WorldRect((RectTransform)removedLabel.transform.parent).Overlaps(WorldRect((RectTransform)remove.transform)),
+                    "Notebook list has separate detail and removal targets");
                 fixture.Click(Center((RectTransform)remove.transform));
                 Require(!profile.IsNotebook(removed.Id) && !profile.IsFamiliar(removed.Id),
                     "Plain removal does not grant familiar evidence");
                 Require(page.SaveError == null && !Get<bool>(page, "saveFailed"),
                     "A successful combined notebook transaction clears all stale save errors");
 
+                var nextRemove = FindButton(savedList.gameObject, "移出");
+                ExecuteEvents.Execute(nextRemove.gameObject, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
+                Require(!profile.IsNotebook(failedWord.Id) && !profile.IsFamiliar(failedWord.Id),
+                    "Keyboard submit removes exactly the focused notebook row without a preceding pointer press");
+                Invoke(page, "ReturnFromNotebook");
                 File.WriteAllText(disk.SavePath, "broken during UI transaction test");
                 page.Save();
                 Require(disk.NeedsRecovery, "Protected file triggers recovery flow");
@@ -1087,7 +1091,7 @@ namespace XanaduYonder.EditorTools
                 var shortText = modal.GetComponentsInChildren<ScrollRect>().Single(scrollArea => scrollArea.name == "Scrollable explanation");
                 var shortPanel = (RectTransform)shortText.transform.parent;
                 var retry = (RectTransform)FindButton(modal, "重新读取资料").transform;
-                var lastAction = (RectTransform)FindButton(modal, "移出生词本").transform;
+                var lastAction = (RectTransform)FindButton(modal, "复制成语").transform;
                 Require(!shortText.vertical && Mathf.Abs(shortText.viewport.rect.height - LayoutUtility.GetPreferredHeight(shortText.content)) < 2 &&
                     Mathf.Abs(-retry.anchoredPosition.y + shortText.viewport.anchoredPosition.y - shortText.viewport.rect.height - 20) < 2 &&
                     Mathf.Abs(shortPanel.rect.height + lastAction.anchoredPosition.y - lastAction.rect.height - 62) < 2,
@@ -1314,7 +1318,8 @@ namespace XanaduYonder.EditorTools
                 var pointer = new PointerEventData(events)
                 {
                     position = RectTransformUtility.WorldToScreenPoint(Camera, worldPosition),
-                    button = PointerEventData.InputButton.Left
+                    button = PointerEventData.InputButton.Left,
+                    eligibleForClick = true
                 };
                 var hits = new List<RaycastResult>();
                 raycaster.Raycast(pointer, hits);

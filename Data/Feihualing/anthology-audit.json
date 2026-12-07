@@ -1,5 +1,5 @@
 {
-  "corpus": "feihualing-v2-ac119e75542abe64706aea35",
+  "corpus": "feihualing-v2-0969d2eb2a66041ec0f583e6",
   "method": "Count each pinned source record and punctuation unit. Report source forms absent from linked live answers.",
   "anthologies": {
     "全唐诗/唐诗三百首.json": {
@@ -7,7 +7,7 @@
       "counts": {
         "direct": 348,
         "sourceUnits": 3549,
-        "acceptedSourceUnits": 3524,
+        "acceptedSourceUnits": 3525,
         "sameAuthorReprint": 11,
         "differentAttribution": 5,
         "excludedAttribution": 1,
@@ -347,7 +347,6 @@
             "但见悲鸟号枯木",
             "雄飞呼雌绕林间",
             "使人听此彫朱颜",
-            "连峰去天不盈尺",
             "飞湍瀑流相喧豗",
             "砅崖转石万壑雷",
             "其崄也若此"

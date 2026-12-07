@@ -20,6 +20,7 @@ namespace XanaduYonder.Runtime.Gomoku
             var nav = UiFactory.Band(root, "Gomoku navigation", 0, 92, 0);
             var slots = ContentColumn.Navigation();
             UiFactory.NavigationButton(nav, UiIconKind.Home, RequestLeave, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Restart, RequestNewGame, slots);
             UiFactory.Label(nav, "XANADU / YONDER", 226, 34, 278, 58, 19, UiFactory.Muted, TextAnchor.MiddleCenter);
             UiFactory.NavigationButton(nav, UiIconKind.Book, ShowRules, slots);
             UiFactory.NavigationButton(nav, UiIconKind.Settings, Settings, slots);
@@ -65,7 +66,7 @@ namespace XanaduYonder.Runtime.Gomoku
             var actions = UiFactory.Band(root, "Gomoku actions", 1202, 62, 1);
             undoButton = UiFactory.Button(actions, "悔棋", ContentColumn.Inset, 0, 192, 62, RequestUndo);
             pauseButton = DialogUi.ActionButton(actions, "暂停", 264, 0, 192, 62, Pause);
-            DialogUi.ActionButton(actions, "新一局", ContentColumn.Right - 192, 0, 192, 62, () => { if (Allowed) ShowSetup(false); });
+            DialogUi.ActionButton(actions, "新一局", ContentColumn.Right - 192, 0, 192, 62, RequestNewGame);
             // Storage failures remain actionable without placing a second modal over the game.
             retryButton = DialogUi.ActionButton(meta, "重试保存", ContentColumn.Right - 154, 0, 154, 44, RetrySave);
             retryButton.GetComponentInChildren<Text>().fontSize = 19;
@@ -115,7 +116,7 @@ namespace XanaduYonder.Runtime.Gomoku
             if (!pausedGame) pauseCoverCollapsed = false;
             pauseCover.SetActive(pausedGame && !pauseCoverCollapsed);
             moveText.text = "共 " + game.MoveCount + " 手";
-            hintText.text = game.LastMove < 0 ? "点击交叉点预览，再确认落子。" : "上一手 " + GomokuCoordinates.Format(game.LastMove) + " · 小圆点标记最后落子";
+            hintText.text = game.LastMove < 0 ? "点交叉点预选，再点同一处落子。" : "上一手 " + GomokuCoordinates.Format(game.LastMove) + " · 小圆点标记最后落子";
             if (session == null) turnText.text = "选择模式，开始一局";
             else if (terminal) turnText.text = ResultTitle();
             else if (aiError != null) turnText.text = "电脑落子失败 · 可重试";
@@ -124,7 +125,7 @@ namespace XanaduYonder.Runtime.Gomoku
             else turnText.text = ai ? "轮到你 · " + StoneName(game.ToPlay) : "轮到玩家 " + PlayerFor(game.ToPlay) + " · " + StoneName(game.ToPlay);
             int? selected = session == null ? null : session.SelectedIndex;
             if (aiError != null) hintText.text = aiError;
-            if (selected.HasValue) hintText.text = "已预选 " + GomokuCoordinates.Format(selected.Value) + " · 确认前可以更换位置";
+            if (selected.HasValue) hintText.text = "已预选 " + GomokuCoordinates.Format(selected.Value) + " · 再点此处落子，可换点";
             confirmText.text = session == null ? "开始新一局" : terminal ? "查看结果" : aiError != null ? "重试电脑落子" : pausedGame ? "继续对局" : selected.HasValue ? "确认落子 · " + GomokuCoordinates.Format(selected.Value) : session.NeedsAi ? "等待电脑落子…" : "先选择交叉点";
             confirmButton.interactable = Allowed && (session == null || terminal || pausedGame || session.CanSelect && selected.HasValue);
             clearButton.interactable = Allowed && selected.HasValue;

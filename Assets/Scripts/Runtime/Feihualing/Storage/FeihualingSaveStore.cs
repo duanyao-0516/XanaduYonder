@@ -108,7 +108,8 @@ namespace XanaduYonder.Runtime.Feihualing
             var data = Object(root, "schemaVersion", "gameId", "corpus", "selected", "slots", "best", "autoCompanion");
             string savedCatalog = Text(data["corpus"], 96);
             int previousLineLimit = 0;
-            if (savedCatalog != catalog.Version)
+            bool priorSpelling = catalog.HasLegacyRules && savedCatalog == AuditedCatalog;
+            if (!priorSpelling && savedCatalog != catalog.Version)
             {
                 previousLineLimit = PreviousLineCount(savedCatalog);
                 if (previousLineLimit == 0 || !IsValidLineLimit(catalog, previousLineLimit)) throw new IdiomVersionException();
@@ -125,7 +126,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 profile.Drafts[i] = Text(slot["draft"], MaxDraft, true);
                 string cardId = Text(slot["card"], 64, true);
                 profile.SelectedCards[i] = cardId;
-                if (slot["match"].Type != JTokenType.Null) profile.Matches[i] = ReadMatch(slot["match"], catalog, previousLineLimit);
+                if (slot["match"].Type != JTokenType.Null) profile.Matches[i] = ReadMatch(slot["match"], catalog, previousLineLimit, catalog.HasLegacyRules && savedCatalog != catalog.Version);
                 ValidateSlot(i, cardId, profile.Matches[i], catalog);
             }
             var records = new HashSet<string>(StringComparer.Ordinal);
@@ -224,17 +225,19 @@ namespace XanaduYonder.Runtime.Feihualing
         {
             if (limit == 0) return true;
             if (limit >= catalog.Lines.Length) return false;
-            return (catalog.Version == AuditedCatalog && (limit == InitialLineCount || limit == FirstSupplementLineCount)) ||
+            return ((catalog.HasLegacyRules || catalog.Version == AuditedCatalog) && (limit == InitialLineCount || limit == FirstSupplementLineCount)) ||
                 (catalog.Version == FirstSupplementCatalog && limit == InitialLineCount);
         }
 
-        private static PoetrySnapshot ReadMatch(JToken token, PoetryCatalog catalog, int previousLineLimit)
+        private static PoetrySnapshot ReadMatch(JToken token, PoetryCatalog catalog, int previousLineLimit, bool migrateSpelling)
         {
             var source = token as JObject ?? throw new FormatException("Invalid poetry match.");
             var fields = new List<string> { "rules", "card", "players", "goal", "phase", "outcome", "first", "player",
                 "position", "round", "winner", "elapsed", "left", "history", "rounds", "exposed", "hints", "hintsShown" };
             var competitionHints = source["competitionHints"];
             if (competitionHints != null) fields.Add("competitionHints");
+            var legacySpelling = source["legacyOrthography"];
+            if (legacySpelling != null) fields.Add("legacyOrthography");
             var lineLimit = source["answerLineLimit"];
             if (lineLimit != null) fields.Add("answerLineLimit");
             var row = Object(source, fields.ToArray());
@@ -276,6 +279,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 History = entries.ToArray(), Rounds = rounds.ToArray(), ExposedGroups = ReadIds(row["exposed"], MaxHistory, int.MaxValue),
                 HintLines = ReadIds(row["hints"], 3, MaxLineId), HintsShown = Boolean(row["hintsShown"]),
                 CompetitionHintLines = competitionHints == null ? System.Array.Empty<int>() : ReadIds(competitionHints, PoetrySession.CompetitionHintLimit, MaxLineId),
+                LegacyOrthography = (legacySpelling != null && Boolean(legacySpelling)) || migrateSpelling,
                 AnswerLineLimit = limit
             };
             if (!PoetrySession.TryRestore(catalog, result, 0, out _)) throw new FormatException("Poetry session failed validation.");
@@ -304,7 +308,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 ["elapsed"] = match.RoundElapsedMilliseconds, ["left"] = match.RemainingMilliseconds, ["history"] = history,
                 ["rounds"] = rounds, ["exposed"] = new JArray(match.ExposedGroups), ["hints"] = new JArray(match.HintLines),
                 ["hintsShown"] = match.HintsShown, ["competitionHints"] = new JArray(match.CompetitionHintLines),
-                ["answerLineLimit"] = match.AnswerLineLimit
+                ["legacyOrthography"] = match.LegacyOrthography, ["answerLineLimit"] = match.AnswerLineLimit
             };
         }
 

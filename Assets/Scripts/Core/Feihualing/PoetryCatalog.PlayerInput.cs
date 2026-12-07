@@ -46,7 +46,7 @@ namespace XanaduYonder.Core.Feihualing
         {
             var mark = CanonicalMark(value);
             return char.IsWhiteSpace(value) || IsTerminalMark(mark) || mark == '、' ||
-                value == '/' || value == '／' || value == '|' || value == '｜' ||
+                value == '#' || value == '＃' || value == '/' || value == '／' || value == '|' || value == '｜' ||
                 char.GetUnicodeCategory(value) == UnicodeCategory.DashPunctuation ||
                 value == '…' || value == '‼' || value == '⁇' || value == '⁈' || value == '⁉';
         }

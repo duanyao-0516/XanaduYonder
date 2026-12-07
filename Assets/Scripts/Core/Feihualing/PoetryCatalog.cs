@@ -14,18 +14,20 @@ namespace XanaduYonder.Core.Feihualing
 
     public sealed class PoetryWork
     {
-        public PoetryWork(string id, string author, string title, string body)
+        public PoetryWork(string id, string author, string title, string body, string source = "")
         {
             Id = id;
             Author = author;
             Title = title;
             Body = body;
+            Source = source;
         }
 
         public string Id { get; }
         public string Author { get; }
         public string Title { get; }
         public string Body { get; }
+        public string Source { get; }
     }
 
     public sealed class PoetryLine
@@ -99,12 +101,31 @@ namespace XanaduYonder.Core.Feihualing
         private readonly int[] precedingLines;
         private readonly int[] nextInGroup;
         private int maximumKeyLength;
+        private readonly Dictionary<string, PoetryWork> worksById = new Dictionary<string, PoetryWork>(StringComparer.Ordinal);
+        private readonly IReadOnlyDictionary<string, string> displayForms;
+        private readonly Lazy<PoetryCatalog> legacy;
+        public bool HasLegacyRules => legacy != null;
+        public PoetryCatalog LegacyRules => legacy?.Value ?? this;
+        public PoetryWork FindWork(string id) => id != null && worksById.TryGetValue(id, out var work) ? work : null;
 
-        public PoetryCatalog(string version, PoetryWork[] works, PoetryLine[] lines, PoetryCard[] cards, int[] retiredLines = null)
+        public string DisplayAnswer(int lineId, string input)
+        {
+            var key = Normalize(input);
+            if (key == null || !HasStoredLine(lineId)) return input;
+            if (key == lineKeys[lineId]) return Text(lineId);
+            if (displayForms != null && displayForms.TryGetValue(key, out var variant)) return variant;
+            return displayForms == null && key != lineKeys[lineId] ? input : Text(lineId);
+        }
+
+
+        public PoetryCatalog(string version, PoetryWork[] works, PoetryLine[] lines, PoetryCard[] cards, int[] retiredLines = null,
+            IReadOnlyDictionary<string, string> displayForms = null, Func<PoetryCatalog> buildLegacy = null, int[][] reprints = null)
         {
             if (string.IsNullOrWhiteSpace(version) || works == null || works.Length == 0 ||
                 lines == null || lines.Length == 0 || cards == null || cards.Length == 0)
                 throw new ArgumentException("Incomplete poetry catalog.");
+            this.displayForms = displayForms;
+            if (buildLegacy != null) legacy = new Lazy<PoetryCatalog>(buildLegacy);
             Version = version;
             Works = works;
             Lines = lines;
@@ -122,6 +143,13 @@ namespace XanaduYonder.Core.Feihualing
                         throw new ArgumentException("Invalid retired poetry line.");
 
             ValidateWorks();
+            if (reprints != null)
+                foreach (var pair in reprints)
+                {
+                    if (pair.Length != 2 || (uint)pair[0] >= works.Length || (uint)pair[1] >= works.Length)
+                        throw new ArgumentException("Invalid poetry reprint.");
+                    worksById[works[pair[0]].Id] = works[pair[1]];
+                }
             IndexLines();
             foreach (var card in cards)
                 ValidateCard(card);
@@ -177,6 +205,8 @@ namespace XanaduYonder.Core.Feihualing
                 return new PoetryAnswer(IsMultipleLines(key, lineLimit) ? PoetryAnswerStatus.MultipleLines : PoetryAnswerStatus.Unknown);
 
             var status = RuleStatus(card, position, key, lineId);
+            if (status != PoetryAnswerStatus.Accepted && card.Rule != PoetryRule.Theme && displayForms != null)
+                status = RuleStatus(card, position, Normalize(DisplayAnswer(lineId, key)), lineId);
             if (status == PoetryAnswerStatus.WrongTheme && otherMatches.TryGetValue(key, out var otherLines))
                 foreach (var otherLine in otherLines)
                     if (HasLine(otherLine, lineLimit) && card.Reasons.ContainsKey(otherLine))
@@ -251,11 +281,11 @@ namespace XanaduYonder.Core.Feihualing
 
         private void ValidateWorks()
         {
-            var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var work in Works)
-                if (work == null || string.IsNullOrWhiteSpace(work.Id) || !ids.Add(work.Id) ||
+                if (work == null || string.IsNullOrWhiteSpace(work.Id) || worksById.ContainsKey(work.Id) ||
                     work.Author == null || string.IsNullOrWhiteSpace(work.Title) || string.IsNullOrWhiteSpace(work.Body))
                     throw new ArgumentException("Invalid poetry work identity or text.");
+                else worksById.Add(work.Id, work);
         }
 
         private int FirstInGroup(int group)

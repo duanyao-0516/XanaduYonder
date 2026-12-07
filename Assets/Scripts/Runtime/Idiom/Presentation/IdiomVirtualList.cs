@@ -14,7 +14,7 @@ namespace XanaduYonder.Runtime.Idiom
             public RectTransform Root;
             public Button Button;
             public Text Word, Pinyin, Note, Actor;
-            public IdiomTapGuard Guard;
+            public IdiomTapGuard Guard, RemoveGuard;
             public CanvasGroup Appearance;
             public int Index = -1;
         }
@@ -24,7 +24,28 @@ namespace XanaduYonder.Runtime.Idiom
         private readonly ScrollRect scroll;
         private readonly Action<Row, int> bind;
         private readonly Action<int> clicked;
-        private float rowHeight;
+        private float rowHeight, expandedHeight;
+        private int expandedIndex = -1;
+        public RectTransform Content => content;
+        private float ContentHeight => count * rowHeight + expandedHeight;
+        private float RowTop(int index) => index * rowHeight + (expandedIndex >= 0 && index > expandedIndex ? expandedHeight : 0);
+
+        public void ExpandRow(int index, float extraHeight)
+        {
+            expandedIndex = index;
+            expandedHeight = index >= 0 ? Mathf.Max(0, extraHeight) : 0;
+            revision++;
+            ResizeContent();
+            ApplyOffset(Offset);
+        }
+
+        private int FirstVisibleRow()
+        {
+            var offset = Offset;
+            if (expandedIndex >= 0 && offset >= (expandedIndex + 1) * rowHeight)
+                offset = Mathf.Max(expandedIndex * rowHeight, offset - expandedHeight);
+            return Mathf.FloorToInt(offset / rowHeight);
+        }
         private bool viewportTransition, viewportFollow;
         private float viewportAnchor;
         private readonly IdiomListGesture gesture;
@@ -35,7 +56,7 @@ namespace XanaduYonder.Runtime.Idiom
         public RectTransform Viewport { get; private set; }
         public bool NearBottom => count == 0 || MaximumOffset - Offset < 90;
         public float Offset => Mathf.Clamp(content.anchoredPosition.y, 0, MaximumOffset);
-        private float MaximumOffset => Mathf.Max(0, count * rowHeight - Viewport.rect.height);
+        private float MaximumOffset => Mathf.Max(0, ContentHeight - Viewport.rect.height);
 
         public IdiomVirtualList(Transform parent, string name, float height, Action<Row, int> binder, Action<int> onClick)
         {
@@ -130,7 +151,7 @@ namespace XanaduYonder.Runtime.Idiom
             if (Mathf.Abs(lastWidth - Viewport.rect.width) > .1f || Mathf.Abs(lastHeight - Viewport.rect.height) > .1f)
             {
                 var follow = viewportTransition ? viewportFollow :
-                    lastHeight > 0 && count * rowHeight - lastHeight - content.anchoredPosition.y < 90;
+                    lastHeight > 0 && ContentHeight - lastHeight - content.anchoredPosition.y < 90;
                 var anchor = viewportTransition ? viewportAnchor : content.anchoredPosition.y;
                 lastWidth = Viewport.rect.width; lastHeight = Viewport.rect.height;
                 ResizeContent(); revision++;
@@ -142,7 +163,7 @@ namespace XanaduYonder.Runtime.Idiom
 
         private void ResizeContent()
         {
-            content.sizeDelta = new Vector2(Viewport.rect.width, Mathf.Max(Viewport.rect.height, count * rowHeight));
+            content.sizeDelta = new Vector2(Viewport.rect.width, Mathf.Max(Viewport.rect.height, ContentHeight));
         }
 
         private Row CreateRow()
@@ -171,7 +192,7 @@ namespace XanaduYonder.Runtime.Idiom
             if (!Viewport.gameObject.activeInHierarchy) return;
             var needed = Mathf.Min(count, Mathf.Max(1, Mathf.CeilToInt(Viewport.rect.height / rowHeight) + 3));
             while (rows.Count < needed) CreateRow();
-            var start = Mathf.Max(0, Mathf.FloorToInt(Offset / rowHeight) - 1);
+            var start = Mathf.Max(0, FirstVisibleRow() - 1);
             if (renderedStart == start && renderedRevision == revision) return;
             renderedStart = start; renderedRevision = revision;
             for (var i = 0; i < rows.Count; i++)
@@ -182,7 +203,7 @@ namespace XanaduYonder.Runtime.Idiom
                 row.Root.gameObject.SetActive(active);
                 if (!active) { row.Index = -1; continue; }
                 row.Index = index; row.Guard.BoundIndex = index;
-                IdiomUi.Place(row.Root, 0, index * rowHeight, Viewport.rect.width, rowHeight);
+                IdiomUi.Place(row.Root, 0, RowTop(index), Viewport.rect.width, rowHeight);
                 bind(row, index);
             }
         }

@@ -42,11 +42,13 @@ namespace XanaduYonder.Runtime.Feihualing
 
         private static readonly object FileGate = new object();
         private readonly NotebookFile file;
+        private readonly Func<string, PoetryWork> findWork;
         private IReadOnlyList<FeihualingNotebookEntry> entries = Array.Empty<FeihualingNotebookEntry>();
 
-        public FeihualingNotebookStore(string directory)
+        public FeihualingNotebookStore(string directory, Func<string, PoetryWork> findWork = null)
         {
             file = new NotebookFile(directory);
+            this.findWork = findWork;
         }
 
         public IReadOnlyList<FeihualingNotebookEntry> Entries
@@ -71,7 +73,7 @@ namespace XanaduYonder.Runtime.Feihualing
 
         public bool Contains(string workId)
         {
-            return Contains(Entries, workId);
+            return Contains(Entries, findWork?.Invoke(workId)?.Id ?? workId);
         }
 
         public FeihualingNotebookAddResult Add(PoetryWork work, out string message)
@@ -87,6 +89,7 @@ namespace XanaduYonder.Runtime.Feihualing
                 // Reload the durable entries first so that separate views cannot overwrite one another.
                 if (!TryRead(out var saved, out message))
                     return FeihualingNotebookAddResult.Failed;
+                work = findWork?.Invoke(work.Id) ?? work;
                 if (Contains(saved, work.Id))
                 {
                     entries = saved;
@@ -121,8 +124,20 @@ namespace XanaduYonder.Runtime.Feihualing
                     warning = RecoveryWarning();
                 return false;
             }
-            if (saved == null)
-                saved = Array.Empty<FeihualingNotebookEntry>();
+            if (saved == null) saved = Array.Empty<FeihualingNotebookEntry>();
+            if (findWork != null && saved.Count > 0)
+            {
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                var distinct = new List<FeihualingNotebookEntry>(saved.Count);
+                foreach (var entry in saved)
+                {
+                    var work = findWork(entry.WorkId);
+                    if (!ids.Add(work?.Id ?? entry.WorkId)) continue;
+                    distinct.Add(work == null ? entry :
+                        new FeihualingNotebookEntry(work.Id, work.Title, work.Author, work.Body));
+                }
+                saved = distinct.AsReadOnly();
+            }
             return true;
         }
 

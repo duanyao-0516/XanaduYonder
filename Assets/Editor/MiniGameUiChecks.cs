@@ -435,7 +435,7 @@ namespace XanaduYonder.EditorTools
             var profile = new SudokuProfile();
             var catalog = SudokuCatalog.Parse(Resources.Load<TextAsset>("Sudoku/puzzles").text);
             var puzzle = catalog.Get(0, 1);
-            var session = new SudokuSession(profile.CreateGame(puzzle), false);
+            var session = new SudokuSession(profile.CreateGame(puzzle), false, profile);
             int left = 0, settings = 0;
             Set(page, "root", root); Set(page, "profile", profile); Set(page, "catalog", catalog); Set(page, "session", session);
             Set(page, "acceptsInput", (Func<bool>)(() => true)); Set(page, "returnLobby", (Action)(() => left++));
@@ -521,6 +521,39 @@ namespace XanaduYonder.EditorTools
                 int empty = 0, first = -1;
                 for (int i = 0; i < 81; i++) if (!session.Game.IsGiven(i)) { empty++; if (first < 0) first = i; }
                 CheckCounter(page, 0, empty, "fresh puzzle excludes givens");
+                var magic = Get<Button>(page, "magicPencilButton");
+                var magicRect = (RectTransform)magic.transform;
+                var quickRect = (RectTransform)Get<Button>(page, "quickButton").transform;
+                var tipRect = Get<Text>(page, "tipText").rectTransform;
+                var stock = Get<Text>(page, "magicPencilLabel");
+                Require(magic == Icon(active, UiIconKind.MagicPencil) && magicRect.parent == quickRect.parent &&
+                    magicRect.anchoredPosition.y == quickRect.anchoredPosition.y &&
+                    tipRect.anchoredPosition.x + tipRect.rect.width < magicRect.anchoredPosition.x &&
+                    magicRect.anchoredPosition.x + magicRect.rect.width < quickRect.anchoredPosition.x &&
+                    magicRect.rect.height >= 72 && quickRect.rect.height >= 72,
+                    "Magic pencil has its own full-size target between the tip and quick input.");
+                Require(profile.MagicPencils == 1 && magic.interactable && stock.text == "×1", "New Sudoku accounts show one magic pencil.");
+                f.Capture("sudoku-magic-pencil-ready");
+                profile.MagicPencils = int.MaxValue;
+                Invoke(page, "Refresh");
+                f.Capture("sudoku-magic-pencil-max-stock");
+                var stockInk = RenderedBounds(magicRect, new Graphic[] { stock });
+                var pencilInk = RenderedBounds(magicRect, new Graphic[] { magic.GetComponentInChildren<UiIconGraphic>() });
+                Require(stock.text == "×2147483647" && stock.cachedTextGenerator.lineCount == 1 &&
+                    stock.canvasRenderer.GetMesh().vertexCount == stock.text.Length * 4 &&
+                    stock.fontSize >= 14 && stock.preferredWidth <= stock.rectTransform.rect.width + 1 &&
+                    stockInk.xMin >= pencilInk.xMax + 7 && stockInk.xMax <= magicRect.rect.xMax - 7 &&
+                    stockInk.yMin >= magicRect.rect.yMin && stockInk.yMax <= magicRect.rect.yMax,
+                    "The maximum stock renders every digit on one legible line inside the button, clear of its pencil.");
+                profile.MagicPencils = 1;
+                Invoke(page, "Refresh");
+                Require(stock.fontSize == 22, "A short pencil balance restores the standard font size.");
+                f.Click(magicRect);
+                Require(profile.MagicPencils == 0 && !magic.interactable && stock.text == "×0" && session.Game.NotesAt(first) != 0,
+                    "The shared tool balance and board change together after filling all candidates.");
+                f.Capture("sudoku-magic-pencil");
+                f.Click((RectTransform)Get<Button>(page, "undoButton").transform);
+                Require(session.Game.NotesAt(first) == 0 && profile.MagicPencils == 0, "Undo restores notes without refunding the tool.");
                 Invoke(page, "Pick", first);
                 Invoke(page, "Number", puzzle.Solution[first]);
                 CheckCounter(page, 1, empty - 1, "correct entry");
@@ -664,7 +697,7 @@ namespace XanaduYonder.EditorTools
             var catalog = SudokuCatalog.Parse(Resources.Load<TextAsset>("Sudoku/puzzles").text);
             var puzzle = catalog.Get(difficulty, level);
             Set(page, "root", root); Set(page, "profile", profile); Set(page, "catalog", catalog);
-            Set(page, "session", new SudokuSession(profile.CreateGame(puzzle), false));
+            Set(page, "session", new SudokuSession(profile.CreateGame(puzzle), false, profile));
             Set(page, "acceptsInput", (Func<bool>)(() => true)); Set(page, "returnLobby", (Action)(() => {}));
             Set(page, "openSettings", (Action)(() => {})); Set(page, "setStatus", (Action<string>)(value => footer.text = value));
             Set(page, "soundEnabled", (Func<bool>)(() => false)); Set(page, "hapticsEnabled", (Func<bool>)(() => false));
@@ -681,6 +714,8 @@ namespace XanaduYonder.EditorTools
                     session.SelectCell(i); session.SelectDigit(won ? puzzle.Solution[i] : puzzle.Solution[i] % 9 + 1);
                 }
                 Require(session.Game.Phase == (won ? SudokuPhase.Won : SudokuPhase.Lost), "Sudoku reaches its real terminal rules state");
+                int balance = won ? 2 : 1;
+                Require(profile.MagicPencils == balance, "Each winning round grants one shared pencil; losing grants none.");
                 Invoke(page, "Refresh"); page.CheckEndState();
                 var results = page.GetComponent<ResultPresentation>();
                 string name = "terminal-sudoku-difficulty-" + difficulty + "-" + (won ? "won" : "lost") + "-level-" + level;
@@ -701,6 +736,7 @@ namespace XanaduYonder.EditorTools
                 f.CheckReviewLayout(root);
                 f.Click((RectTransform)FindCaption(root, "查看结算").transform);
                 f.Capture(name + "-reopen");
+                Require(profile.MagicPencils == balance, "Reviewing the result cannot issue the reward twice.");
                 Require(Get<GameObject>(page, "dialog") != null && !session.CanPlay, "Sudoku reopen preserves terminal state");
             }
             finally { Object.DestroyImmediate(root.gameObject); Object.DestroyImmediate(footer.transform.parent.gameObject); }

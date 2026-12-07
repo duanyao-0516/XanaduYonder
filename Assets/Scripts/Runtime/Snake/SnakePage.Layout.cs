@@ -59,7 +59,7 @@ namespace XanaduYonder.Runtime.Snake
             pauseButton=DialogUi.ActionButton(tools,"暂停",0,0,152,96,()=>{if(Available)ShowPause();});pauseButton.name="Pause";
             AddToolIcon(pauseButton,SnakeIconKind.Pause);
             var restart=DialogUi.ActionButton(tools,"重来",168,0,152,96,ConfirmRestart);restart.name="Restart";
-            var restartIcon=UiFactory.Rect(restart.transform,"Restart icon",20,30,36,36).gameObject.AddComponent<UiIconGraphic>();restartIcon.Kind=UiIconKind.Restart;restartIcon.color=UiFactory.Ink;restartIcon.raycastTarget=false;
+            var restartIcon=UiFactory.Rect(restart.transform,"Restart icon",20,30,36,36).gameObject.AddComponent<UiIconGraphic>();restartIcon.Kind=UiIconKind.Repeat;restartIcon.color=UiFactory.Ink;restartIcon.raycastTarget=false;
             PositionToolText(restart);
             boundaryButton=DialogUi.ActionButton(tools,"四边相通",0,112,320,96,ConfirmBoundary);boundaryButton.name="Boundary";
             var boundaryText=boundaryButton.GetComponentInChildren<Text>();boundaryText.alignment=TextAnchor.MiddleLeft;

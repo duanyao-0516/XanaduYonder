@@ -115,7 +115,7 @@ namespace XanaduYonder.EditorTools
             var catalog = SudokuCatalog.Parse(Resources.Load<TextAsset>("Sudoku/puzzles").text);
             var profile = new SudokuProfile();
             Set(reference, "root", referenceRoot); Set(reference, "catalog", catalog); Set(reference, "profile", profile);
-            Set(reference, "session", new SudokuSession(profile.CreateGame(catalog.Get(0, 1)), false));
+            Set(reference, "session", new SudokuSession(profile.CreateGame(catalog.Get(0, 1)), false, profile));
             Set(reference, "returnLobby", (Action)(() => { })); Set(reference, "openSettings", (Action)(() => { }));
             Set(reference, "acceptsInput", (Func<bool>)(() => true)); Set(reference, "setStatus", (Action<string>)(_ => { }));
             Invoke(reference, "BuildGame"); Invoke(reference, "BuildSelection");

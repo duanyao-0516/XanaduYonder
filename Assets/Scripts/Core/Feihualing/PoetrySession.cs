@@ -68,6 +68,7 @@ namespace XanaduYonder.Core.Feihualing
         private readonly PoetryCatalog catalog;
         private readonly int firstPlayer;
         private readonly int answerLineLimit;
+        private readonly PoetryCatalog publishedCatalog;
         private readonly List<PoetryEntry> history = new List<PoetryEntry>();
         private readonly List<PoetryRoundResult> rounds = new List<PoetryRoundResult>();
         private readonly HashSet<int> usedGroups = new HashSet<int>();
@@ -80,11 +81,12 @@ namespace XanaduYonder.Core.Feihualing
         private long elapsedBeforeActive;
 
         private PoetrySession(PoetryCatalog catalog, PoetryCard card, PoetryPlayers players, PoetryGoal goal, long now,
-            int firstPlayer, int answerLineLimit)
+            int firstPlayer, int answerLineLimit, PoetryCatalog publishedCatalog = null)
         {
             this.catalog = catalog;
             this.firstPlayer = firstPlayer;
             this.answerLineLimit = answerLineLimit;
+            this.publishedCatalog = publishedCatalog ?? catalog;
             Card = card;
             Players = players;
             Goal = goal;
@@ -247,13 +249,29 @@ namespace XanaduYonder.Core.Feihualing
                 return new PoetryAnswer(PoetryAnswerStatus.Inactive);
 
             var cleaned = PoetryCatalog.CleanPlayerInput(input);
-            var answer = catalog.Judge(Card, Position, PoetryCatalog.Normalize(cleaned), answerLineLimit);
+            var answer = JudgePlayer(PoetryCatalog.Normalize(cleaned));
             if (answer.Status != PoetryAnswerStatus.Accepted)
                 return answer;
             var group = catalog.Lines[answer.LineId].Group;
             if (usedGroups.Contains(group))
                 return new PoetryAnswer(PoetryAnswerStatus.Duplicate, answer.LineId);
             return Accept(answer.LineId, cleaned, Elapsed(now), exposedGroups.Contains(group), false);
+        }
+
+        private PoetryAnswer JudgePlayer(string key)
+        {
+            var prior = catalog.Judge(Card, Position, key, answerLineLimit);
+            if (catalog == publishedCatalog || prior.Status == PoetryAnswerStatus.Accepted) return prior;
+
+            // A continuing game retains its original line identities and scores. A newly documented
+            // spelling can name one of those lines, provided that the line was legal in this old turn.
+            var current = publishedCatalog.Judge(publishedCatalog.FindCard(Card.Id), Position, key, answerLineLimit);
+            if (current.Status != PoetryAnswerStatus.Accepted) return prior;
+            var original = catalog.Suggestion(Card, Position, current.LineId, answerLineLimit);
+            if (original == null) return prior;
+            var historical = catalog.Judge(Card, Position, PoetryCatalog.Normalize(original), answerLineLimit);
+            return historical.Status == PoetryAnswerStatus.Accepted &&
+                catalog.Lines[historical.LineId].Group == catalog.Lines[current.LineId].Group ? current : prior;
         }
 
         public PoetryAnswer Computer(long now)
@@ -289,6 +307,9 @@ namespace XanaduYonder.Core.Feihualing
             }
             return best;
         }
+
+        public bool AwaitingLearningReply => Goal == PoetryGoal.Learning && Players == PoetryPlayers.Solo &&
+            Phase == PoetryPhase.Active && history.Count > 0 && !history[history.Count - 1].Companion;
 
         public PoetryAnswer Companion(long now)
         {
@@ -389,7 +410,7 @@ namespace XanaduYonder.Core.Feihualing
 
         public string MaskClue(string text, int targetLineId)
         {
-            return catalog.MaskClue(text, targetLineId, HintMaskTargets, answerLineLimit);
+            return publishedCatalog.MaskClue(text, targetLineId, HintMaskTargets, answerLineLimit);
         }
 
         private bool HasContextForAll(IReadOnlyList<int> targets)

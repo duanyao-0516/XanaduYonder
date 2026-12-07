@@ -25,9 +25,10 @@ namespace XanaduYonder.Runtime.Sudoku
         private Func<bool> acceptsInput, soundEnabled, hapticsEnabled;
         private Action<string> setStatus;
         private GameFeedback feedback;
-        private Text remainingText, errorsText, difficultyText, timerText, tipText, quickLabel, hintLabel;
+        private Text remainingText, errorsText, difficultyText, timerText, tipText, quickLabel, hintLabel, magicPencilLabel;
+        private float magicPencilStockWidth;
         private UiIconGraphic pencilIcon;
-        private Button undoButton, eraseButton, pencilButton, hintButton, quickButton, pauseButton;
+        private Button undoButton, eraseButton, pencilButton, magicPencilButton, hintButton, quickButton, pauseButton;
         private readonly Button[] digits = new Button[9];
         private readonly Text[] digitCounts = new Text[9];
         private bool visible, choosing = true, saveFailed, resultDismissed;
@@ -75,7 +76,7 @@ namespace XanaduYonder.Runtime.Sudoku
             sessionStarted = saved != null;
             // A board preview keeps rendering simple, but is never captured until explicitly started.
             if (saved == null) saved = profile.CreateGame(catalog.Get(selectedDifficulty, 1));
-            session = new SudokuSession(saved, true);
+            session = new SudokuSession(saved, true, profile);
             BuildSelection();
         }
 
@@ -110,19 +111,36 @@ namespace XanaduYonder.Runtime.Sudoku
             pauseButton = UiFactory.Button(stats, "Ⅱ", 620, 10, 64, 58, Pause);
             var stage = UiFactory.Band(page, "Sudoku board band", 280, 648, .30f);
             board = new SudokuBoardView(UiFactory.Rect(stage, "Sudoku board", ContentColumn.Inset, 0, 648, 648), Pick);
-            var inputMode = UiFactory.Band(page, "Input mode", 946, 52, .61f);
-            tipText = UiFactory.Label(inputMode, "", 36, 0, 460, 52, 20, UiFactory.Muted);
+            var inputMode = UiFactory.Band(page, "Input mode", 940, 72, .61f);
+            tipText = UiFactory.Label(inputMode, "", 36, 0, 314, 72, 20, UiFactory.Muted);
             tipText.resizeTextForBestFit = true; tipText.resizeTextMinSize = 16; tipText.resizeTextMaxSize = 20;
-            quickButton = UiFactory.Button(inputMode, "快速 OFF", 510, 0, 174, 52, ToggleQuick);
+            magicPencilButton = UiFactory.IconButton(inputMode, UiIconKind.MagicPencil, 362, 0, 162, 72, UseMagicPencil);
+            magicPencilButton.name = "魔法铅笔";
+            var magicIcon = magicPencilButton.GetComponentInChildren<UiIconGraphic>();
+            var iconSize = magicIcon.gameObject.AddComponent<LayoutElement>();
+            iconSize.minWidth = iconSize.preferredWidth = magicIcon.rectTransform.rect.width;
+            magicPencilLabel = UiFactory.Label(magicPencilButton.transform, "", 0, 0, 0, 72, 22, UiFactory.Ink, TextAnchor.MiddleCenter);
+            magicPencilLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var iconAndStock = magicPencilButton.gameObject.AddComponent<HorizontalLayoutGroup>();
+            iconAndStock.childAlignment = TextAnchor.MiddleCenter;
+            iconAndStock.padding = new RectOffset(8, 8, 0, 0);
+            iconAndStock.spacing = 8;
+            iconAndStock.childControlWidth = true;
+            iconAndStock.childControlHeight = false;
+            iconAndStock.childForceExpandWidth = false;
+            iconAndStock.childForceExpandHeight = false;
+            magicPencilStockWidth = magicPencilButton.image.rectTransform.rect.width - iconAndStock.padding.horizontal
+                - iconSize.preferredWidth - iconAndStock.spacing;
+            quickButton = UiFactory.Button(inputMode, "快速 OFF", 536, 0, 148, 72, ToggleQuick);
             quickLabel = quickButton.GetComponentInChildren<Text>(); quickLabel.fontSize = 21;
-            var tools = UiFactory.Band(page, "Sudoku tools", 1018, 72, .75f);
-            undoButton = UiFactory.IconButton(tools, UiIconKind.Undo, 36, 0, 150, 72, () => { if (Interactive) { inspectionDigit = 0; Move(session.Undo()); } });
-            eraseButton = UiFactory.IconButton(tools, UiIconKind.Eraser, 202, 0, 150, 72, () => { if (Interactive) { inspectionDigit = 0; Move(session.Erase()); } });
-            pencilButton = UiFactory.IconButton(tools, UiIconKind.Pencil, 368, 0, 150, 72, TogglePencil);
-            hintButton = UiFactory.IconButton(tools, UiIconKind.Bell, 534, 0, 150, 72, OpenHint);
+            var tools = UiFactory.Band(page, "Sudoku tools", 1028, 72, .75f);
+            undoButton = UiFactory.IconButton(tools, UiIconKind.Undo, 36, 0, 153, 72, () => { if (Interactive) { inspectionDigit = 0; Move(session.Undo()); } });
+            eraseButton = UiFactory.IconButton(tools, UiIconKind.Eraser, 201, 0, 153, 72, () => { if (Interactive) { inspectionDigit = 0; Move(session.Erase()); } });
+            pencilButton = UiFactory.IconButton(tools, UiIconKind.Pencil, 366, 0, 153, 72, TogglePencil);
+            hintButton = UiFactory.IconButton(tools, UiIconKind.Bell, 531, 0, 153, 72, OpenHint);
             pencilIcon = pencilButton.GetComponentInChildren<UiIconGraphic>();
-            hintButton.GetComponentInChildren<UiIconGraphic>().rectTransform.anchoredPosition = new Vector2(-12, 0);
-            hintLabel = UiFactory.Label(hintButton.transform, "", 102, 0, 36, 72, 24, UiFactory.Ink, TextAnchor.MiddleCenter);
+            hintButton.GetComponentInChildren<UiIconGraphic>().rectTransform.anchoredPosition = new Vector2(-15, 0);
+            hintLabel = UiFactory.Label(hintButton.transform, "", 78, 0, 36, 72, 24, UiFactory.Ink, TextAnchor.MiddleCenter);
             var numbers = UiFactory.Band(page, "Number keypad", 1112, 108, .88f);
             for (int i = 0; i < 9; i++)
             {
@@ -203,6 +221,14 @@ namespace XanaduYonder.Runtime.Sudoku
             else if (move.RejectedNote) Tip("行、列或宫已有这个数字，候选未写入，不计错误。");
             CheckEndState();
         }
+        private void UseMagicPencil()
+        {
+            if (!Interactive || profile.MagicPencils == 0) return;
+            var move = session.UseMagicPencil();
+            if (!move.Changed) { Tip("候选数已填全，魔法铅笔已保留。"); return; }
+            Move(move);
+            Tip("已填写所有空格的候选数。");
+        }
         private void TogglePencil()
         {
             if (!Interactive) return;
@@ -230,6 +256,17 @@ namespace XanaduYonder.Runtime.Sudoku
             Refresh();
         }
         private void Tip(string message) { tipText.text = message; }
+
+        private void UpdateMagicPencilStock()
+        {
+            var stock = "×" + profile.MagicPencils;
+            if (magicPencilLabel.text == stock) return;
+            magicPencilLabel.text = stock;
+            magicPencilLabel.fontSize = 22;
+            while (magicPencilLabel.fontSize > 1 && magicPencilLabel.preferredWidth > magicPencilStockWidth)
+                magicPencilLabel.fontSize--;
+        }
+
         private void Refresh()
         {
             var game = session.Game; var controls = session.Controls;
@@ -249,6 +286,8 @@ namespace XanaduYonder.Runtime.Sudoku
             pencilIcon.color = controls.Pencil ? Color.white : UiFactory.Ink;
             hintLabel.text = game.HintsRemaining.ToString();
             bool can = session.CanPlay;
+            UpdateMagicPencilStock();
+            magicPencilButton.interactable = can && profile.MagicPencils > 0;
             undoButton.interactable = can && game.CanUndo;
             eraseButton.interactable = can && controls.SelectedCell >= 0 && !game.IsGiven(controls.SelectedCell) &&
                 (game.ValueAt(controls.SelectedCell) != 0 || game.NotesAt(controls.SelectedCell) != 0);

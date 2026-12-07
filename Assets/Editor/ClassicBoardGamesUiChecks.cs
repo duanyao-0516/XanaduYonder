@@ -94,10 +94,10 @@ namespace XanaduYonder.EditorTools
                         page.offsetMax = new Vector2(-8, -4) * scale;
                     }
                     fixture.Enter(BoardGameId.Chess, "EnterChess");
-                    var buttons = new[] { UiIconKind.Home, UiIconKind.Book, UiIconKind.Settings }.Select(fixture.Navigation).ToArray();
+                    var buttons = new[] { UiIconKind.Home, UiIconKind.Restart, UiIconKind.Book, UiIconKind.Settings }.Select(fixture.Navigation).ToArray();
                     fixture.CheckNavigationInput(buttons);
                     fixture.Capture("navigation-targets-" + size.x + "x" + size.y);
-                    fixture.Click(buttons[1]);
+                    fixture.Click(buttons[2]);
                     Require(fixture.HasLabel("玩法说明"), "Keyboard-focusable help opens on the same board.");
                     fixture.TapOutsideSheet();
                     Require(fixture.Page.Match != null && !fixture.HasLabel("玩法说明"), "Scrim returns to the same active game.");
@@ -521,26 +521,43 @@ namespace XanaduYonder.EditorTools
             fixture.Surface();
             var initialMatch = fixture.Page.Match;
             Require(!fixture.HasLabel("开始新一局") && !fixture.HasLabel("新手教程"), game + " lobby entry opens the board directly.");
-            var icons = new[] { UiIconKind.Home, UiIconKind.Book, UiIconKind.Settings };
+            var icons = new[] { UiIconKind.Home, UiIconKind.Restart, UiIconKind.Book, UiIconKind.Settings };
             var navigation = icons.Select(kind => fixture.Navigation(kind)).ToArray();
             GamePageColumnChecks.Aligned(navigation[0].transform, fixture.NamedRect("Rounded board frame"),
-                navigation[2].transform, allowAspectFit: true);
-            float[] sharedX = { 24, 568, 638 };
+                navigation[3].transform, allowAspectFit: true);
             Rect pageBounds = fixture.Bounds(fixture.Page.transform);
             float scale = pageBounds.width / UiFactory.DesignWidth;
             for (int i = 0; i < navigation.Length; i++)
             {
                 Rect bounds = fixture.Bounds(navigation[i].transform);
                 Require(fixture.InViewport(bounds), game + " navigation is in the viewport: " + icons[i]);
-                Require((i == 1 || Mathf.Abs(bounds.xMin - pageBounds.xMin - sharedX[i] * scale) < .5f) &&
-                    Mathf.Abs(pageBounds.yMax - bounds.yMax - 34 * scale) < .5f &&
+                Require(Mathf.Abs(pageBounds.yMax - bounds.yMax - 34 * scale) < .5f &&
                     Mathf.Abs(bounds.width - 58 * scale) < .5f && Mathf.Abs(bounds.height - 58 * scale) < .5f,
                     game + " uses the established game navigation geometry: " + icons[i]);
                 for (int j = 0; j < i; j++)
                     Require(!bounds.Overlaps(fixture.Bounds(navigation[j].transform)), game + " navigation controls do not overlap.");
             }
+            var home = fixture.Bounds(navigation[0].transform);
+            var restart = fixture.Bounds(navigation[1].transform);
+            var book = fixture.Bounds(navigation[2].transform);
+            var settings = fixture.Bounds(navigation[3].transform);
+            Require(Mathf.Abs(home.xMin - pageBounds.xMin - 24 * scale) < .5f &&
+                Mathf.Abs(pageBounds.xMax - settings.xMax - 24 * scale) < .5f &&
+                home.xMax < restart.xMin && restart.xMax < pageBounds.center.x && book.xMin > pageBounds.center.x &&
+                Mathf.Abs((restart.xMin - home.xMax) - (settings.xMin - book.xMax)) < .5f,
+                game + " positions Restart immediately inside Home, mirrored by Book inside Settings.");
             fixture.CheckNavigationInput(navigation);
+            fixture.Capture(BoardCatalog.Id(game) + "-restart-toolbar");
             fixture.Click(navigation[1]);
+            Require(fixture.HasLabel("开局设置") && fixture.Page.GetComponentsInChildren<DialogSheetLayout>().Length == 1,
+                game + " header restart opens its existing setup sheet.");
+            fixture.Click("人机对战");
+            Require(fixture.HasLabel("电脑难度"), game + " header restart offers the difficulty selector for AI games.");
+            fixture.Click("困难");
+            fixture.TapOutsideSheet();
+            Require(fixture.Page.Match == initialMatch && !fixture.HasLabel("开局设置"),
+                game + " dismissing the header restart discards the draft and returns to the same board.");
+            fixture.Click(fixture.Navigation(UiIconKind.Book));
             Require(fixture.HasLabel("玩法说明"), game + " Book opens the rules dialog.");
             var rulesSheet = fixture.NamedRect("Board modal sheet").GetComponent<DialogSheetLayout>();
             Require(rulesSheet != null, game + " uses the shared bottom sheet for its rules.");
@@ -647,7 +664,8 @@ namespace XanaduYonder.EditorTools
             fixture.Enter(game, route);
             fixture.Click(fixture.Navigation(UiIconKind.Settings));
             fixture.Click("新一局");
-            Require(fixture.HasLabel("开局设置"), game + " Settings reaches the opening setup.");
+            Require(fixture.HasLabel("开局设置") && fixture.HasLabel("对局设置") &&
+                fixture.Page.GetComponentsInChildren<DialogSheetLayout>().Length == 1, game + " opens setup inline in a single settings sheet.");
         }
 
         private static void CheckStandardGame(Fixture fixture, BoardGameId game, string route)
@@ -704,6 +722,12 @@ namespace XanaduYonder.EditorTools
             fixture.Tap(move.To);
             fixture.Tap(move.To);
             Require(match.MoveCount == 1 && match.Position.CurrentSide == 1, game + " tapping the same destination again commits exactly one move.");
+            string savedTurn = File.ReadAllText(fixture.SavePath(game));
+            fixture.Click(fixture.Navigation(UiIconKind.Restart));
+            fixture.Click("取消");
+            Require(fixture.Page.Match == match && match.MoveCount == 1 && match.LastMove == move &&
+                File.ReadAllText(fixture.SavePath(game)) == savedTurn,
+                game + " canceling a toolbar restart keeps the committed turn and its save.");
             fixture.Click(fixture.Navigation(UiIconKind.Settings));
             fixture.Click("暂停");
             fixture.CheckPauseCover();
@@ -957,10 +981,33 @@ namespace XanaduYonder.EditorTools
             fixture.Click("本地双人");
             fixture.Click("开始布阵");
             CheckFormation(fixture, 0, "确认并交接");
+            fixture.Click("随机布阵");
+            var formations = Field(typeof(BoardGamePage), "formations");
+            var edited = (int[][])formations.GetValue(fixture.Page);
+            int[] firstLayout = (int[])edited[0].Clone();
+            fixture.Click(fixture.Navigation(UiIconKind.Restart));
+            fixture.Click("开始布阵");
+            Require(fixture.HasLabel("当前布阵将清空。"), "A fresh Army game protects its edited, unsaved formation.");
+            fixture.CaptureModal("army-restart-edited-formation");
+            fixture.TapOutsideCard();
+            fixture.Click("取消");
+            Require(formations.GetValue(fixture.Page) == edited && firstLayout.SequenceEqual(edited[0]) && fixture.Page.Match == null,
+                "Dismissing restart returns to the identical private formation without starting a match.");
+            fixture.Click(fixture.Navigation(UiIconKind.Restart));
+            fixture.Click("开始布阵");
+            fixture.Click("确认新局");
+            Require(formations.GetValue(fixture.Page) != edited && fixture.Page.Match == null,
+                "Explicit toolbar restart replaces the formation without starting a match.");
             fixture.Click("确认并交接");
             fixture.CheckHandoff(1);
             fixture.Reveal(1);
 
+            CheckFormation(fixture, 1, "确认布阵");
+            fixture.Click(fixture.Navigation(UiIconKind.Restart));
+            fixture.Click("开始布阵");
+            Require(fixture.HasLabel("当前布阵将清空。"), "Handing over the first player's untouched layout counts as formation progress.");
+            fixture.Click("取消");
+            fixture.Click("取消");
             CheckFormation(fixture, 1, "确认布阵");
             fixture.Click("确认布阵");
             fixture.CheckHandoff(0);
@@ -1048,12 +1095,8 @@ namespace XanaduYonder.EditorTools
             fixture.Enter(game, route);
             bool army = game == BoardGameId.Army;
             Require(army || !fixture.Surface().raycastTarget, game + " does not allow unsavable moves over a damaged slot.");
-            if (!army)
-            {
-                fixture.CheckNoMatchFooter();
-                fixture.Click(fixture.Navigation(UiIconKind.Settings));
-            }
-            fixture.Click("新一局");
+            if (!army) fixture.CheckNoMatchFooter();
+            fixture.Click(fixture.Navigation(UiIconKind.Restart));
             fixture.Click(army ? "开始布阵" : "开始对弈");
             Require(fixture.HasLabel("开始新一局？") && File.ReadAllText(path) == damaged, game + " asks before replacing a damaged save.");
             fixture.CaptureModal(BoardCatalog.Id(game) + "-replace-damaged");
@@ -1422,6 +1465,35 @@ namespace XanaduYonder.EditorTools
                     return;
                 }
                 CheckLessonResult(game, game == BoardGameId.Chess ? "逼和" : "循环和棋", true);
+                CheckSettingsResultAlignment(game);
+            }
+
+            private void CheckSettingsResultAlignment(BoardGameId game)
+            {
+                // The settings move list replays from the opening position, so give it a complete legal game.
+                var match = new BoardMatch(game, BoardMatchOptions.Default(game));
+                int[] cycle = game == BoardGameId.Xiangqi ? new[] { 82, 65, 1, 20, 65, 82, 20, 1 } :
+                    new[] { 6, 21, 62, 45, 21, 6, 45, 62 };
+                for (int ply = 0; !match.Terminal && ply < 24; ply++)
+                {
+                    int i = ply % 4 * 2;
+                    var move = match.Position.LegalMoves().First(candidate => candidate.From == cycle[i] && candidate.To == cycle[i + 1]);
+                    Require(match.Play(move), "The opening knight cycle can be replayed from move one.");
+                }
+                Require(match.Terminal, "Repeated knight moves must reach a real terminal board.");
+                Method(typeof(BoardGamePage), "StartMatch").Invoke(Page, new object[] { match });
+                Click(Navigation(UiIconKind.Settings));
+                var action = Button("查看结算");
+                var sibling = Button("新一局");
+                var bounds = Bounds(action.transform);
+                var reference = Bounds(sibling.transform);
+                Require(Mathf.Abs(bounds.width - reference.width) < 1 && Mathf.Abs(bounds.xMin - reference.xMin) < 1 &&
+                    action.GetComponentInChildren<Text>().alignment == sibling.GetComponentInChildren<Text>().alignment &&
+                    action.GetComponentsInChildren<UiIconGraphic>().Length == 0,
+                    game + " uses equal-width centered rows without a navigation arrow for result details.");
+                Click("查看结算");
+                CaptureModal(BoardCatalog.Id(game) + "-settings-result");
+                TapOutsideSheet();
             }
 
             private void CheckLessonResult(BoardGameId game, string title, bool draw)
@@ -1469,6 +1541,17 @@ namespace XanaduYonder.EditorTools
                 Require(Page.Match == match && Page.Match.Position == position && Page.Match.MoveCount == count &&
                     !HasLabel("回看棋盘") && ResultPresentation.IsInspecting(Page),
                     match.Game + " dismisses to the same terminal board without replacing or advancing it.");
+                if (!draw)
+                {
+                    string modeLabel = (string)Method(typeof(BoardGamePage), "Mode").Invoke(Page, new object[] { match.Options });
+                    var originalOptions = match.Options;
+                    Click(modeLabel);
+                    Click("困难");
+                    CaptureModal(BoardCatalog.Id(match.Game) + "-difficulty");
+                    TapOutsideSheet();
+                    Require(Page.Match == match && Page.Match.Options.Difficulty == originalOptions.Difficulty,
+                        match.Game + " discards setup choices and preserves the original match.");
+                }
                 Page.GetComponent<ResultPresentation>().Reopen();
                 Require(HasLabel(status) && HasLabel("再来一局"), match.Game + " reopens the same result after inspection.");
                 Click("回看棋盘");
@@ -1634,7 +1717,9 @@ namespace XanaduYonder.EditorTools
 
             internal Button Button(string caption)
             {
-                var button = Page.GetComponentsInChildren<Button>()
+                var overlay = Page.GetComponentsInChildren<RectTransform>().FirstOrDefault(item => item.name == "Board modal backdrop");
+                var scope = overlay != null ? (Transform)overlay : Page.transform;
+                var button = scope.GetComponentsInChildren<Button>()
                     .SingleOrDefault(item => item.GetComponentsInChildren<Text>().Any(label => label.text == caption));
                 Require(button != null, "Visible button: " + caption);
                 return button;

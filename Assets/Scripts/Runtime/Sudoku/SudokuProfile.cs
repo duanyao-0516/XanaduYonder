@@ -7,6 +7,7 @@ namespace XanaduYonder.Runtime.Sudoku
     public sealed class SudokuProfile
     {
         public int SelectedDifficulty;
+        public int MagicPencils = 1;
         public int[] Pages = new int[4];
         public string[] CompletedIds = new string[0];
         public string[] UnassistedIds = new string[0];
@@ -64,6 +65,7 @@ namespace XanaduYonder.Runtime.Sudoku
         public bool TryValidate(out string error)
         {
             error = null;
+            if (MagicPencils < 0) return Fail("Invalid magic pencil balance.", out error);
             if (SelectedDifficulty < 0 || SelectedDifficulty >= 4)
                 return Fail("Invalid selected sudoku difficulty.", out error);
             if (Pages == null || Pages.Length != 4 || Slots == null || Slots.Length != 4)
@@ -98,6 +100,7 @@ namespace XanaduYonder.Runtime.Sudoku
             return new SudokuProfile
             {
                 SelectedDifficulty = SelectedDifficulty,
+                MagicPencils = MagicPencils,
                 Pages = Pages == null ? null : (int[])Pages.Clone(),
                 CompletedIds = CompletedIds == null ? null : (string[])CompletedIds.Clone(),
                 UnassistedIds = UnassistedIds == null ? null : (string[])UnassistedIds.Clone(),

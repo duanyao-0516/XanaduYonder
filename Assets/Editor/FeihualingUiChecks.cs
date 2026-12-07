@@ -134,11 +134,13 @@ namespace XanaduYonder.EditorTools
                 settingsButton.onClick.Invoke();
                 Require(settingsRequests == 1, "The shared settings callback still opens");
                 Find<Button>(header, "Notebook button").onClick.Invoke();
-                Require(modal != null && modal.name == "诗词收藏" && modal.GetComponentsInChildren<Text>().Any(t => t.text.Contains("还没有")),
-                    "The notebook opens from setup and explains the empty state");
-                DialogTypographyChecks.CheckCompactText(modal, "还没有收藏");
-                Require(modal.rect.height < 400, "The empty notebook follows the two-line explanation and action.");
-                Outside(modal, "从空收藏返回原开局页", () => modal == null && Find<Button>(header, "Notebook button") != null);
+                var notebook = Find<RectTransform>(root, "Poetry collection page");
+                Require(modal == null && notebook != null && notebook.GetComponentsInChildren<Text>().Any(t => t.text.Contains("还没有")) &&
+                    root.GetComponentsInChildren<DialogOutsideTap>().Length == 0 && !header.gameObject.activeInHierarchy,
+                    "The empty collection is a second-level page with its own navigation.");
+                CapturePage(root, "empty");
+                Require(page.HandleBack() && header.gameObject.activeInHierarchy && Find<Button>(header, "Home button") != null,
+                    "One Back returns from the empty collection to setup.");
                 CheckRules(root, () => modal);
                 Outside(modal, "从玩法说明返回开局页", () => modal == null && Find<Button>(header, "Home button") != null);
                 Require(root.GetComponentsInChildren<Text>().Any(text => text.text == "月"), "The default opening card is 月");
@@ -219,6 +221,13 @@ namespace XanaduYonder.EditorTools
                 RequireHiddenTargets(modal, catalog, targets);
                 Buttons(modal, "展开原诗")[0].onClick.Invoke();
                 Require(modal == hintModal && Buttons(modal, "收起原诗").Length == 1, "Second original replaces the first expansion");
+                RequireHiddenTargets(modal, catalog, targets);
+                Click(modal, "查看诗句");
+                var revealed = modal.GetComponentsInChildren<Text>().Single(t => t.text.StartsWith("本句 · "));
+                Require(revealed.text == "本句 · " + catalog.DisplayAnswer(targets[1], session.Suggestion(targets[1])),
+                    "Only the requested answer is revealed in its hint card.");
+                DialogScreenshotAudit.CaptureSection(modal, "提示 · 查看具体诗句");
+                Click(modal, "收起诗句");
                 RequireHiddenTargets(modal, catalog, targets);
                 Require(Buttons(modal, "填入输入框").Length == 0, "Hints cannot fill in an answer");
                 Click(modal, "关闭");
@@ -366,10 +375,13 @@ namespace XanaduYonder.EditorTools
             Click(root, "发送");
             Require(session.History.Count == 1 && !session.History[0].Companion, "Default-off companion stays silent");
             page.SetAutoCompanion(true);
-            Require(session.History.Count == 1, "Turning companion on does not reply to earlier turns");
-            field.text = "海上生明月";
+            Require(session.History.Count == 2 && session.History[1].Companion, "Enabling companion immediately follows the player.");
+            page.SetAutoCompanion(false);
+            page.SetAutoCompanion(true);
+            Require(session.History.Count == 2, "Changing the switch cannot answer an earlier companion.");
+            field.text = session.History[1].Input == "海上生明月" ? "明月几时有" : "海上生明月";
             Click(root, "发送");
-            Require(session.History.Count == 3 && session.History[2].Companion, "Enabled companion follows one valid human answer");
+            Require(session.History.Count == 4 && session.History[3].Companion, "Enabled companion follows one valid human answer");
             Require(page.HandleBack(), "Solo Learning handles Back");
             Click(root, "竞技");
             Require(!page.ShowsAutoCompanionSetting, "Solo Competition uses the independent opponent");
@@ -382,6 +394,9 @@ namespace XanaduYonder.EditorTools
             RequireHiddenTargets(modal(), catalog, session.Hints());
             Click(modal(), "展开原诗");
             RequireHiddenTargets(modal(), catalog, session.Hints());
+            Click(modal(), "查看诗句");
+            Require(session.CompetitionHintsRemaining == 2 && modal().GetComponentsInChildren<Text>().Any(t => t.text.StartsWith("本句 · ")),
+                "Revealing an already paid clue neither fills the composer nor spends another hint.");
             var closeIcon = Find<Button>(modal(), "Close button");
             Require(closeIcon != null, "The modal close icon is present");
             Outside(modal(), "回到同一回合并保留已用提示", () =>
@@ -514,14 +529,19 @@ namespace XanaduYonder.EditorTools
                 "Release across the hold threshold saves instead of also becoming a tap");
 
             RequireSavedStar(computerRow, session.History[1].Input);
+            CapturePage((RectTransform)root, "saved-star");
             Find<Button>(root, "Notebook button").onClick.Invoke();
-            var list = modal();
-            Require(list != null && list.name == "诗词收藏", "The game header opens the notebook");
+            var list = Find<RectTransform>(root, "Poetry collection page");
+            Require(list != null && modal() == null, "The game header opens a separate collection page");
             TapComputerLine(Buttons(list, "《" + work.Title + "》").Single());
-            Require(Buttons(RequirePoemSheet(root), "已收藏").Length == 1, "Tapping a saved entry opens the full original");
-            Outside(modal(), "从已藏原诗回到收藏列表", () => modal() != null && modal().name == "诗词收藏" &&
-                Buttons(modal(), "《" + work.Title + "》").Length == 1);
-            Click(modal(), "关闭");
+            var verses = Find<RectTransform>(list, "Collected verses");
+            Require(verses != null && verses.GetComponentsInChildren<Text>().Any(t => t.text.Contains("出处")) &&
+                verses.GetComponentsInChildren<Text>().Any(t => t.text == work.Body.Split('\n')[0]),
+                "The source and full poem expand inside the same card.");
+            TapComputerLine(Buttons(list, "《" + work.Title + "》").Single());
+            Require(Find<RectTransform>(list, "Collected verses") == null, "Tapping the card again collapses its poem.");
+            Find<Button>(list, "Back button").onClick.Invoke();
+            Require(modal() == null && Find<InputField>(root, "Poetry input") != null, "Back restores the active match.");
         }
 
         private static RectTransform RequirePoemSheet(Transform root)
@@ -552,28 +572,31 @@ namespace XanaduYonder.EditorTools
             foreach (var extra in catalog.Works.Where(poem => poem.Body.Length < 100 && poem.Id != longPoem.Id).Take(14))
                 store.Add(extra, out _);
             Find<Button>(root, "Notebook button").onClick.Invoke();
+            CapturePage((RectTransform)root, "collection-cards");
             int index = store.Entries.ToList().FindIndex(entry => entry.WorkId == longPoem.Id);
             IdiomVirtualList List() => (IdiomVirtualList)page.GetType().GetField("notebookList", Private).GetValue(page);
             List().SetOffset(index * 108);
             float offset = List().Offset;
             Require(offset > 0, "The selected saved poem is below the notebook's first viewport");
-            TapComputerLine(Buttons(modal(), "《" + longPoem.Title + "》").Single());
-            var panel = RequirePoemSheet(root);
-            var layout = panel.GetComponentInParent<DialogSheetLayout>();
-            var scroll = layout.GetComponentInChildren<ScrollRect>();
-            Require(scroll.enabled && panel.rect.height > scroll.viewport.rect.height * 2,
-                "Long works use the sheet's own vertical viewport");
-            DialogScreenshotAudit.CaptureSection(panel, "长诗 · 开篇");
-            layout.NormalizedPosition = 0;
+            var pageRoot = Find<RectTransform>(root, "Poetry collection page");
+            TapComputerLine(Buttons(pageRoot, "《" + longPoem.Title + "》").Single());
+            var body = Find<RectTransform>(pageRoot, "Collected verses");
+            var scroll = Find<ScrollRect>(pageRoot, "Scrollable poetry notebook");
+            Require(body != null && body.rect.height > scroll.viewport.rect.height * 2 && modal() == null,
+                "Long poems expand in the collection's single scroll viewport.");
+            CapturePage((RectTransform)root, "long-start");
+            List().SetOffset(index * 108 + body.rect.height + 108 - scroll.viewport.rect.height);
             Canvas.ForceUpdateCanvases();
-            var collect = (RectTransform)Buttons(panel, "已收藏").Single().transform;
-            Require(scroll.viewport.rect.Contains(scroll.viewport.InverseTransformPoint(collect.TransformPoint(collect.rect.center))),
-                "The last stanza and collection action can be reached at the end of a long work");
-            DialogScreenshotAudit.CaptureSection(panel, "长诗 · 末段");
-            Outside(panel, "长诗滑到底后回到收藏原滚动位置", () => modal() != null && modal().name == "诗词收藏" &&
-                Mathf.Abs(List().Offset - offset) < 1 && store.Contains(longPoem.Id));
-            DialogScreenshotAudit.CaptureSection(modal(), "收藏 · 从原诗回到原位置");
-            Click(modal(), "关闭");
+            var last = body.GetComponentsInChildren<Text>().Last().rectTransform;
+            Require(scroll.viewport.rect.Contains(scroll.viewport.InverseTransformPoint(last.TransformPoint(last.rect.center))),
+                "The final stanza is visible after scrolling within the collection.");
+            CapturePage((RectTransform)root, "long-end");
+            List().SetOffset(offset);
+            TapComputerLine(Buttons(pageRoot, "《" + longPoem.Title + "》").Single());
+            Require(Find<RectTransform>(pageRoot, "Collected verses") == null && Mathf.Abs(List().Offset - offset) < 1 && store.Contains(longPoem.Id),
+                "A long card collapses back to its title and stays collected.");
+            Require(page.HandleBack() && modal() == null && !pageRoot.gameObject.activeSelf &&
+                Find<InputField>(root, "Poetry input").text == "暂存草稿", "System back keeps the draft in the original match.");
         }
 
         private static Button HistoryButton(Transform root, string answer) =>
@@ -583,11 +606,21 @@ namespace XanaduYonder.EditorTools
         private static void RequireSavedStar(Button button, string answer)
         {
             var label = Find<Text>(button.transform, "Poetry history answer");
-            var star = Find<Text>(button.transform, "Poetry saved star");
-            Require(label.text == answer && star != null && star.text == "★" &&
+            var star = Find<UiIconGraphic>(button.transform, "Poetry saved star");
+            Require(label.text == answer && star != null && star.Kind == UiIconKind.Star &&
                 ((Color32)star.color).Equals((Color32)UiFactory.Hex("D59C19")), "A saved answer draws a yellow five-point star");
             var answerPoints = HistoryTextVertices(label, button.transform);
-            var starPoints = HistoryTextVertices(star, button.transform);
+            using var vertices = new VertexHelper();
+            typeof(UiIconGraphic).GetMethod("OnPopulateMesh", Private, null, new[] { typeof(VertexHelper) }, null)
+                .Invoke(star, new object[] { vertices });
+            var starPoints = new Vector3[vertices.currentVertCount];
+            for (var i = 0; i < starPoints.Length; i++)
+            {
+                var vertex = new UIVertex();
+                vertices.PopulateUIVertex(ref vertex, i);
+                starPoints[i] = button.transform.InverseTransformPoint(star.transform.TransformPoint(vertex.position));
+            }
+            Require(starPoints.Length >= 40, "Rounded star has curved corners at all five tips.");
             var gap = starPoints.Min(point => point.x) - answerPoints.Max(point => point.x);
             Require(Mathf.Abs(gap - label.fontSize * .5f) <= 1, $"The horizontal star gap is half a character, got {gap:0.00}");
             var centerDelta = ((starPoints.Min(point => point.y) + starPoints.Max(point => point.y)) -
@@ -701,6 +734,49 @@ namespace XanaduYonder.EditorTools
             var root = (RectTransform)canvas.transform;
             var book = (RectTransform)Find<Button>(root, "Book button").transform;
             var shade = content.GetComponentInParent<DialogOutsideTap>();
+            DialogSheetGeometryChecks.CompletePresentation(shade.transform);
+            WithFrame(canvas, (camera, _) =>
+            {
+                var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left,
+                    pointerId = -1, position = RectTransformUtility.WorldToScreenPoint(camera, book.TransformPoint(book.rect.center)) };
+                var hits = new List<RaycastResult>();
+                canvas.GetComponent<GraphicRaycaster>().Raycast(pointer, hits);
+                var hit = hits.Count == 0 ? null : hits[0].gameObject;
+                Require(hit != null && (hit == shade.gameObject || hit.transform.parent == shade.transform && hit.GetComponent<DialogBackdrop>() != null),
+                    "The ray over the underlying rules button hits the active scrim. Actual hit: " + (hit != null ? hit.name : "none"));
+                Debug.Log("FEIHUALING_SCRIM_HIT " + content.name + " over " + book.name + " -> " + hit.name);
+                pointer.pointerPressRaycast = pointer.pointerCurrentRaycast = hits[0];
+                pointer.pointerPress = ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerDownHandler);
+                Require(pointer.pointerPress == shade.gameObject && ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit) == pointer.pointerPress,
+                    "The active scrim owns the actual pointer press and click.");
+                ExecuteEvents.Execute(pointer.pointerPress, pointer, ExecuteEvents.pointerUpHandler);
+                ExecuteEvents.Execute(pointer.pointerPress, pointer, ExecuteEvents.pointerClickHandler);
+            });
+        }
+
+        private static void CapturePage(RectTransform root, string name)
+        {
+            var output = Environment.GetEnvironmentVariable("XANADU_DIALOG_AUDIT");
+            if (string.IsNullOrEmpty(output)) return;
+            var directory = System.IO.Path.Combine(output, "poetry-pages");
+            System.IO.Directory.CreateDirectory(directory);
+            WithFrame(root.GetComponentInParent<Canvas>().rootCanvas, (_, target) =>
+            {
+                var image = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+                try
+                {
+                    RenderTexture.active = target;
+                    image.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                    image.Apply();
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(directory, $"{name}-{target.width}x{target.height}.png"), image.EncodeToPNG());
+                }
+                finally { Object.DestroyImmediate(image); }
+            });
+        }
+
+        private static void WithFrame(Canvas canvas, Action<Camera, RenderTexture> inspect)
+        {
+            var root = (RectTransform)canvas.transform;
             var cameraOwner = new GameObject("Feihualing pointer camera", typeof(Camera));
             var camera = cameraOwner.GetComponent<Camera>();
             var previous = canvas.worldCamera;
@@ -719,23 +795,9 @@ namespace XanaduYonder.EditorTools
                 camera.targetTexture = target;
                 camera.aspect = target.width / (float)target.height;
                 canvas.worldCamera = camera;
-                DialogSheetGeometryChecks.CompletePresentation(shade.transform);
                 Canvas.ForceUpdateCanvases();
                 camera.Render();
-                var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left,
-                    pointerId = -1, position = RectTransformUtility.WorldToScreenPoint(camera, book.TransformPoint(book.rect.center)) };
-                var hits = new List<RaycastResult>();
-                canvas.GetComponent<GraphicRaycaster>().Raycast(pointer, hits);
-                var hit = hits.Count == 0 ? null : hits[0].gameObject;
-                Require(hit != null && (hit == shade.gameObject || hit.transform.parent == shade.transform && hit.GetComponent<DialogBackdrop>() != null),
-                    "The ray over the underlying rules button hits the active scrim. Actual hit: " + (hit != null ? hit.name : "none"));
-                Debug.Log("FEIHUALING_SCRIM_HIT " + content.name + " over " + book.name + " -> " + hit.name);
-                pointer.pointerPressRaycast = pointer.pointerCurrentRaycast = hits[0];
-                pointer.pointerPress = ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerDownHandler);
-                Require(pointer.pointerPress == shade.gameObject && ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit) == pointer.pointerPress,
-                    "The active scrim owns the actual pointer press and click.");
-                ExecuteEvents.Execute(pointer.pointerPress, pointer, ExecuteEvents.pointerUpHandler);
-                ExecuteEvents.Execute(pointer.pointerPress, pointer, ExecuteEvents.pointerClickHandler);
+                inspect(camera, target);
             }
             finally
             {

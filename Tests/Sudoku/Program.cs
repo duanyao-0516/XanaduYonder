@@ -11,6 +11,7 @@ internal static class Program
         Run("given cells and invalid commands never change state", ReadOnly);
         Run("formal mistakes use the answer even without visible conflicts", Mistakes);
         Run("third mistake immediately freezes every mutation and survives restore", ThirdMistake);
+        Run("magic pencil fills every visible legal candidate as one undoable transaction", MagicPencil);
         Run("candidate addition uses local rules rather than solution", Notes);
         Run("red formal digits reject candidate additions with unique conflicts", NoteConflicts);
         Run("existing candidate can be deleted despite a new red conflict", RemoveConflictingNote);
@@ -62,6 +63,37 @@ internal static class Program
         Valid(g.GetSnapshot());
         Throws<ArgumentNullException>(delegate { new SudokuGame((SudokuPuzzle)null); });
         Throws<ArgumentNullException>(delegate { new SudokuGame((SudokuSnapshot)null); });
+    }
+
+    private static void MagicPencil()
+    {
+        var game = new SudokuGame(Puzzle());
+        game.EnterValue(2, 1); // Intentionally wrong; it is still visible to the player.
+        game.ToggleNote(3, 6);
+        var before = game.GetSnapshot();
+        Assert(game.FillCandidates().Changed && !game.FillCandidates().Changed, "Only the first fill changes the board.");
+        var after = game.GetSnapshot();
+        for (int cell = 0; cell < 81; cell++)
+        {
+            int expected = 0;
+            if (before.Values[cell] == 0)
+                for (int digit = 1; digit <= 9; digit++)
+                {
+                    bool legal = true;
+                    for (int other = 0; other < 81; other++)
+                        if (before.Values[other] == digit && (cell / 9 == other / 9 || cell % 9 == other % 9 ||
+                            cell / 27 == other / 27 && cell % 9 / 3 == other % 9 / 3)) legal = false;
+                    if (legal) expected |= Bit(digit);
+                }
+            Assert(after.Values[cell] == before.Values[cell] && after.Notes[cell] == expected, "Incorrect candidate mask at " + cell);
+        }
+        Valid(after);
+        var restored = new SudokuGame(after);
+        Assert(restored.Undo().Changed && restored.Errors == before.Mistakes, "Fill must undo in one edit.");
+        for (int cell = 0; cell < 81; cell++)
+            Assert(restored.NotesAt(cell) == before.Notes[cell] && restored.ValueAt(cell) == before.Values[cell], "Undo lost manual input.");
+        after.Notes[3] ^= Bit(6);
+        Assert(!after.TryValidate(out _), "An incomplete synthetic bulk edit must be rejected.");
     }
 
     private static void ReadOnly()

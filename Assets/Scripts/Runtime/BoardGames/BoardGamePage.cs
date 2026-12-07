@@ -11,8 +11,8 @@ namespace XanaduYonder.Runtime.BoardGames
     internal sealed partial class BoardGamePage : MonoBehaviour
     {
         private const float CheckersComputerTurnPause = 1f;
-        private enum ScreenKind { Setup, Formation, Match, Tutorial, Replay }
-        private enum PanelKind { None, Rules, Settings, Replace, Promote, Result, Leave, Lessons }
+        private enum ScreenKind { Formation, Match, Tutorial, Replay }
+        private enum PanelKind { None, Rules, Settings, Replace, Promote, Result, Leave, Lessons, Setup }
         private RectTransform root, view;
         private Action leave;
         private Func<bool> canUseHost, sound, haptics;
@@ -20,7 +20,7 @@ namespace XanaduYonder.Runtime.BoardGames
         private GameFeedback feedback;
         private string directory;
         private BoardGameId game;
-        private ScreenKind screen, setupOrigin, tutorialOrigin;
+        private ScreenKind screen, tutorialOrigin;
         private PanelKind panel;
         private BoardSaveStore store;
         private BoardProfile profile;
@@ -32,7 +32,7 @@ namespace XanaduYonder.Runtime.BoardGames
         private int forming, selected = -1, preview = -1, lessonIndex;
         private BoardLesson[] lessons;
         private IBoardPosition lessonPosition;
-        private bool lessonDone, trainingFormation, formationEdited, formationReplacementApproved, coverAfterTutorial, coverAfterSetup;
+        private bool lessonDone, trainingFormation, formationEdited, formationReplacementApproved, coverAfterTutorial;
         private readonly List<int> route = new List<int>();
         private BoardMove lessonLastMove = BoardMove.None;
         private BoardMove pendingMove = BoardMove.None;
@@ -73,6 +73,8 @@ namespace XanaduYonder.Runtime.BoardGames
             !aiError && !XiangqiAnimating;
         private bool CanClaimDraw => game == BoardGameId.Chess && Allowed && HumanTurn && LegalMoves().Contains(BoardMove.ClaimDraw);
         private bool FormationNeedsReplacement => !trainingFormation && store.ProtectDamaged && !formationReplacementApproved;
+        private bool HasFormationProgress => screen == ScreenKind.Formation &&
+            (formationEdited || (formationOptions.Local && forming == 1));
         private bool PracticingFormationRestriction => trainingFormation && lessons[lessonIndex].Kind == BoardLessonKind.FormationRestriction;
         private IBoardPosition CurrentPosition => screen == ScreenKind.Tutorial ? lessonPosition : InMatch ? match.Position : formationBoard;
         private bool CanSelect => Allowed && panel == PanelKind.None && !handoff &&
@@ -148,7 +150,7 @@ namespace XanaduYonder.Runtime.BoardGames
             ClearDraft();
             CancelSearch();
             bool inTutorial = screen == ScreenKind.Tutorial || trainingFormation;
-            ScreenKind activeScreen = inTutorial ? tutorialOrigin : screen == ScreenKind.Setup ? setupOrigin : screen;
+            ScreenKind activeScreen = inTutorial ? tutorialOrigin : screen;
             if (activeScreen == ScreenKind.Match && !match.Terminal)
                 paused = true;
             if (activeScreen == ScreenKind.Formation && (trainingFormation ? formationBeforePractice.Options : formationOptions).Local)
@@ -159,7 +161,6 @@ namespace XanaduYonder.Runtime.BoardGames
         private void RequireHandoff(bool inTutorial)
         {
             if (inTutorial) coverAfterTutorial = true;
-            else if (screen == ScreenKind.Setup) coverAfterSetup = true;
             else handoff = true;
         }
 
@@ -167,7 +168,6 @@ namespace XanaduYonder.Runtime.BoardGames
         {
             if (panel != PanelKind.None) { ClosePanel(); return; }
             if (screen == ScreenKind.Replay) { ExitReplay(); return; }
-            if (screen == ScreenKind.Setup) { CancelSetup(); return; }
             if (screen == ScreenKind.Tutorial) { ExitTutorial(); return; }
             if (handoff) { if (confirmExit()) RequestLeave(); return; }
             if (screen == ScreenKind.Formation && (trainingFormation || match != null)) { CancelFormation(); return; }
@@ -185,19 +185,10 @@ namespace XanaduYonder.Runtime.BoardGames
             CancelSearch();
             xiangqiMotion = BoardMove.None;
             ClearDraft();
-            setupOrigin = screen;
             draft = screen == ScreenKind.Formation ? formationOptions : profile.Options;
-            screen = ScreenKind.Setup;
-            panel = PanelKind.None;
-            coverAfterSetup = false;
-            Render();
-        }
-
-        private void CancelSetup()
-        {
-            screen = setupOrigin;
-            handoff = coverAfterSetup;
-            Render();
+            showSetupInSettings = panel == PanelKind.Settings;
+            if (showSetupInSettings) DrawSettings();
+            else OpenPanel(PanelKind.Setup);
         }
 
         private void ActivateMatch(BoardMatch value, bool resume)
@@ -220,7 +211,7 @@ namespace XanaduYonder.Runtime.BoardGames
 
         private void RequestNew()
         {
-            if (profile.Matches.ContainsKey(draft.Slot) || store.ProtectDamaged) OpenPanel(PanelKind.Replace);
+            if (HasFormationProgress || profile.Matches.ContainsKey(draft.Slot) || store.ProtectDamaged) OpenPanel(PanelKind.Replace);
             else BeginNew();
         }
 
@@ -574,7 +565,7 @@ namespace XanaduYonder.Runtime.BoardGames
             CancelSearch();
             if (kind == PanelKind.Settings)
             {
-                confirmSettingsUndo = showSettingsResult = false;
+                confirmSettingsUndo = showSettingsResult = showSetupInSettings = false;
                 settingsPosition = 1;
                 recordStart = 0;
                 if (InMatch)
@@ -597,8 +588,8 @@ namespace XanaduYonder.Runtime.BoardGames
 
         private void ClosePanelImmediately()
         {
-            if (panel == PanelKind.Promote) { ClearDraft(); }
-            panel = PanelKind.None;
+            if (panel == PanelKind.Promote) ClearDraft();
+            panel = panel == PanelKind.Replace ? (showSetupInSettings ? PanelKind.Settings : PanelKind.Setup) : PanelKind.None;
             confirmSettingsUndo = false;
             Render();
         }

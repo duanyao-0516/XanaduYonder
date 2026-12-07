@@ -35,6 +35,11 @@ namespace XanaduYonder.Runtime.Feihualing
                 PoetryLine[] lines = null;
                 PoetryCard[] cards = null;
                 int[] retiredLines = null;
+                int[][] reprints = null;
+                Dictionary<string, string> displays = null;
+                Dictionary<int, PoetryWork> oldWorks = null;
+                Dictionary<int, PoetryLine> oldLines = null;
+                Dictionary<int, PoetryCard> oldCards = null;
                 while (reader.Read() && reader.TokenType != JsonToken.EndObject)
                 {
                     if (reader.TokenType != JsonToken.PropertyName) throw new FormatException("Poetry resource field expected.");
@@ -54,6 +59,27 @@ namespace XanaduYonder.Runtime.Feihualing
                         case "works": works = Rows(reader, MaximumWorks, ReadWork); break;
                         case "lines": lines = Rows(reader, MaximumLines, ReadLine); break;
                         case "cards": cards = Rows(reader, MaximumCards, ReadCard); break;
+                        case "displayForms":
+                            displays = new Dictionary<string, string>(StringComparer.Ordinal);
+                            ReadToken(reader, JsonToken.StartArray);
+                            while (reader.Read() && reader.TokenType != JsonToken.EndArray)
+                            {
+                                if (reader.TokenType != JsonToken.StartArray || displays.Count >= MaximumLines)
+                                    throw new FormatException("Invalid poetry display spellings.");
+                                displays.Add(ReadText(reader, 100), ReadText(reader, 100));
+                                ReadToken(reader, JsonToken.EndArray);
+                            }
+                            break;
+                        case "reprints":
+                            reprints = ReadArray(reader, MaximumWorks, ReadCandidates);
+                            break;
+                        case "legacy":
+                            ReadToken(reader, JsonToken.StartArray);
+                            oldWorks = ReadReplacements(reader, MaximumWorks, ReadWork);
+                            oldLines = ReadReplacements(reader, MaximumLines, ReadLine);
+                            oldCards = ReadReplacements(reader, MaximumCards, ReadCard);
+                            ReadToken(reader, JsonToken.EndArray);
+                            break;
                         case "retired":
                             ReadToken(reader, JsonToken.StartArray);
                             retiredLines = ReadCandidates(reader);
@@ -61,7 +87,8 @@ namespace XanaduYonder.Runtime.Feihualing
                         default: throw new FormatException("Unexpected poetry resource field.");
                     }
                 }
-                if (reader.TokenType != JsonToken.EndObject || reader.Read() || fields.Count != (retiredLines == null ? 5 : 6))
+                if (reader.TokenType != JsonToken.EndObject || reader.Read() || version == null || works == null ||
+                    lines == null || cards == null || !fields.Contains("version") || (displays == null) != (oldWorks == null))
                     throw new FormatException("Incomplete poetry resource.");
                 int ruleMask = 0;
                 bool hasOpeningCard = false;
@@ -71,7 +98,9 @@ namespace XanaduYonder.Runtime.Feihualing
                     hasOpeningCard |= card.Rule == PoetryRule.Character && card.Id == "char-moon" && card.Key == "月";
                 }
                 if (ruleMask != 15 || !hasOpeningCard) throw new FormatException("Poetry resource is missing an opening or rule.");
-                return new PoetryCatalog(version, works, lines, cards, retiredLines);
+                Func<PoetryCatalog> legacy = oldWorks == null ? (Func<PoetryCatalog>)null : () =>
+                    new PoetryCatalog(version, Replace(works, oldWorks), Replace(lines, oldLines), Replace(cards, oldCards), retiredLines);
+                return new PoetryCatalog(version, works, lines, cards, retiredLines, displays, legacy, reprints);
             }
         }
 
@@ -104,11 +133,46 @@ namespace XanaduYonder.Runtime.Feihualing
             throw new FormatException("Truncated poetry resource array.");
         }
 
+        private static Dictionary<int, T> ReadReplacements<T>(JsonTextReader reader, int maximum, Func<JsonTextReader, T> read)
+        {
+            var replacements = new Dictionary<int, T>();
+            ReadToken(reader, JsonToken.StartArray);
+            while (reader.Read() && reader.TokenType != JsonToken.EndArray)
+            {
+                if (reader.TokenType != JsonToken.StartArray) throw new FormatException("Invalid prior edition row.");
+                int index = ReadInteger(reader, maximum - 1);
+                ReadToken(reader, JsonToken.StartArray);
+                replacements.Add(index, read(reader));
+                ReadToken(reader, JsonToken.EndArray);
+            }
+            return replacements;
+        }
+
+        private static T[] Replace<T>(T[] current, Dictionary<int, T> replacements)
+        {
+            if (replacements.Count == 0) return current;
+            var prior = (T[])current.Clone();
+            foreach (var pair in replacements)
+            {
+                if (pair.Key >= prior.Length) throw new FormatException("Prior edition row is outside the table.");
+                prior[pair.Key] = pair.Value;
+            }
+            return prior;
+        }
+
         private static PoetryWork ReadWork(JsonTextReader reader)
         {
-            var work = new PoetryWork(ReadText(reader, 96), ReadText(reader, 100), ReadText(reader, 300), ReadText(reader, 16000));
+            var id = ReadText(reader, 96);
+            var author = ReadText(reader, 100);
+            var title = ReadText(reader, 300);
+            var body = ReadText(reader, 16000);
+            if (!reader.Read()) throw new FormatException("Truncated poetry work.");
+            if (reader.TokenType == JsonToken.EndArray) return new PoetryWork(id, author, title, body);
+            if (reader.TokenType != JsonToken.String) throw new FormatException("Invalid poetry source.");
+            var source = (string)reader.Value;
+            IdiomStrictJson.ValidateText(source, 240);
             ReadToken(reader, JsonToken.EndArray);
-            return work;
+            return new PoetryWork(id, author, title, body, source);
         }
 
         private static PoetryLine ReadLine(JsonTextReader reader)

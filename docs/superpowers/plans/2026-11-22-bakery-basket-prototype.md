@@ -1,6 +1,8 @@
 # 抓大鹅原型实施计划
 
-目标是验证同一批烘焙物件在直壁和收底容器里的遮挡、拾取和翻动。
+以下是 11 月 22 日的原型方案。当前发布包的三个道具和操作方式见[现行玩法](../../bakery-basket-prototype.md)。
+
+当时的目标是验证同一批烘焙物件在直壁和收底容器里的遮挡、拾取和翻动。
 
 1. `Tests/BakeryBasket` 验证固定种子配货、七槽内同类三消、满槽和清空边界。`Assets/Scripts/Core/BakeryBasket/BakeryRound.cs` 提供独立规则。
 2. 录入 Quaternius 的八个 FBX 和许可。`BakeryWorld.cs` 持有独立物理场景、相机、两种碗型以及刚体和材质。两种碗型共用配货、落点和颠篮动作。

@@ -541,14 +541,16 @@ namespace XanaduYonder.Runtime.Dino
 
         private void ShowHelpWithReturn(Action back)
         {
-            Suspend();var panel=OpenPanel("Dino · 找到奔跑的节奏",586,reading: true);
-            float doneY = panel.rect.height - 32 - 74;
-            float licenseY = doneY - 14 - 74;
-            var instructions = PanelLabel(panel,Rules,110,licenseY-128,24,TextAnchor.MiddleLeft);
+            Suspend();
+            var panel = OpenPanel("Dino · 找到奔跑的节奏", 586, reading: true);
+            float width = panel.rect.width - 64;
+            var instructions = DialogUi.ScrollText(panel, Rules, 32, 105, width, panel.rect.height - 105, 24);
             DialogReadingHeader.Attach(panel, instructions);
-            var actions = new DialogActionGroup(panel, 32, licenseY, panel.rect.width - 64, 74, 14);
-            actions.Add("素材与许可", ()=>ShowLicenseWithReturn(()=>ShowHelpWithReturn(back)));
-            actions.Add("知道了", back,true);overlayBack=back;
+            var actions = new DialogActionGroup(panel, 32, 0, width, 74, 14);
+            actions.Add("素材与许可", () => ShowLicenseWithReturn(() => ShowHelpWithReturn(back)));
+            actions.Add("知道了", back, true);
+            instructions.GetComponentInParent<DialogReadingArea>().FitCard(actions, 24, 28);
+            overlayBack = back;
         }
         private void ShowLicenseWithReturn(Action back)
         {

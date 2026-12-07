@@ -22,7 +22,7 @@ INVENTORY = Path(__file__).resolve().parents[1] / "docs/dialog-inventory.md"
 SHEEP_MENU = ("Sheep", "旸了个旸 · 选择模式")
 SHEEP_SECTIONS = {"继续第二关", "继续无尽", "开始新的一局？", "选择第二关难度", "玩法设置"}
 SHEEP_SIZES = {(720, 1320), (720, 1582)}
-SHORT_READING_ROUTES = {("FlappyBird", "结束这一局？"), ("Bakery", "抓大鹅 · 玩法说明"), ("Snake", "贪吃蛇玩法"),
+SHORT_READING_ROUTES = {("Dino", "Dino · 找到奔跑的节奏"), ("FlappyBird", "结束这一局？"), ("Bakery", "抓大鹅 · 玩法说明"), ("Snake", "贪吃蛇玩法"),
                         ("Minesweeper", "扫雷玩法"), ("Sokoban", "推箱子玩法"), ("Sokoban", "切换关卡？"),
                         ("Sokoban", "全部归位"), ("Sokoban", "重新开始这一关？"),
                         ("Sudoku", "先处理红色数字"), ("Sudoku", "一步解题提示 · 已揭晓"),
@@ -32,6 +32,7 @@ SHORT_READING_ROUTES = {("FlappyBird", "结束这一局？"), ("Bakery", "抓大
 # receives credit only if its actual text/hit target belongs to an instance of the shared component.
 ACTION_ROUTES = {
     "AircraftFire": {"全部通关", "历史成绩", "游戏暂停", "游戏结束", "重新开始经典模式", "飞机大战 · 玩法说明"},
+    "Bakery": {"抓大鹅 · 玩法说明", "抓大鹅 · 结算"},
     "Host": {"暂时无法打开", "退出应用？"},
     "2048": {"你好，2048！", "让相同的数字相遇", "这一局，很精彩。", "重新开始这一局？"},
     "Jump": {"下一次，再远一点。", "找到跳跃的节奏", "重新开始这一局？"},

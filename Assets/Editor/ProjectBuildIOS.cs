@@ -48,7 +48,7 @@ namespace XanaduYonder.EditorTools
 
         private static void VerifyWebGames(string root, WebGame[] games, bool exported)
         {
-            var expected = new HashSet<string> { "zhaoyun-adou", "cut-the-rope", "level-devil", "bomb-it" };
+            var expected = new HashSet<string> { "zhaoyun-adou", "cut-the-rope", "level-devil", "bomb-it", "mojiang" };
             if (games == null || games.Length != expected.Count)
                 throw new BuildFailedException("All configured offline iOS web games are required.");
             foreach (var game in games)

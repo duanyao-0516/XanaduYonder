@@ -25,6 +25,7 @@ namespace XanaduYonder.Core.Feihualing
         public int[] HintLines { get; set; }
         public int[] CompetitionHintLines { get; set; } = Array.Empty<int>();
         public bool HintsShown { get; set; }
+        public bool LegacyOrthography { get; set; }
         public int AnswerLineLimit { get; set; }
     }
 
@@ -43,6 +44,7 @@ namespace XanaduYonder.Core.Feihualing
             return new PoetrySnapshot
             {
                 CorpusVersion = catalog.Version,
+                LegacyOrthography = publishedCatalog != catalog,
                 RulesVersion = RulesVersion,
                 CardId = Card.Id,
                 Players = Players,
@@ -72,15 +74,17 @@ namespace XanaduYonder.Core.Feihualing
             if (catalog == null || snapshot == null || snapshot.CorpusVersion != catalog.Version ||
                 snapshot.RulesVersion != RulesVersion || !IsValidConfiguration(snapshot.Players, snapshot.Goal, snapshot.FirstPlayer))
                 return false;
-            var card = catalog.FindCard(snapshot.CardId);
+            if (snapshot.LegacyOrthography && !catalog.HasLegacyRules) return false;
+            var rules = snapshot.LegacyOrthography ? catalog.LegacyRules : catalog;
+            var card = rules.FindCard(snapshot.CardId);
             if (card == null || snapshot.History == null || snapshot.Rounds == null ||
                 snapshot.ExposedGroups == null || snapshot.HintLines == null || snapshot.CompetitionHintLines == null ||
                 snapshot.Round < 1 || snapshot.Round > MaximumRounds || snapshot.Rounds.Length > snapshot.Round ||
                 snapshot.AnswerLineLimit < 0 || snapshot.AnswerLineLimit > catalog.Lines.Length)
                 return false;
 
-            var restored = new PoetrySession(catalog, card, snapshot.Players, snapshot.Goal, 0,
-                snapshot.FirstPlayer, snapshot.AnswerLineLimit);
+            var restored = new PoetrySession(rules, card, snapshot.Players, snapshot.Goal, 0,
+                snapshot.FirstPlayer, snapshot.AnswerLineLimit, catalog);
             if (!restored.RestoreExposure(snapshot) || !restored.Replay(snapshot) || !restored.RestoreHints(snapshot))
                 return false;
 
@@ -160,7 +164,7 @@ namespace XanaduYonder.Core.Feihualing
             var key = PoetryCatalog.Normalize(entry.Input);
             if (ComputerTurn && !IsComputerAnswer(key))
                 return false;
-            var answer = catalog.Judge(Card, Position, key, answerLineLimit);
+            var answer = entry.Companion || ComputerTurn ? catalog.Judge(Card, Position, key, answerLineLimit) : JudgePlayer(key);
             if (answer.Status != PoetryAnswerStatus.Accepted || answer.LineId != entry.LineId ||
                 usedGroups.Contains(catalog.Lines[entry.LineId].Group))
                 return false;

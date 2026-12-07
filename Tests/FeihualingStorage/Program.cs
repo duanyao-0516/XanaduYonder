@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
@@ -211,6 +213,71 @@ internal static class Program
         finally { Directory.Delete(directory, true); }
     }
 
+    private static void CheckPublishedSpellingUpgrade(PoetryCatalog previous, PoetryCatalog catalog)
+    {
+        const string oldVersion = "feihualing-v2-ac119e75542abe64706aea35";
+        var profile = new FeihualingProfile { AutoCompanion = true };
+        profile.Drafts[0] = "写到一半";
+        profile.RecordBest("char-moon", 7210);
+        PoetrySession oldSession = null;
+        string first = null, second = null;
+        foreach (var card in previous.Cards.Where(card => card.Rule == PoetryRule.Character))
+        {
+            var seen = new Dictionary<int, int>();
+            foreach (var id in card.Candidates[0])
+            {
+                var group = catalog.Lines[id].Group;
+                if (!seen.TryGetValue(group, out var earlier))
+                {
+                    seen[group] = id;
+                    continue;
+                }
+                if (previous.Lines[id].Group == previous.Lines[earlier].Group) continue;
+                var candidate = PoetrySession.Start(previous, card, PoetryPlayers.Solo, PoetryGoal.Learning, 0);
+                first = candidate.Suggestion(earlier);
+                second = candidate.Suggestion(id);
+                if (candidate.Submit(first, 1).Status != PoetryAnswerStatus.Accepted ||
+                    candidate.Submit(second, 2).Status != PoetryAnswerStatus.Accepted) continue;
+                oldSession = candidate;
+                break;
+            }
+            if (oldSession != null) break;
+        }
+        Require(oldSession != null, "Expected a published pair of formerly separate spellings.");
+        profile.SelectedCards[0] = oldSession.Card.Id;
+        profile.Matches[0] = oldSession.Capture(3);
+        var oldMoon = PoetrySession.Start(previous, previous.FindCard("char-moon"), PoetryPlayers.Duo, PoetryGoal.Learning, 0);
+        oldMoon.Ready(1);
+        int moonSlot = FeihualingProfile.SlotFor(PoetryPlayers.Duo, PoetryGoal.Learning, PoetryRule.Character);
+        profile.Matches[moonSlot] = oldMoon.Capture(2);
+        var file = JObject.Parse(FeihualingSaveCodec.Encode(profile, previous));
+        file["corpus"] = oldVersion;
+        ((JObject)file["slots"][0]["match"]).Remove("legacyOrthography");
+        var migrated = FeihualingSaveCodec.Decode(file.ToString(), catalog);
+        Require(migrated.Matches[0].LegacyOrthography && migrated.Matches[0].AnswerLineLimit == 0 &&
+            migrated.BestMilliseconds("char-moon") == 7210 && migrated.Drafts[0] == "写到一半",
+            "Release 1.0.0 lost its score, draft or retired-line policy during spelling migration.");
+        Require(PoetrySession.TryRestore(catalog, migrated.Matches[0], 4, out var replay) && replay.History.Count == 2,
+            "Old legitimate scores for both spellings must survive strict replay.");
+        migrated.Matches[0] = replay.Capture(5);
+        Require(PoetrySession.TryRestore(catalog, migrated.Matches[moonSlot], 4, out var moon), "Old 月令 could not continue.");
+        var accepted = moon.Submit("# 人生如梦，一尊还酹江月。", 5);
+        Require(accepted.Status == PoetryAnswerStatus.Accepted && catalog.Works[catalog.Lines[accepted.LineId].WorkIndex].Title == "念奴娇·赤壁怀古",
+            "Continuing a 1.0.0 match must recognize the newly cited verse and its full title.");
+        moon.Ready(6);
+        Require(moon.Submit("一尊还酹江月", 7).Status == PoetryAnswerStatus.Duplicate, "The old match counted the same verse twice.");
+        migrated.Matches[moonSlot] = moon.Capture(8);
+        var reloaded = FeihualingSaveCodec.Decode(FeihualingSaveCodec.Encode(migrated, catalog), catalog);
+        Require(PoetrySession.TryRestore(catalog, reloaded.Matches[moonSlot], 9, out var resumed) &&
+            resumed.History[0].Input == "人生如梦，一尊还酹江月", "The newly entered form did not replay in the old match.");
+        Require(reloaded.Matches[0].LegacyOrthography && reloaded.Matches[0].History.Length == 2,
+            "After an ordinary save and restart the original match still uses its original rules.");
+        var fresh = PoetrySession.Start(catalog, catalog.FindCard(oldSession.Card.Id), PoetryPlayers.Solo, PoetryGoal.Learning, 0);
+        Require(fresh.Submit(first, 1).Status == PoetryAnswerStatus.Accepted &&
+            fresh.Submit(second, 2).Status == PoetryAnswerStatus.Duplicate && !fresh.Capture(3).LegacyOrthography,
+            "In a new match, the same two historical forms must earn only one point.");
+    }
+
     private static void Main(string[] args)
     {
         NotebookChecks.Run();
@@ -243,6 +310,11 @@ internal static class Program
                 "Filtering punctuation silently grouped two answers.");
             Require(cleaned.Submit("月上柳梢头x！", 5).Status == PoetryAnswerStatus.Unknown,
                 "The punctuation filter accepted a different answer with ordinary letters.");
+            var closingLine = PoetrySession.Start(catalog, catalog.FindCard("char-moon"), PoetryPlayers.Solo, PoetryGoal.Learning, 0);
+            Require(closingLine.Submit("# 人生如梦，一尊还酹江月。", 1).Status == PoetryAnswerStatus.Accepted &&
+                closingLine.Submit("一尊还酹江月", 2).Status == PoetryAnswerStatus.Duplicate &&
+                PoetrySession.TryRestore(catalog, closingLine.Capture(3), 5, out _),
+                "Su Shi's cited closing couplet must work as one answer and cannot earn credit again.");
             var marked = PoetrySession.Start(catalog, catalog.FindCard("char-mountain"), PoetryPlayers.Solo, PoetryGoal.Learning, 0);
             Require(marked.Submit("『驾长车、踏破贺兰山缺』！！！", 1).Status == PoetryAnswerStatus.Accepted &&
                 marked.History[0].Input == "驾长车、踏破贺兰山缺", "Cleaning modified an internal editorial caesura.");
@@ -269,6 +341,9 @@ internal static class Program
             var correctedCi = PoetrySession.Start(catalog, catalog.FindCard("char-mountain"), PoetryPlayers.Solo, PoetryGoal.Learning, 0);
             Require(correctedCi.Submit("贺兰山缺", 1).Status != PoetryAnswerStatus.Accepted,
                 "New games should use the reviewed boundary for 满江红.");
+            var release = Environment.GetEnvironmentVariable("FEIHUALING_RELEASE_1_0_0_CATALOG");
+            CheckPublishedSpellingUpgrade(string.IsNullOrEmpty(release) ? catalog.LegacyRules :
+                FeihualingCatalogReader.Read(File.ReadAllBytes(release)), catalog);
             if (args.Length > 1) CheckPreviousCatalog(args[1], catalog, "feihualing-v3.json", true);
             if (args.Length > 2) CheckPreviousCatalog(args[2], catalog, "feihualing-v2.json", false);
             foreach (PoetryRule rule in Enum.GetValues(typeof(PoetryRule)))

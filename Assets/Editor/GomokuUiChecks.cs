@@ -198,9 +198,9 @@ namespace XanaduYonder.EditorTools
                     Find(surface, "Row 10 right").GetComponent<Text>().fontStyle == FontStyle.Bold, "Preview highlights its row and column axes");
                 RequireMeshColor(f, g, new Color(41f / 255, 58f / 255, 49f / 255, .5f), "Black turn paints a translucent black preview");
                 f.Capture("local-black-preview");
-                g.ClickField("confirmButton");
+                g.TapCell(82, commitsPreview: true);
                 Require(g.Session.Game.GetCell(82) == GomokuStone.Black && g.Session.Game.MoveCount == 1 && !g.Session.SelectedIndex.HasValue,
-                    "Only the real confirmation button commits the black stone");
+                    "A second tap on the preview commits the black stone exactly once");
                 Require(Get<Text>(g.Page, "turnText").text.Contains("玩家 2") && g.Session.Game.ToPlay == GomokuStone.White,
                     "Local play transfers the next turn to player 2 as white");
                 RequireMeshColor(f, g, UiFactory.Hex("E8BC80"), "Last black stone carries the warm last-move dot");
@@ -224,7 +224,7 @@ namespace XanaduYonder.EditorTools
                 DialogScreenshotAudit.TapBackdrop(g.Dialog.transform, "保留原双人局和黑棋席位", () =>
                     g.Dialog == null && g.Session.Mode == GomokuMode.Local && g.Session.BlackPlayer == 1);
                 Require(g.Session.BlackPlayer == 1, "Canceling local setup does not apply draft player assignments");
-                g.Click("新一局"); g.Click("玩家 2 执黑"); g.Click("确认开始");
+                f.Click(SharedIcon(g.Root, UiIconKind.Restart)); g.Click("玩家 2 执黑"); g.Click("确认开始");
                 Require(g.Session.BlackPlayer == 2 && Get<Text>(g.Page, "turnText").text.Contains("玩家 2"), "Confirmed local setup lets player 2 play black first");
                 g.TapCell(112); g.ClickField("confirmButton"); g.ClickField("undoButton");
                 Require(HasText(g.Dialog, "请玩家 1 确认"), "Undo consent follows swapped player ownership");
@@ -235,8 +235,8 @@ namespace XanaduYonder.EditorTools
 
         private static void CheckNavigation(Fixture f, PageFixture g)
         {
-            var icons = new[] { UiIconKind.Home, UiIconKind.Book, UiIconKind.Settings };
-            var left = new[] { 36f, 556f, 626f };
+            var icons = new[] { UiIconKind.Home, UiIconKind.Restart, UiIconKind.Book, UiIconKind.Settings };
+            var left = new[] { 36f, 106f, 556f, 626f };
             GamePageColumnChecks.Aligned(SharedIcon(g.Root, UiIconKind.Home), g.Surface, SharedIcon(g.Root, UiIconKind.Settings));
             for (int i = 0; i < icons.Length; i++)
             {
@@ -247,6 +247,7 @@ namespace XanaduYonder.EditorTools
                 Near(area.width, 58, "Shared navigation width: " + icons[i]);
                 Near(area.height, 58, "Shared navigation height: " + icons[i]);
             }
+            f.Capture("gomoku-restart-toolbar");
             f.Click(SharedIcon(g.Root, UiIconKind.Book));
             Require(g.Dialog != null && HasText(g.Dialog, "从下到上 1–15"), "Shared Book opens the full coordinate rules");
             var coveredHome = SharedIcon(g.Root, UiIconKind.Home).GetComponent<Button>();
@@ -273,7 +274,7 @@ namespace XanaduYonder.EditorTools
                 Require(g.Session == null && Get<Button>(g.Page, "confirmButton").interactable, "Empty page has an actionable new-game confirmation");
                 g.ClickField("confirmButton"); g.Click("确认开始");
                 string id = g.Session.SessionId;
-                g.Click("新一局");
+                f.Click(SharedIcon(g.Root, UiIconKind.Restart));
                 var setup = g.Dialog.GetComponentInChildren<DialogSheetLayout>();
                 g.Click("困难"); g.Click("白棋 · 后手");
                 Require(setup == g.Dialog.GetComponentInChildren<DialogSheetLayout>() && !setup.IsPresenting,
@@ -759,8 +760,8 @@ namespace XanaduYonder.EditorTools
             public void Click(string name) { fixture.Click(Find(Root, name)); }
             public void ClickField(string field) { fixture.Click(Get<Button>(Page, field).GetComponent<RectTransform>()); }
             public void CloseSettings() { var close = settingsClosed; settingsClosed = null; close?.Invoke(); }
-            public void TapCell(int index, bool requireBoard = true) { TapAt(Cell(index), requireBoard); }
-            public void TapAt(Vector2 position, bool requireBoard = true)
+            public void TapCell(int index, bool requireBoard = true, bool commitsPreview = false) { TapAt(Cell(index), requireBoard, commitsPreview); }
+            public void TapAt(Vector2 position, bool requireBoard = true, bool commitsPreview = false)
             {
                 var pointer = Surface.GetComponent<GomokuPointer>();
                 Invoke(pointer, "LateUpdate");
@@ -768,7 +769,8 @@ namespace XanaduYonder.EditorTools
                 var down = fixture.Down(Surface, position, requireBoard);
                 Require(Session == null || Session.Game.MoveCount == moves, "Pointer DOWN never commits a Gomoku move");
                 fixture.Up(down); Invoke(pointer, "LateUpdate"); fixture.Flush();
-                Require(Session == null || Session.Game.MoveCount == moves, "Pointer UP only preselects; confirmation remains required");
+                Require(Session == null || Session.Game.MoveCount == moves + (commitsPreview ? 1 : 0),
+                    "Only a second clean tap on the preview may commit one move on pointer UP");
             }
 
             public void Dispose() { Page.Leave(); Object.DestroyImmediate(Root.gameObject); }

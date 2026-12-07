@@ -78,6 +78,7 @@ namespace XanaduYonder.EditorTools
                     CheckOptions(fixture);
                     CheckZhaoyunAdouLifecycle(fixture);
                     CheckCutTheRopeLifecycle(fixture);
+                    CheckMojiangLifecycle(fixture);
                     CheckReturnOrigins(fixture);
                     report.AppendLine("PASS production lobby at 720x" + height);
                 }
@@ -103,16 +104,16 @@ namespace XanaduYonder.EditorTools
             }
         }
 
-        private static readonly string[] Names = { "Sudoku", "Minesweeper", "SlidingPuzzle", "Sokoban", "Gomoku", "ArmyChess", "Xiangqi", "Chess", "ChineseCheckers", "CutTheRope", "ZhaoyunAdou",
+        private static readonly string[] Names = { "Sudoku", "Minesweeper", "SlidingPuzzle", "Sokoban", "Gomoku", "ArmyChess", "Xiangqi", "Chess", "ChineseCheckers", "Mojiang", "CutTheRope", "ZhaoyunAdou",
             "2048", "Watermelon", "BakeryBasket", "Sheep", "LinkMatch", "Zuma", "Tetris", "Jump", "Dino", "FlappyBird", "Snake", "HappyBall", "Gold Miner", "LevelDevil", "BombIt", "AircraftFire", "Idiom", "Feihualing" };
-        private static readonly string[] Routes = { "EnterSudoku", "EnterMinesweeper", "EnterSlidingPuzzle", "EnterSokoban", "EnterGomoku", "EnterArmyChess", "EnterXiangqi", "EnterChess", "EnterChineseCheckers", "EnterCutTheRope", "EnterZhaoyunAdou",
+        private static readonly string[] Routes = { "EnterSudoku", "EnterMinesweeper", "EnterSlidingPuzzle", "EnterSokoban", "EnterGomoku", "EnterArmyChess", "EnterXiangqi", "EnterChess", "EnterChineseCheckers", "EnterMojiang", "EnterCutTheRope", "EnterZhaoyunAdou",
             "EnterGame", "EnterWatermelon", "EnterBakeryBasket", "EnterSheep", "EnterLinkMatch", "EnterZuma", "EnterTetris", "EnterJump", "EnterDino", "EnterFlappyBird", "EnterSnake", "EnterHappyBall", "EnterGoldMiner", "EnterLevelDevil", "EnterBombIt", "EnterAircraftFire", "EnterIdiom", "EnterFeihualing" };
-        private static readonly int[] Ordinals = { 6, 7, 14, 12, 10, 29, 30, 31, 32, 21, 23, 1, 4, 28, 3, 17, 8, 15, 2, 9, 16, 26, 11, 13, 22, 27, 20, 5, 33 };
+        private static readonly int[] Ordinals = { 6, 7, 14, 12, 10, 29, 30, 31, 32, 34, 21, 23, 1, 4, 28, 3, 17, 8, 15, 2, 9, 16, 26, 11, 13, 22, 27, 20, 5, 33 };
         internal static IReadOnlyList<string> ExpectedNames => Names;
         internal static IReadOnlyList<string> ExpectedRoutes => Routes;
         internal static IReadOnlyList<int> ExpectedOrdinals => Ordinals;
 
-        private static string Category(int i) { return i < 11 ? "逻辑策略" : i < 18 ? "合成消除" : i < 27 ? "敏捷挑战" : "文字语言"; }
+        private static string Category(int i) { return i < 12 ? "逻辑策略" : i < 19 ? "合成消除" : i < 28 ? "敏捷挑战" : "文字语言"; }
 
         private static void CheckReturnOrigins(Fixture f)
         {
@@ -132,7 +133,7 @@ namespace XanaduYonder.EditorTools
                     switch (entry.ObjectName)
                     {
                         case "CutTheRope": entry.Enter = () => Invoke(f.Host, "SetCutTheRopeLobbyInput", false); break;
-                        case "ZhaoyunAdou": case "LevelDevil": case "BombIt":
+                        case "ZhaoyunAdou": case "LevelDevil": case "BombIt": case "Mojiang":
                             entry.Enter = () => Invoke(f.Host, "SetExternalGameLobbyInput", false); break;
                         default: entry.Enter = () => Invoke(f.Host, "SetActivePage", localPage); break;
                     }
@@ -371,6 +372,7 @@ namespace XanaduYonder.EditorTools
                 f.Scroll.content.anchoredPosition = Vector2.zero; f.Flush();
                 f.Capture("mode-" + mode + "-top");
                 f.ShowCard(FindCard(f.View.transform, "AircraftFire")); f.Capture("mode-" + mode + "-aircraft-fire");
+                f.ShowCard(FindCard(f.View.transform, "Mojiang")); f.Capture("mode-" + mode + "-mojiang");
                 f.ShowCard(FindCard(f.View.transform, "CutTheRope")); f.Capture("mode-" + mode + "-cut-the-rope");
                 f.ShowCard(FindCard(f.View.transform, "ArmyChess")); f.Capture("mode-" + mode + "-classic-boards");
                 if (mode == 2)
@@ -504,6 +506,26 @@ namespace XanaduYonder.EditorTools
             Invoke(f.Host, "ReleaseCutTheRopeLauncher");
         }
 
+        private static void CheckMojiangLifecycle(Fixture f)
+        {
+            var running = typeof(AppController).GetField("mojiangRunning", Members);
+            var card = FindCard(f.View.transform, "Mojiang").GetComponent<Button>();
+            Require(!(bool)running.GetValue(f.Host), "Building the hall does not start the Mahjong host");
+            running.SetValue(f.Host, true);
+            Invoke(f.Host, "SetExternalGameLobbyInput", false);
+            Require(!card.IsInteractable(), "The fullscreen Mahjong host owns input");
+            Invoke(f.Host, "MojiangReturned", false, null);
+            Require(card.IsInteractable() && !(bool)running.GetValue(f.Host), "The hall accepts input after the host is released");
+            Invoke(f.Host, "EnterMojiang");
+            var modal = (GameObject)Property(f.Host, "modal");
+            Require(modal != null && !card.IsInteractable(), "A rejected launch uses the host failure panel");
+            Require(modal.GetComponentsInChildren<Text>().Any(text => text.text.Contains("四川麻将未能载入")),
+                "The failure panel identifies the game and allows retry from the hall");
+            f.Capture("mojiang-unavailable");
+            DialogScreenshotAudit.TapBackdrop(modal.transform, "重新允许大厅入口", () => card.IsInteractable());
+            Require(card.IsInteractable(), "Dismissing the failure allows Mahjong to be launched again");
+        }
+
         private static void CheckAircraftFireArtwork(Fixture f, int mode)
         {
             Require(Property(f.Host, "aircraftFirePage") == null,
@@ -539,8 +561,8 @@ namespace XanaduYonder.EditorTools
 
         private static void CheckClassicBoardArtwork(Fixture f, int mode)
         {
-            string[] names = { "ArmyChess", "Xiangqi", "Chess", "ChineseCheckers" };
-            string[] sprites = { "army-chess", "xiangqi", "chess", "chinese-checkers" };
+            string[] names = { "ArmyChess", "Xiangqi", "Chess", "ChineseCheckers", "Mojiang" };
+            string[] sprites = { "army-chess", "xiangqi", "chess", "chinese-checkers", "mojiang" };
             for (int i = 0; i < names.Length; i++)
             {
                 var card = FindCard(f.View.transform, names[i]);

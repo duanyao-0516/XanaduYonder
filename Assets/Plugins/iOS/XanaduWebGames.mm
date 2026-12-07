@@ -19,6 +19,29 @@ static XanaduWebGameController *CurrentGame;
 static BOOL Running;
 static NSString *LastError;
 static NSString *BombItPendingJSON;
+static NSString *const MojiangProjectURL = @"https://github.com/huacnlee/mahjong";
+static NSString *const MojiangLinkHandler = @"mojiangExternalLink";
+
+static WKContentWorld *MojiangLinkWorld(void)
+{
+    return [WKContentWorld worldWithName:@"xanadu.mojiang.external-navigation"];
+}
+
+@interface XanaduMojiangWebView : WKWebView
+@property(nonatomic, copy) BOOL (^escape)(void);
+@end
+
+@implementation XanaduMojiangWebView
+- (BOOL)accessibilityPerformEscape { return self.escape ? self.escape() : [super accessibilityPerformEscape]; }
+@end
+
+@interface XanaduWebCardOverlay : UIView
+@property(nonatomic, copy) BOOL (^escape)(void);
+@end
+
+@implementation XanaduWebCardOverlay
+- (BOOL)accessibilityPerformEscape { return self.escape ? self.escape() : [super accessibilityPerformEscape]; }
+@end
 
 static NSString *JSONString(id value)
 {
@@ -163,6 +186,7 @@ static NSDictionary *CutSave(NSDictionary *request)
 @property(nonatomic, strong) UIButton *closeButton;
 @property(nonatomic, strong) NSTimer *timer;
 @property(nonatomic, strong) UIView *failurePanel;
+@property(nonatomic, strong) XanaduWebCardOverlay *mojiangExitConfirmation;
 @property(nonatomic, strong) UIButton *failureDetails;
 @property(nonatomic, copy) NSString *pendingFailure;
 @property(nonatomic, copy) NSString *exitRequest;
@@ -185,6 +209,7 @@ static NSDictionary *CutSave(NSDictionary *request)
 @property(nonatomic) BOOL previousIdleTimerDisabled;
 @property(nonatomic) BOOL polling;
 @property(nonatomic) BOOL mediaPlaybackSuspended;
+@property(nonatomic, copy) NSString *mojiangBackRequest;
 @property(nonatomic) CGRect viewportBounds;
 @property(nonatomic) UIEdgeInsets viewportInsets;
 @property(nonatomic) NSInteger generation;
@@ -195,6 +220,7 @@ static NSDictionary *CutSave(NSDictionary *request)
 @property(nonatomic) double statusElapsed;
 - (void)open;
 - (void)finish:(NSString *)error;
+- (void)requestClose;
 @end
 
 @implementation XanaduWebGameController
@@ -202,6 +228,7 @@ static NSDictionary *CutSave(NSDictionary *request)
 - (BOOL)isCut { return [self.game isEqual:@"cut-the-rope"]; }
 - (BOOL)isBombIt { return [self.game isEqual:@"bomb-it"]; }
 - (BOOL)isLevelDevil { return [self.game isEqual:@"level-devil"]; }
+- (BOOL)isMojiang { return [self.game isEqual:@"mojiang"]; }
 - (BOOL)hasFeedbackSettings { return self.isBombIt || self.isLevelDevil; }
 - (NSString *)eventHostObject { return self.isBombIt ? @"BombItHost" : @"LevelDevilHost"; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
@@ -277,7 +304,9 @@ static NSDictionary *CutSave(NSDictionary *request)
     configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     configuration.allowsAirPlayForMediaPlayback = NO;
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
-    [configuration.userContentController addScriptMessageHandler:self name:@"xanadu"];
+    if (self.isMojiang)
+        [configuration.userContentController addScriptMessageHandler:self contentWorld:MojiangLinkWorld() name:MojiangLinkHandler];
+    else [configuration.userContentController addScriptMessageHandler:self name:@"xanadu"];
     NSString *bridge = self.isCut ?
       @"(function(){function send(type,message){webkit.messageHandlers.xanadu.postMessage({type:type,message:message,generation:__XANADU_GENERATION__});}"
        "function save(operation,key,value){var r=JSON.parse(window.prompt('__xanadu_cut_save__',JSON.stringify({operation:operation,key:key,value:value,generation:__XANADU_GENERATION__})));"
@@ -287,17 +316,31 @@ static NSDictionary *CutSave(NSDictionary *request)
       [NSString stringWithFormat:@"window.%@=Object.freeze({postMessage:function(value){webkit.messageHandlers.xanadu.postMessage(Object.assign(JSON.parse(value),{generation:__XANADU_GENERATION__}));}});", self.isBombIt ? @"BombItNative" : @"LevelDevilNative"];
     // WKWebView owns a separate web audio session; match the Unity playback policy.
     self.bridgeSource = @"(function(){if(navigator.audioSession){try{navigator.audioSession.type='playback';}catch(e){console.warn('Web audio session:',e.message);}}})();";
-    if (!self.isZhaoyun) self.bridgeSource = [self.bridgeSource stringByAppendingString:bridge];
-    self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
-    self.web.translatesAutoresizingMaskIntoConstraints = NO;
+    if (!self.isZhaoyun && !self.isMojiang) self.bridgeSource = [self.bridgeSource stringByAppendingString:bridge];
+    __weak XanaduWebGameController *weakSelf = self;
+    if (self.isMojiang) {
+        XanaduMojiangWebView *web = [[XanaduMojiangWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+        web.escape = ^BOOL {
+            XanaduWebGameController *owner = weakSelf;
+            if (!owner || owner.finished || owner.fault) return NO;
+            [owner requestClose];
+            return YES;
+        };
+        UIScreenEdgePanGestureRecognizer *exit = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(mojiangExitGesture:)];
+        exit.edges = UIRectEdgeLeft;
+        [self.view addGestureRecognizer:exit];
+        self.web = web;
+    } else self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
+    self.web.translatesAutoresizingMaskIntoConstraints = self.isMojiang;
     self.web.navigationDelegate = self; self.web.UIDelegate = self;
     self.web.opaque = YES; self.web.backgroundColor = UIColor.blackColor;
     self.web.scrollView.backgroundColor = UIColor.blackColor;
-    self.web.scrollView.scrollEnabled = NO; self.web.scrollView.bounces = NO;
+    self.web.scrollView.scrollEnabled = self.isMojiang; self.web.scrollView.bounces = NO;
     self.web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     self.web.allowsBackForwardNavigationGestures = NO;
     [self.view addSubview:self.web];
-    [NSLayoutConstraint activateConstraints:@[
+    if (self.isMojiang) [self layoutMojiangViewport];
+    else [NSLayoutConstraint activateConstraints:@[
         [self.web.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.web.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.web.topAnchor constraintEqualToAnchor:self.view.topAnchor],
@@ -319,9 +362,10 @@ static NSDictionary *CutSave(NSDictionary *request)
     self.loading.text = @"正在打开离线游戏…"; self.loading.textColor = UIColor.whiteColor;
     self.loading.backgroundColor = UIColor.blackColor; self.loading.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:self.loading];
+    UIView *loadingBounds = self.isMojiang ? self.view : self.web;
     [NSLayoutConstraint activateConstraints:@[
-        [self.loading.leadingAnchor constraintEqualToAnchor:self.web.leadingAnchor], [self.loading.trailingAnchor constraintEqualToAnchor:self.web.trailingAnchor],
-        [self.loading.topAnchor constraintEqualToAnchor:self.web.topAnchor], [self.loading.bottomAnchor constraintEqualToAnchor:self.web.bottomAnchor]
+        [self.loading.leadingAnchor constraintEqualToAnchor:loadingBounds.leadingAnchor], [self.loading.trailingAnchor constraintEqualToAnchor:loadingBounds.trailingAnchor],
+        [self.loading.topAnchor constraintEqualToAnchor:loadingBounds.topAnchor], [self.loading.bottomAnchor constraintEqualToAnchor:loadingBounds.bottomAnchor]
     ]];
     [self setMediaSuspended:YES];
     NSString *origin = [NSString stringWithFormat:@"^http://127\\.0\\.0\\.1:%@/", self.server.entryURL.port];
@@ -329,7 +373,6 @@ static NSDictionary *CutSave(NSDictionary *request)
         @{ @"trigger":@{@"url-filter":@"^https?://"}, @"action":@{@"type":@"block"} },
         @{ @"trigger":@{@"url-filter":origin}, @"action":@{@"type":@"ignore-previous-rules"} }
     ]);
-    __weak XanaduWebGameController *weakSelf = self;
     [WKContentRuleListStore.defaultStore compileContentRuleListForIdentifier:[@"xanadu-offline-" stringByAppendingString:self.game]
         encodedContentRuleList:rules completionHandler:^(WKContentRuleList *list, NSError *error) {
         XanaduWebGameController *owner = weakSelf;
@@ -339,6 +382,25 @@ static NSDictionary *CutSave(NSDictionary *request)
     }];
     self.lastTick = NSProcessInfo.processInfo.systemUptime;
     self.timer = [NSTimer scheduledTimerWithTimeInterval:.25 repeats:YES block:^(__unused NSTimer *timer) { [weakSelf tick]; }];
+}
+- (void)mojiangExitGesture:(UIScreenEdgePanGestureRecognizer *)gesture
+{
+    if (gesture.state == UIGestureRecognizerStateEnded && [gesture translationInView:self.view].x >= 44)
+        [self requestClose];
+}
+- (void)layoutMojiangViewport
+{
+    CGRect available = self.view.safeAreaLayoutGuide.layoutFrame;
+    if (CGRectIsEmpty(available)) return;
+    // The original opening dialog can extend past a short landscape viewport.
+    // Give the unmodified page space, then fit its view and touches together.
+    CGFloat scale = MIN(1, MIN(available.size.width / 800, available.size.height / 464));
+    CGRect bounds = CGRectMake(0, 0, available.size.width / scale, available.size.height / scale);
+    CGPoint center = CGPointMake(CGRectGetMidX(available), CGRectGetMidY(available));
+    if (CGRectEqualToRect(self.web.bounds, bounds) && CGPointEqualToPoint(self.web.center, center)) return;
+    self.web.bounds = bounds;
+    self.web.center = center;
+    self.web.transform = CGAffineTransformMakeScale(scale, scale);
 }
 - (void)viewDidAppear:(BOOL)animated
 {
@@ -364,7 +426,8 @@ static NSDictionary *CutSave(NSDictionary *request)
 }
 - (void)updateGameViewport
 {
-    if (!self.ready || self.isZhaoyun || self.isCut || !self.web.window) return;
+    if (self.isMojiang) { [self layoutMojiangViewport]; return; }
+    if (!self.ready || !self.hasFeedbackSettings || !self.web.window) return;
     CGRect bounds = self.web.bounds;
     UIEdgeInsets insets = self.view.safeAreaInsets;
     if (bounds.size.width <= 0 || bounds.size.height <= 0 ||
@@ -389,6 +452,7 @@ static NSDictionary *CutSave(NSDictionary *request)
 {
     self.generation++; self.lifecycleRevision++; self.ready = NO; self.configured = NO; self.polling = NO;
     [self clearFailureUI]; self.fault = NO; self.cutWriteFailed = NO; self.cutRetryPending = NO; self.pendingFailure = nil; self.exitRequest = nil;
+    self.mojiangBackRequest = nil;
     self.viewportBounds = CGRectZero;
     self.loadingElapsed = 0; self.statusElapsed = 0; self.loading.hidden = NO; self.closeButton.enabled = YES;
     self.closeButton.hidden = YES;
@@ -401,19 +465,53 @@ static NSDictionary *CutSave(NSDictionary *request)
         NSString *source = [self.bridgeSource stringByReplacingOccurrencesOfString:@"__XANADU_GENERATION__" withString:[@(self.generation) stringValue]];
         [self.web.configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     }
+    if (self.isMojiang) [self installMojiangLinkRouting];
     [self setMediaSuspended:YES];
     self.navigation = [self.web loadRequest:[NSURLRequest requestWithURL:self.server.entryURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30]];
+}
+- (void)installMojiangLinkRouting
+{
+    // The pinned web page renders the project link as an anchor. Keep its native
+    // gesture separate from page scripts and never grant the page a URL bridge.
+    NSString *source = [NSString stringWithFormat:
+        @"(()=>{const url=%@;let pressed=null;let sent=false;"
+        "const target=e=>{const a=e.target?.closest?.('a[href]');return a?.href===url?a:null;};"
+        "const open=e=>{e.preventDefault();e.stopImmediatePropagation();if(sent)return;sent=true;"
+        "setTimeout(()=>{sent=false;},500);webkit.messageHandlers.%@.postMessage({generation:%ld,url});};"
+        "document.addEventListener('pointerdown',e=>{const a=target(e);pressed=e.isTrusted&&e.isPrimary&&e.button===0&&a?"
+        "{a,id:e.pointerId,x:e.clientX,y:e.clientY}:null;},true);"
+        "document.addEventListener('pointercancel',()=>{pressed=null;},true);"
+        "document.addEventListener('pointerup',e=>{const p=pressed;pressed=null;"
+        "if(e.isTrusted&&p&&p.id===e.pointerId&&p.a===target(e)&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=16)open(e);},true);"
+        "document.addEventListener('click',e=>{if(e.isTrusted&&target(e))open(e);},true);"
+        "document.addEventListener('keydown',e=>{if(e.isTrusted&&!e.repeat&&e.key==='Enter'&&target(e))open(e);},true);})();",
+        JSONString(MojiangProjectURL), MojiangLinkHandler, (long)self.generation];
+    WKUserScript *script = [[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+        forMainFrameOnly:YES inContentWorld:MojiangLinkWorld()];
+    [self.web.configuration.userContentController addUserScript:script];
 }
 - (BOOL)trustedFrame:(WKFrameInfo *)frame
 {
     return frame.isMainFrame && [frame.securityOrigin.protocol isEqual:@"http"] &&
         [frame.securityOrigin.host isEqual:@"127.0.0.1"] && frame.securityOrigin.port == self.server.entryURL.port.integerValue;
 }
+- (BOOL)isEntryURL:(NSURL *)url
+{
+    return [url.scheme isEqual:@"http"] && [url.host isEqual:@"127.0.0.1"] &&
+        [url.port isEqual:self.server.entryURL.port] && [url.path isEqual:@"/index.html"] && !url.user && !url.password;
+}
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message
 {
     if (self.finished || message.webView != self.web || ![self trustedFrame:message.frameInfo] || ![message.body isKindOfClass:NSDictionary.class]) return;
     NSDictionary *body = message.body;
     if (![body[@"generation"] isKindOfClass:NSNumber.class] || [body[@"generation"] integerValue] != self.generation) return;
+    if (self.isMojiang) {
+        if ([message.name isEqual:MojiangLinkHandler] && self.ready && self.active && !self.fault &&
+            !self.mojiangExitConfirmation && [body[@"url"] isEqual:MojiangProjectURL]) {
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:MojiangProjectURL] options:@{} completionHandler:nil];
+        }
+        return;
+    }
     NSString *type = body[@"type"];
     if (self.hasFeedbackSettings && [type isEqual:@"feedback-settings"]) { [self receiveWebFeedbackSettings:body]; return; }
     if (self.hasFeedbackSettings && [type isEqual:@"haptic"]) { [self receiveWebHaptic:body]; return; }
@@ -441,10 +539,7 @@ static NSDictionary *CutSave(NSDictionary *request)
 }
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
 {
-    NSURL *url = action.request.URL;
-    BOOL allowed = !self.finished && action.targetFrame.isMainFrame && [url.scheme isEqual:@"http"] &&
-        [url.host isEqual:@"127.0.0.1"] && [url.port isEqual:self.server.entryURL.port] &&
-        [url.path isEqual:@"/index.html"] && !url.user && !url.password;
+    BOOL allowed = !self.finished && webView == self.web && action.targetFrame.isMainFrame && [self isEntryURL:action.request.URL];
     decisionHandler(allowed ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features { return nil; }
@@ -473,7 +568,10 @@ static NSDictionary *CutSave(NSDictionary *request)
         [self clearFailureUI];
     }
     self.ready = NO;
-    [self showFailure:self.isBombIt ? @"游戏页面已被系统停止。重新加载后可继续最近保存的闯关关卡，地图会重新生成。" : @"游戏页面已被系统停止。重新加载会恢复最近一次已保存的进度。"];
+    NSString *message = self.isMojiang ? @"麻将页面已被系统停止。重新加载会打开新一局。" :
+        self.isBombIt ? @"游戏页面已被系统停止。重新加载后可继续最近保存的闯关关卡，地图会重新生成。" :
+        @"游戏页面已被系统停止。重新加载会恢复最近一次已保存的进度。";
+    [self showFailure:message];
 }
 - (void)evaluate:(NSString *)script completion:(void (^)(id, NSError *))completion
 {
@@ -589,6 +687,10 @@ static NSDictionary *CutSave(NSDictionary *request)
         self.loadingElapsed += delta;
         if (self.loadingElapsed > 60) { [self showFailure:@"离线游戏加载超时，请重试。"]; return; }
     }
+    if (self.isMojiang) {
+        if (!self.ready && self.configured && !self.polling) [self checkMojiangReady];
+        return;
+    }
     if (self.exitRequest) {
         self.exitElapsed += delta;
         if (self.exitElapsed > (self.isCut ? 3 : 10)) { [self showFailure:self.isBombIt ? @"游戏退出尚未确认，请重试。" : @"退出保存尚未确认，请重试；原有进度不会被清除。"]; return; }
@@ -608,6 +710,25 @@ static NSDictionary *CutSave(NSDictionary *request)
         if (pageReady) [self becameReady];
     }];
 }
+- (void)checkMojiangReady
+{
+    self.polling = YES;
+    // The upstream loader hides #status before starting the game module.
+    // A canvas inside its mount point confirms that the table has rendered.
+    [self evaluate:@"(()=>{const status=document.getElementById('status');"
+        "return {ready:!!(status?.hidden&&document.querySelector('#app canvas')),"
+        "error:status?.classList.contains('failed')?status.textContent.trim():null};})()"
+        completion:^(id result, NSError *error) {
+            self.polling = NO;
+            if (error || ![result isKindOfClass:NSDictionary.class]) {
+                [self showFailure:error.localizedDescription ?: @"无法读取麻将页面的加载状态。"];
+                return;
+            }
+            NSString *failure = [result[@"error"] isKindOfClass:NSString.class] ? result[@"error"] : nil;
+            if (failure.length) [self showFailure:failure];
+            else if ([result[@"ready"] boolValue]) [self becameReady];
+        }];
+}
 - (void)resigned:(NSNotification *)notification { self.active = NO; [self applyState]; }
 - (void)activated:(NSNotification *)notification { self.active = YES; self.lastTick = NSProcessInfo.processInfo.systemUptime; [self applyState]; }
 - (void)audioInterrupted:(NSNotification *)notification
@@ -621,12 +742,13 @@ static NSDictionary *CutSave(NSDictionary *request)
 - (void)applyState
 {
     if (self.finished || !self.web) return;
-    BOOL active = self.active && !self.interrupted && !self.fault;
+    BOOL active = self.active && !self.interrupted && !self.fault && !self.mojiangExitConfirmation;
     // A pending Level Devil exit must keep ticking its original save/transition.
     BOOL running = active && (!self.exitRequest || (!self.isZhaoyun && !self.isCut && !self.isBombIt));
     BOOL audible = running && self.sound && !self.exitRequest;
     [self setMediaSuspended:!audible];
     if (audible) XanaduAudio_PrepareSession();
+    if (self.isMojiang) return;
     if (!self.configured && !self.ready) return;
     NSInteger revision = ++self.lifecycleRevision;
     NSString *script;
@@ -646,6 +768,11 @@ static NSDictionary *CutSave(NSDictionary *request)
 {
     if (self.finished || self.exitRequest || self.fault) return;
     if (!self.ready) { [self finish:nil]; return; }
+    if (self.isMojiang) {
+        if (self.mojiangExitConfirmation) [self cancelMojiangExit];
+        else [self requestMojiangBack];
+        return;
+    }
     self.exitRequest = NSUUID.UUID.UUIDString; self.exitElapsed = 0; self.closeButton.enabled = NO;
     NSString *request = self.exitRequest;
     [self applyState];
@@ -659,6 +786,33 @@ static NSDictionary *CutSave(NSDictionary *request)
             else [self finish:nil];
         }];
     } else [self evaluate:[NSString stringWithFormat:@"window.%@.requestExit(%@);true;", self.eventHostObject, JSONString(request)] completion:nil];
+}
+- (void)requestMojiangBack
+{
+    if (self.mojiangBackRequest) return;
+    if (![self isEntryURL:self.web.backForwardList.backItem.URL]) { [self showMojiangExitConfirmation]; return; }
+
+    NSString *request = self.mojiangBackRequest = NSUUID.UUID.UUIDString;
+    // Same-URL entries from the pinned NSH runtime may describe a mandatory
+    // round prompt that immediately restores itself on browser Back.
+    NSString *query = @"(()=>{const modal = Array.from(document.querySelectorAll('.nsh-root > [aria-modal=true]'))"
+        ".filter(node=>node._kind==='modal'&&!node._leaving).pop();"
+        "return Number.isInteger(history.state?.nsh)&&history.state.nsh>0&&modal?._modal?.closeOnEscape!==false;})();";
+    [self evaluate:query completion:^(id result, NSError *error) {
+        [self settleMojiangBack:request closeWebLayer:!error && [result isEqual:@YES]];
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [self settleMojiangBack:request closeWebLayer:NO];
+    });
+}
+- (void)settleMojiangBack:(NSString *)request closeWebLayer:(BOOL)closeWebLayer
+{
+    if (![self.mojiangBackRequest isEqual:request]) return;
+    self.mojiangBackRequest = nil;
+    if (self.finished || self.fault || !self.ready || !self.active) return;
+    if (closeWebLayer && [self isEntryURL:self.web.backForwardList.backItem.URL]) {
+        [self evaluate:@"if (history.state?.nsh > 0) history.back();" completion:nil];
+    } else [self showMojiangExitConfirmation];
 }
 - (void)retry
 {
@@ -679,7 +833,7 @@ static NSDictionary *CutSave(NSDictionary *request)
         return;
     }
     [self clearFailureUI]; self.pendingFailure = nil; self.fault = NO;
-    if (!self.ready) { [self reloadPage]; return; }
+    if (self.isMojiang || !self.ready) { [self reloadPage]; return; }
     BOOL closing = self.exitRequest != nil;
     self.exitRequest = nil; self.closeButton.enabled = YES;
     // Clear only the failed host transaction. Preserve original gameplay state.
@@ -700,6 +854,7 @@ static NSDictionary *CutSave(NSDictionary *request)
 - (void)showFailure:(NSString *)message
 {
     if (self.finished) return;
+    [self clearMojiangExitConfirmation];
     BOOL firstFailure = !self.fault;
     self.fault = YES; self.pendingFailure = message ?: @"游戏暂时无法继续。";
     // Failure reporting pauses once. It must not implicitly retry the failed write.
@@ -708,11 +863,24 @@ static NSDictionary *CutSave(NSDictionary *request)
         [self applyState];
     }
     if (self.failurePanel || self.failureDetails || !self.active || !self.view.window) return;
+    NSString *title = self.isBombIt || self.isMojiang ? @"游戏暂时无法继续" : @"游戏尚未完成保存或加载";
+    self.failurePanel = [self showHostCard:title message:self.pendingFailure dismiss:@selector(dismissFailure)
+        actions:^(UIStackView *items) {
+            BOOL canRetrySave = !self.isMojiang && (self.ready || self.cutWriteFailed);
+            [items addArrangedSubview:[self failureButton:canRetrySave ? (self.isBombIt ? @"重试" : @"重试保存") : @"重新加载" action:@selector(retry)]];
+            [items addArrangedSubview:[self failureButton:canRetrySave && !self.isBombIt ? @"返回大厅（未确认本次保存）" : @"返回大厅" action:@selector(leaveAfterFailure)]];
+            if (self.exitRequest && !self.isZhaoyun && !self.isCut)
+                [items addArrangedSubview:[self failureButton:@"留在游戏" action:@selector(cancelFailedExit)]];
+            else [items addArrangedSubview:[self failureButton:@"关闭" action:@selector(collapseFailure)]];
+        }];
+}
+- (XanaduWebCardOverlay *)showHostCard:(NSString *)heading message:(NSString *)message dismiss:(SEL)dismiss
+    actions:(void (^)(UIStackView *))actions
+{
     self.web.userInteractionEnabled = NO;
-    UIView *overlay = [[UIView alloc] initWithFrame:self.view.bounds];
+    XanaduWebCardOverlay *overlay = [[XanaduWebCardOverlay alloc] initWithFrame:self.view.bounds];
     overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     overlay.accessibilityViewIsModal = YES;
-    self.failurePanel = overlay;
     [self.view addSubview:overlay];
 
     UIButton *scrim = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -720,7 +888,7 @@ static NSDictionary *CutSave(NSDictionary *request)
     scrim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     scrim.backgroundColor = [UIColor colorWithWhite:0 alpha:.40];
     scrim.isAccessibilityElement = NO;
-    [scrim addTarget:self action:@selector(dismissFailure) forControlEvents:UIControlEventTouchUpInside];
+    [scrim addTarget:self action:dismiss forControlEvents:UIControlEventTouchUpInside];
     [overlay addSubview:scrim];
 
     UIScrollView *card = [[UIScrollView alloc] init];
@@ -751,7 +919,7 @@ static NSDictionary *CutSave(NSDictionary *request)
         [items.widthAnchor constraintEqualToAnchor:card.frameLayoutGuide.widthAnchor constant:-36]
     ]];
     UILabel *title = [[UILabel alloc] init];
-    title.text = self.isBombIt ? @"游戏暂时无法继续" : @"游戏尚未完成保存或加载";
+    title.text = heading;
     title.textAlignment = NSTextAlignmentNatural;
     title.numberOfLines = 0;
     title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:[UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]];
@@ -759,7 +927,7 @@ static NSDictionary *CutSave(NSDictionary *request)
     title.textColor = [UIColor colorWithWhite:.12 alpha:1];
     [items addArrangedSubview:title];
     UILabel *detail = [[UILabel alloc] init];
-    detail.text = self.pendingFailure;
+    detail.text = message;
     detail.textAlignment = NSTextAlignmentNatural;
     detail.numberOfLines = 0;
     detail.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[UIFont systemFontOfSize:14]];
@@ -767,15 +935,15 @@ static NSDictionary *CutSave(NSDictionary *request)
     detail.textColor = [UIColor colorWithWhite:.25 alpha:1];
     [items addArrangedSubview:detail];
     [items setCustomSpacing:16 afterView:detail];
-    BOOL canRetrySave = self.ready || self.cutWriteFailed;
-    [items addArrangedSubview:[self failureButton:canRetrySave ? (self.isBombIt ? @"重试" : @"重试保存") : @"重新加载" action:@selector(retry)]];
-    [items addArrangedSubview:[self failureButton:canRetrySave && !self.isBombIt ? @"返回大厅（未确认本次保存）" : @"返回大厅" action:@selector(leaveAfterFailure)]];
-    if (self.exitRequest && !self.isZhaoyun && !self.isCut)
-        [items addArrangedSubview:[self failureButton:@"留在游戏" action:@selector(cancelFailedExit)]];
-    else [items addArrangedSubview:[self failureButton:@"关闭" action:@selector(collapseFailure)]];
+    actions(items);
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, title);
+    return overlay;
 }
 - (UIButton *)failureButton:(NSString *)caption action:(SEL)action
+{
+    return [self hostCardButton:caption action:action primary:action == @selector(retry)];
+}
+- (UIButton *)hostCardButton:(NSString *)caption action:(SEL)action primary:(BOOL)primary
 {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:caption forState:UIControlStateNormal];
@@ -784,13 +952,45 @@ static NSDictionary *CutSave(NSDictionary *request)
     button.titleLabel.numberOfLines = 0;
     button.titleLabel.textAlignment = NSTextAlignmentCenter;
     UIColor *ink = [UIColor colorWithRed:.12 green:.28 blue:.22 alpha:1];
-    BOOL primary = action == @selector(retry);
     button.backgroundColor = primary ? ink : [UIColor colorWithRed:.89 green:.93 blue:.90 alpha:1];
     button.tintColor = primary ? UIColor.whiteColor : ink;
     button.layer.cornerRadius = 8;
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
+}
+- (void)showMojiangExitConfirmation
+{
+    self.mojiangExitConfirmation = [self showHostCard:@"返回大厅？" message:@"返回后会结束当前牌桌。"
+        dismiss:@selector(cancelMojiangExit) actions:^(UIStackView *items) {
+            [items addArrangedSubview:[self hostCardButton:@"继续游戏" action:@selector(cancelMojiangExit) primary:NO]];
+            [items addArrangedSubview:[self hostCardButton:@"返回大厅" action:@selector(confirmMojiangExit) primary:YES]];
+        }];
+    __weak XanaduWebGameController *weakSelf = self;
+    self.mojiangExitConfirmation.escape = ^BOOL {
+        XanaduWebGameController *owner = weakSelf;
+        if (!owner || !owner.mojiangExitConfirmation) return NO;
+        [owner cancelMojiangExit];
+        return YES;
+    };
+    [self applyState];
+}
+- (void)clearMojiangExitConfirmation
+{
+    if (!self.mojiangExitConfirmation) return;
+    [self.mojiangExitConfirmation removeFromSuperview];
+    self.mojiangExitConfirmation = nil;
+    self.web.userInteractionEnabled = YES;
+}
+- (void)cancelMojiangExit
+{
+    [self clearMojiangExitConfirmation];
+    [self applyState];
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.web);
+}
+- (void)confirmMojiangExit
+{
+    if (self.mojiangExitConfirmation) [self finish:nil];
 }
 - (void)clearFailureUI
 {
@@ -834,12 +1034,15 @@ static NSDictionary *CutSave(NSDictionary *request)
 - (void)finish:(NSString *)error
 {
     if (self.finished) return;
+    [self clearMojiangExitConfirmation];
     [self clearFailureUI];
     self.finished = YES; self.generation++; self.lifecycleRevision++;
     [self.timer invalidate]; self.timer = nil; [NSNotificationCenter.defaultCenter removeObserver:self];
     [self setMediaSuspended:YES];
-    [self.web stopLoading]; self.web.navigationDelegate = nil; self.web.UIDelegate = nil;
-    [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"xanadu"];
+    [self.web stopLoading]; self.web.navigationDelegate = nil; self.web.UIDelegate = nil; self.navigation = nil;
+    if (self.isMojiang)
+        [self.web.configuration.userContentController removeScriptMessageHandlerForName:MojiangLinkHandler contentWorld:MojiangLinkWorld()];
+    else [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"xanadu"];
     [self.web removeFromSuperview]; self.web = nil;
     [self.server stop];
     UIApplication.sharedApplication.idleTimerDisabled = self.previousIdleTimerDisabled;
@@ -863,7 +1066,16 @@ static int OpenWebGame(NSString *game, NSString *path, BOOL sound, BOOL haptics)
 {
     return OnMain(^int {
         if (Running) return 0;
-        NSDictionary *ports = @{ @"zhaoyun-adou":@24681, @"cut-the-rope":@24682, @"level-devil":@24683, @"bomb-it":@24684 };
+        if ([game isEqual:@"mojiang"]) {
+            // The bundled web release uses import maps and Canvas roundRect.
+            BOOL webRuntimeSupported = NO;
+            if (@available(iOS 16.4, *)) webRuntimeSupported = YES;
+            if (!webRuntimeSupported) {
+                LastError = @"mojiang_requires_ios_16_4";
+                return 0;
+            }
+        }
+        NSDictionary *ports = @{ @"zhaoyun-adou":@24681, @"cut-the-rope":@24682, @"level-devil":@24683, @"bomb-it":@24684, @"mojiang":@24685 };
         NSNumber *port = ports[game ?: @""];
         if (!port || !path.length || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) { LastError = @"游戏参数无效或应用不在前台。"; return 0; }
         Running = YES; LastError = nil;
@@ -875,6 +1087,15 @@ static int OpenWebGame(NSString *game, NSString *path, BOOL sound, BOOL haptics)
             owner.webHaptics = haptics;
         }
         owner.server = [[XanaduWebAssetServer alloc] initWithRoot:path port:port.unsignedShortValue];
+        if (owner.isMojiang) {
+            // The unchanged NSH runtime uses a blank iframe, an inline import
+            // map and Blob modules, with WASM and game assets from this origin.
+            owner.server.documentContentSecurityPolicy =
+                @"default-src 'none'; script-src 'self' blob: 'unsafe-inline' 'wasm-unsafe-eval'; "
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; "
+                "media-src 'self' blob: data:; connect-src 'self' blob:; frame-src 'self' about: blob:; "
+                "worker-src 'none'; base-uri 'self'; form-action 'none'";
+        }
         CurrentGame = owner;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             @autoreleasepool {

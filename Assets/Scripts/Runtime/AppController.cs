@@ -383,6 +383,7 @@ namespace XanaduYonder.Runtime
         private void Update()
         {
             if (backExitPage != activePage) { ResetBackExitConfirmation(); backExitPage = activePage; }
+            CheckMojiangReturn();
             if (IsExternalGameRunning) return;
             if (paused || (!focused && !IsTextKeyboardInForeground())) return;
             if (Input.GetKeyDown(KeyCode.Escape))

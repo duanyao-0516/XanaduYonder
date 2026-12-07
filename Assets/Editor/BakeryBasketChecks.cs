@@ -21,21 +21,32 @@ using Object = UnityEngine.Object;
 namespace XanaduYonder.EditorTools
 {
     [InitializeOnLoad]
-    public static class BakeryBasketChecks
+    public static partial class BakeryBasketChecks
     {
         private const string Pending = "Xanadu.BakeryChecks.Pending";
+        private const string NoHelpRoute = "Xanadu.BakeryChecks.NoHelpRoute";
+        private const string EdgeRoute = "Xanadu.BakeryChecks.EdgeRoute";
+        private const string MarketPending = "Xanadu.BakeryChecks.Market";
         private const string BakePending = "Xanadu.BakeryChecks.BakeOpenings";
-        private static readonly string Output = Path.GetFullPath("artifacts/validation/bakery-basket/v11");
+        private static string Output => Path.GetFullPath(SessionState.GetBool(EdgeRoute, false)
+            ? "artifacts/validation/bakery-basket/market-edge" : SessionState.GetBool(NoHelpRoute, false) ?
+            "artifacts/validation/bakery-basket/market-no-tools" : "artifacts/validation/bakery-basket/market");
 
         static BakeryBasketChecks() { EditorApplication.playModeStateChanged += StateChanged; }
 
         public static void Run() => EnterPlayer(false);
+        public static void RunMarket() => EnterPlayer(false, true);
+        public static void RunMarketNoHelp() => EnterPlayer(false, true, noHelp: true);
+        public static void RunMarketEdge() => EnterPlayer(false, true, true);
         public static void BakeOpeningPoses() => EnterPlayer(true);
 
-        private static void EnterPlayer(bool bake)
+        private static void EnterPlayer(bool bake, bool marketOnly = false, bool edgeRoute = false, bool noHelp = false)
         {
+            SessionState.SetBool(NoHelpRoute, noHelp);
+            SessionState.SetBool(EdgeRoute, edgeRoute);
             SessionState.SetBool(Pending, true);
             SessionState.SetBool(BakePending, bake);
+            SessionState.SetBool(MarketPending, marketOnly);
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             EditorApplication.EnterPlaymode();
         }
@@ -44,19 +55,21 @@ namespace XanaduYonder.EditorTools
         {
             if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Pending, false)) return;
             bool bake = SessionState.GetBool(BakePending, false);
+            bool marketOnly = SessionState.GetBool(MarketPending, false);
+            SessionState.SetBool(MarketPending, false);
             SessionState.SetBool(Pending, false);
             SessionState.SetBool(BakePending, false);
-            new GameObject("Bakery check runner").AddComponent<Runner>().StartCoroutine(Execute(bake));
+            new GameObject("Bakery check runner").AddComponent<Runner>().StartCoroutine(Execute(bake, marketOnly));
         }
 
-        private static IEnumerator Execute(bool bake)
+        private static IEnumerator Execute(bool bake, bool marketOnly)
         {
             yield return null;
             Directory.CreateDirectory(Output);
             try
             {
                 if (bake) BakeOpenings();
-                else Check();
+                else Check(marketOnly);
             }
             catch (Exception ex)
             {
@@ -84,30 +97,32 @@ namespace XanaduYonder.EditorTools
             using var writer = new BinaryWriter(data);
             writer.Write(BakeryOpeningPoses.Format);
             writer.Write(BakeryOpeningPoses.Seed);
-            writer.Write(BakeryThemeCatalog.All.Count * 2);
+            writer.Write(BakeryThemeCatalog.All.Count);
             var preview = new GameObject("Bakery pose target", typeof(RectTransform), typeof(RawImage));
             var image = preview.GetComponent<RawImage>();
             foreach (var theme in BakeryThemeCatalog.All)
-                foreach (bool tapered in new[] { false, true })
+            {
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                var round = theme.CreateRound(BakeryOpeningPoses.Seed);
+                using var world = new BakeryWorld(image, round, BakeryOpeningPoses.Seed, theme.Theme, bake: true);
+                Debug.Log($"BAKERY_SIMULATED_OPENING {theme.Theme}: {elapsed.ElapsedMilliseconds} ms");
+                Require(world.Recoveries == 0, "build-time deal remains in its basket");
+                writer.Write((int)theme.Theme);
+                writer.Write(round.PieceCount);
+                writer.Write(BakeryOpeningPoses.LayoutSignature(theme.Theme));
+                foreach (var piece in world.Pieces)
                 {
-                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                    using var world = new BakeryWorld(image, new BakeryRound(BakeryOpeningPoses.Seed),
-                        BakeryOpeningPoses.Seed, tapered, theme.Theme, bake: true);
-                    Debug.Log($"BAKERY_SIMULATED_OPENING {theme.Theme} tapered={tapered}: {elapsed.ElapsedMilliseconds} ms");
-                    Require(world.Recoveries == 0, "build-time deal remains in its basket");
-                    foreach (var piece in world.Pieces)
-                    {
-                        Vector3 position = piece.Rigidbody.position - piece.Root.parent.position;
-                        Quaternion rotation = piece.Rigidbody.rotation;
-                        writer.Write(position.x);
-                        writer.Write(position.y);
-                        writer.Write(position.z);
-                        writer.Write(rotation.x);
-                        writer.Write(rotation.y);
-                        writer.Write(rotation.z);
-                        writer.Write(rotation.w);
-                    }
+                    Vector3 position = piece.Rigidbody.position - piece.Root.parent.position;
+                    Quaternion rotation = piece.Rigidbody.rotation;
+                    writer.Write(position.x);
+                    writer.Write(position.y);
+                    writer.Write(position.z);
+                    writer.Write(rotation.x);
+                    writer.Write(rotation.y);
+                    writer.Write(rotation.z);
+                    writer.Write(rotation.w);
                 }
+            }
             Object.Destroy(preview);
             File.WriteAllBytes("Assets/Resources/" + BakeryOpeningPoses.ResourcePath + ".bytes", data.ToArray());
         }
@@ -164,9 +179,14 @@ namespace XanaduYonder.EditorTools
                 foreach (var child in error.GetComponentsInChildren<Transform>()) child.gameObject.layer = canvas.gameObject.layer;
                 Require(error.GetComponentsInChildren<Text>().Any(text => text.text == "暂时无法打开"),
                     enter + " uses the shared lobby entry error card.");
+                DialogSheetGeometryChecks.CompletePresentation(error.transform);
                 Capture(canvas.worldCamera, bakery ? "bakery-entry-error.png" : "watermelon-entry-error.png");
                 DialogScreenshotAudit.CaptureCurrent(error.transform);
                 error.GetComponentsInChildren<Button>().Single(button => button.GetComponentInChildren<Text>().text == "返回大厅").onClick.Invoke();
+                var retiring = error.GetComponentInChildren<DialogSheetLayout>(true);
+                if (retiring != null && retiring.IsDismissing) DialogSheetGeometryChecks.CompleteDismissal(error.transform);
+                Require(Get("modal") == null, enter + " dismisses its entry failure before retry");
+                Object.DestroyImmediate(error);
                 BakeryWorld.ScenePrepared = null; WatermelonPhysicsWorld.ScenePrepared = null;
                 Call(enter);
                 var page = (MonoBehaviour)Get(field);
@@ -185,12 +205,11 @@ namespace XanaduYonder.EditorTools
             }
         }
 
-        private static void Check()
+        private static void Check(bool marketOnly)
         {
             UiFactory.Font = Resources.Load<Font>("Fonts/NotoSansCJKsc-Regular");
             Require(UiFactory.Font != null, "shared font loads");
-            CheckPreferences();
-            CheckJadeFinishes();
+            if (!marketOnly) { CheckPreferences(); CheckJadeFinishes(); }
             var cam = new GameObject("Bakery UI camera").AddComponent<Camera>();
             cam.transform.position = new Vector3(0, 0, -9);
             cam.cullingMask = 1 << 5;
@@ -207,52 +226,68 @@ namespace XanaduYonder.EditorTools
             canvas.worldCamera = cam;
             var rect = (RectTransform)canvas.transform;
             rect.sizeDelta = new Vector2(720, 1320);
-            CheckFirstEntryRecovery(canvas, false);
-            CheckFirstEntryRecovery(canvas, true);
+            if (!marketOnly)
+            {
+                CheckFirstEntryRecovery(canvas, false);
+                CheckFirstEntryRecovery(canvas, true);
+            }
             var page = canvas.gameObject.AddComponent<BakeryPage>();
             bool foreground = true;
-            var preferences = new BakeryPreferences { RandomOnEntry = false };
-            page.Initialize(rect, () => { }, () => foreground, () => false, () => false, null, preferences, () => { }, () => { });
+            var preferences = new BakeryPreferences { Theme = BakeryTheme.Pastry, ShowBottom = true, RandomOnEntry = false };
+            using var resultHost = new MarketResultHost(canvas, page, preferences);
+            page.Initialize(rect, () => { }, () => foreground && resultHost.Modal == null, () => false, () => false, null,
+                preferences, resultHost.OpenHelp, resultHost.OpenSettings, resultHost.RequestResult);
             GamePageColumnChecks.Aligned(rect.Find("Bakery navigation/Home button"), rect.Find("Bakery play table/Bakery board"), rect.Find("Bakery navigation/Settings button"));
             foreach (var node in canvas.GetComponentsInChildren<Transform>()) node.gameObject.layer = 5;
+            if (marketOnly)
+            {
+                preferences.Theme = BakeryTheme.Produce;
+                page.Enter(false);
+                CheckToolsAndMenus(page, resultHost, canvas);
+                CaptureModels(page.World.Pieces, "produce");
+                CheckMarketPlaythrough(page, cam, resultHost);
+                page.Leave();
+                Object.Destroy(cam.targetTexture);
+                Object.Destroy(cam.gameObject);
+                Object.Destroy(canvas.gameObject);
+                Object.Destroy(eventSystem.gameObject);
+                return;
+            }
             CheckPickingDepth();
-            Require(BakeryThemeCatalog.All.All(theme => new[] { false, true }.All(tapered =>
-                BakeryOpeningPoses.Get(BakeryOpeningPoses.Seed, theme.Theme, tapered)?.Length == BakeryRound.PieceCount)),
-                "all eight opening poses are available to the normal runtime path");
+            const BindingFlags motion = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var pageCode = MonoScript.FromMonoBehaviour(page).text;
+            Require(typeof(BakeryPage).GetMethod("Shake", motion) == null &&
+                typeof(BakeryWorld).GetMethod("Shake", motion) == null && !pageCode.Contains("Input.acceleration") &&
+                !pageCode.Contains("GetAccelerationEvent"), "the shared basket page has no acceleration input or manual basket motion");
+            Require(BakeryThemeCatalog.All.All(theme =>
+                BakeryOpeningPoses.Get(BakeryOpeningPoses.Seed, theme.Theme)?.Length == theme.CreateRound(BakeryOpeningPoses.Seed).PieceCount),
+                "every theme loads its single baked opening in the normal runtime path");
+            Require(!rect.Find("Basket comparison") &&
+                !canvas.GetComponentsInChildren<Text>(true).Any(label => label.text.Contains("直壁篮")),
+                "the straight-basket controls are absent");
             CheckEntrance(page, cam);
             CheckPastryPhysics(page);
-            page.StartRound(false);
+            page.StartRound();
             CheckRapidTaps(page, canvas, eventSystem);
             CheckReserve(page, canvas, cam, eventSystem);
-            page.StartRound(false);
-            Capture(cam, "straight.png");
-            CheckMenus(page, preferences, canvas);
+            page.StartRound();
+            CheckToolsAndMenus(page, resultHost, canvas);
             CheckContactShadows(page.World, "pastry");
             var view = Object.FindObjectsByType<Camera>(FindObjectsSortMode.None).Single(item => item.targetTexture == page.World.Texture);
-            Require(!view.orthographic && view.depthTextureMode == DepthTextureMode.None && view.commandBufferCount == 0,
-                "straight wall uses perspective and the contact outline pass is gone");
-            int[] kinds = Enumerable.Range(0, BakeryRound.PieceCount).Select(page.Round.KindOf).ToArray();
-            Require(page.World.Pieces.Length == BakeryRound.PieceCount && page.World.Pieces.All(piece => piece.Surfaces.Length > 0), "every dealt model has a rendered surface");
-            Require(Mathf.Approximately(page.World.FloorRadius, BakeryBasketGeometry.MouthRadius) &&
-                Mathf.Approximately(page.World.Depth, 2.2f), "straight wall retains its original depth and full floor width");
+            Require(view.orthographic && view.depthTextureMode == DepthTextureMode.None && view.commandBufferCount == 0,
+                "the basket uses its orthographic camera without the legacy outline pass");
+            int[] kinds = Enumerable.Range(0, page.Round.PieceCount).Select(page.Round.KindOf).ToArray();
+            Require(page.World.Pieces.Length == page.Round.PieceCount && page.World.Pieces.All(piece => piece.Surfaces.Length > 0),
+                "every dealt model has a rendered surface");
+            Require(page.World.FloorRadius < BakeryBasketGeometry.MouthRadius && page.World.Depth > 0,
+                "the basket slopes inwards");
             CheckRingContact(page.World);
-            CheckOpening(page.World, "straight");
-            Debug.Log("BAKERY_VISIBLE straight opening " + Enumerable.Range(0, BakeryRound.PieceCount).Count(id => page.World.TryFindVisiblePoint(id, out _)));
-            Require(CheckShake(page, "straight") > 0, "straight shake reveals previously hidden small pieces");
-            CheckDisplay(page, canvas, preferences);
-            CheckAfterSixty(page, cam, false, "straight");
-            page.StartRound(true);
             Capture(cam, "tapered.png");
-            Require(page.World.FloorRadius <= .90f && page.World.Depth >= 2.8f &&
-                (BakeryBasketGeometry.MouthRadius - page.World.FloorRadius) / page.World.Depth > .79f &&
-                kinds.SequenceEqual(Enumerable.Range(0, BakeryRound.PieceCount).Select(page.Round.KindOf)),
-                "deeper tapered basket has a steeper inward wall and the same deal");
             CheckOpening(page.World, "tapered");
-            Debug.Log("BAKERY_VISIBLE tapered opening " + Enumerable.Range(0, BakeryRound.PieceCount).Count(id => page.World.TryFindVisiblePoint(id, out _)));
-            CheckShake(page, "tapered");
-            Capture(cam, "tapered-after-shake.png");
+            Debug.Log("BAKERY_VISIBLE tapered opening " + Enumerable.Range(0, page.Round.PieceCount).Count(id => page.World.TryFindVisiblePoint(id, out _)));
+            CheckDisplay(page, canvas, preferences);
 
-            int visibleLoaf = Enumerable.Range(0, BakeryRound.PieceCount).First(candidate => page.Round.KindOf(candidate) == 0 &&
+            int visibleLoaf = Enumerable.Range(0, page.Round.PieceCount).First(candidate => page.Round.KindOf(candidate) == 0 &&
                 page.World.TryFindVisiblePoint(candidate, out _));
             Require(page.World.TryFindVisiblePoint(visibleLoaf, out var loafPoint) && page.Press(loafPoint), "visible loaf selects");
             Capture(cam, "highlight-visible.png");
@@ -276,11 +311,11 @@ namespace XanaduYonder.EditorTools
             Capture(cam, "flight.png");
             Advance(page, Mathf.CeilToInt(.62f / BakeryWorld.Step));
             Capture(cam, "slot.png");
-            Require(page.DisplayedTray.SequenceEqual(new[] { id }) && page.Round.Remaining == BakeryRound.PieceCount - 1, "model finishes its flight in the first tray slot");
-            CheckAfterSixty(page, cam, true, "tapered");
-            CheckTaperedFloorMovement(page);
+            Require(page.DisplayedTray.SequenceEqual(new[] { id }) && page.Round.Remaining == page.Round.PieceCount - 1, "model finishes its flight in the first tray slot");
+            CheckAfterSixty(page, cam, "tapered");
+            CheckClassicResults(page, cam, resultHost, "pastry");
             foreach (var theme in BakeryThemeCatalog.All.Skip(1))
-                CheckTheme(page, cam, kinds, theme);
+                CheckTheme(page, cam, kinds, theme, resultHost);
             CheckEntryTheme(page, preferences);
             foreground = false;
             Require(!page.Press(at), "background rejects picks");
@@ -292,48 +327,188 @@ namespace XanaduYonder.EditorTools
             Object.Destroy(eventSystem.gameObject);
         }
 
-        private static void CheckMenus(BakeryPage page, BakeryPreferences preferences, Canvas canvas)
+        private static void CheckToolsAndMenus(BakeryPage page, MarketResultHost host, Canvas canvas)
         {
-            const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
-            var host = new GameObject("Bakery dialog host");
-            host.SetActive(false);
-            var shell = host.AddComponent<AppController>();
-            var type = typeof(AppController);
-            void Set(string field, object value) => type.GetField(field, members).SetValue(shell, value);
-            void Call(string method) => type.GetMethod(method, members).Invoke(shell, null);
-            Set("canvasRoot", (RectTransform)canvas.transform);
-            Set("bakeryPage", page);
-            Set("bakeryPreferences", preferences);
-            Set("data", new SaveData());
-            try
+            Advance(page, 1, false);
+            var theme = page.ActiveTheme;
+            string stem = theme.ToString().ToLowerInvariant();
+            var round = page.Round;
+            var world = page.World;
+            var actions = page.transform.Find("Bakery actions").GetComponentsInChildren<Button>();
+            var labels = actions.Select(button => button.GetComponentInChildren<Text>().text).ToArray();
+            Require(labels.SequenceEqual(new[] { "移出 3 件", "凑齐 ×1", "打乱 ×1" }) &&
+                !page.GetComponentsInChildren<Button>(true).Any(button => button.name.Contains("颠") ||
+                    button.name.Contains("晃") || button.name == "重新开始"),
+                stem + " shows only move, collect, and shuffle on the board");
+            var boxes = actions.Select(button => (RectTransform)button.transform).ToArray();
+            Require(boxes.All(box => box.rect.size == boxes[0].rect.size && box.anchoredPosition.y == boxes[0].anchoredPosition.y) &&
+                boxes[0].anchoredPosition.x < boxes[1].anchoredPosition.x && boxes[1].anchoredPosition.x < boxes[2].anchoredPosition.x,
+                stem + " aligns the three tools in one equal-sized row");
+            Require(!actions[0].interactable && !actions[1].interactable && actions[2].interactable &&
+                !page.CollectMatch() && !round.CollectUsed, stem + " cannot spend collect before picking a model");
+
+            int pick = Enumerable.Range(0, round.PieceCount).First(id => world.TryFindVisiblePoint(id, out _));
+            Require(world.TryFindVisiblePoint(pick, out var point) && page.Press(point), stem + " has a visible surface to take");
+            page.Release(true);
+            Advance(page, 55, false);
+            actions[0].onClick.Invoke();
+            Require(round.Reserve.SequenceEqual(new[] { pick }) && page.DisplayedTray.Count == 0,
+                stem + " move transfers the real picked model to reserve");
+            Require(page.ReturnFromReserve(0), stem + " can return the same model from reserve");
+            Advance(page, 55, false);
+            actions[1].onClick.Invoke();
+            Require(round.CollectUsed && !page.CollectMatch() && round.Remaining == round.PieceCount - 3,
+                stem + " collect completes one matching trio and consumes exactly one use");
+            Advance(page, 100, false);
+            var occupied = world.Pieces.Select(piece => piece.InBasket).ToArray();
+            actions[2].onClick.Invoke();
+            Require(round.ShuffleUsed && !page.ShuffleRemaining() && world.LastShuffleChangedPieces > 0 &&
+                occupied.SequenceEqual(world.Pieces.Select(piece => piece.InBasket)) &&
+                actions[1].GetComponentInChildren<Text>().text == "凑齐 ×0" && actions[2].GetComponentInChildren<Text>().text == "打乱 ×0",
+                stem + " shuffle rearranges real models, preserves inventory, and consumes exactly one use");
+            Advance(page, 180, false);
+            Require(world.Recoveries == 0 && occupied.SequenceEqual(world.Pieces.Select(piece => piece.InBasket)),
+                stem + " shuffled models stay in the basket");
+            world.Render();
+            Require(!canvas.GetComponentsInChildren<DialogBackdrop>().Any() && !canvas.GetComponentsInChildren<Text>().Any(text => text.text == "返回大厅"),
+                stem + " captures the live board clear of earlier fixture dialogs");
+            Capture(canvas.worldCamera, stem + "-tools-used.png");
+
+            // Keep real reserve progress for every cancellation and backdrop check.
+            int reserved = Enumerable.Range(0, round.PieceCount).First(id => world.TryFindVisiblePoint(id, out _));
+            Require(world.TryFindVisiblePoint(reserved, out var reservePoint) && page.Press(reservePoint),
+                stem + " can still select after both assists");
+            page.Release(true);
+            Advance(page, 55, false);
+            Require(page.MoveOut() && round.Reserve.SequenceEqual(new[] { reserved }), stem + " prepares a real reserved model");
+            CheckProgressMenus(page, host, canvas, reserved);
+        }
+
+        private static void CheckProgressMenus(BakeryPage page, MarketResultHost host, Canvas canvas, int reserved)
+        {
+            var theme = page.ActiveTheme;
+            var round = page.Round;
+            string stem = theme.ToString().ToLowerInvariant();
+            Require(host.Modal == null, stem + " starts the menu check on its board");
+            host.OpenHelp();
+            var help = host.Modal;
+            var helpText = string.Join("\n", help.GetComponentsInChildren<Text>(true).Select(label => label.text));
+            Require(help.GetComponentInChildren<DialogSheetLayout>() && new[] { "移出", "凑齐", "打乱" }.All(helpText.Contains) &&
+                !helpText.Contains("颠") && !helpText.Contains("晃"), stem + " help describes the three tools in one reading sheet");
+            DialogTypographyChecks.CheckReadingCard(help.transform);
+            CapturePanel(help, "help");
+            DismissProgress(help);
+
+            host.OpenSettings();
+            var settings = host.Modal;
+            var layout = settings.GetComponentInChildren<DialogSheetLayout>();
+            Require(layout.Content.Find("Section 当前对局") && layout.Content.Find("Section 数量显示") &&
+                layout.Content.Find("Section 3D 主题") && layout.Content.Find("Section 声音与触感") && ButtonIn("重新开始").interactable,
+                stem + " settings exposes restart and all groups in one sheet");
+            string activeTitle = BakeryThemeCatalog.Get(theme).Title;
+            var alternate = BakeryThemeCatalog.All.First(option => option.Theme != theme);
+            Click(activeTitle);
+            CheckPending("selecting the current theme retains its board");
+            layout.Reveal((RectTransform)ButtonIn("重新开始").transform);
+            CapturePanel(settings, "settings");
+
+            Click("重新开始");
+            CheckPending("restart with reserve progress stays in the current sheet");
+            Require(ButtonIn("取消").transform.parent == ButtonIn("确认重新开始").transform.parent &&
+                settings.GetComponentsInChildren<Text>().Any(label => label.text.Contains("暂存物件将清空")),
+                stem + " restart explains the loss next to the two choices");
+            CapturePanel(settings, "restart-confirm");
+            Click("取消");
+            CheckPending("cancelled restart preserves the occupied reserve and spent tools");
+
+            Click(alternate.Title);
+            CheckPending("pending theme switch keeps the round and its persisted theme");
+            Require(ButtonIn("取消").transform.parent == ButtonIn("确认切换").transform.parent &&
+                settings.GetComponentsInChildren<Text>().Any(label => label.text.Contains(alternate.Title) && label.text.Contains("暂存物件")),
+                stem + " theme confirmation names its target and the lost reserve");
+            CapturePanel(settings, "theme-confirm");
+            Click("取消");
+            CheckPending("cancelled theme switch preserves both the board and the preference");
+            Click(alternate.Title);
+            DismissProgress(settings);
+            Require(host.Preferences.Theme == theme && BakeryPreferences.Load().Theme == theme,
+                stem + " backdrop during theme confirmation leaves the saved theme unchanged");
+
+            host.OpenSettings();
+            settings = host.Modal;
+            Click("重新开始");
+            Click("确认重新开始");
+            FinishRestart("confirmed restart restores the same theme and both assists");
+            var unplayed = page.Round;
+            host.OpenSettings();
+            settings = host.Modal;
+            Click("重新开始");
+            FinishRestart("an unplayed board restarts directly");
+            Require(page.Round != unplayed, stem + " unplayed restart constructs a fresh deal");
+
+            var beforeSwitch = page.Round;
+            int first = Enumerable.Range(0, beforeSwitch.PieceCount).First(id => page.World.TryFindVisiblePoint(id, out _));
+            Require(page.World.TryFindVisiblePoint(first, out var p) && page.Press(p), stem + " can play its restarted board");
+            page.Release(true);
+            Advance(page, 55, false);
+            host.OpenSettings();
+            settings = host.Modal;
+            Click(alternate.Title);
+            Click("确认切换");
+            Require(host.Modal == settings && page.Round != beforeSwitch && page.ActiveTheme == alternate.Theme &&
+                BakeryPreferences.Load().Theme == alternate.Theme, stem + " confirmed theme switch commits once and stays in the same settings sheet");
+            Click(activeTitle);
+            Require(host.Modal == settings && page.ActiveTheme == theme && BakeryPreferences.Load().Theme == theme,
+                stem + " an untouched board can switch back in the same sheet");
+            DialogScreenshotAudit.TapBackdrop(settings.transform, "回到新抓大鹅对局", () =>
+                host.Modal == null && page.ActiveTheme == theme && page.Round.Remaining == page.Round.PieceCount);
+            Object.DestroyImmediate(settings);
+            page.World.FinishEntrance(false);
+            Advance(page, 1, false);
+            page.World.Render();
+
+            Button ButtonIn(string text) => settings.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<Text>()?.text == text);
+
+            void Click(string text)
             {
-                foreach (var method in new[] { "ShowBakeryHelp", "OpenBakerySettings" })
-                {
-                    Call(method);
-                    var modal = (GameObject)type.GetField("modal", members).GetValue(shell);
-                    foreach (var child in modal.GetComponentsInChildren<Transform>()) child.gameObject.layer = canvas.gameObject.layer;
-                    Require(modal.GetComponentsInChildren<Button>().Length > 0 &&
-                        modal.GetComponentInChildren<DialogSheetLayout>() != null,
-                        "Bakery rules and settings use the shared bottom sheet.");
-                    if (method == "ShowBakeryHelp") DialogTypographyChecks.CheckReadingCard(modal.transform);
-                    else
-                    {
-                        var layout = modal.GetComponentInChildren<DialogSheetLayout>();
-                        Require(layout.Content.Find("Section 数量显示") && layout.Content.Find("Section 3D 主题") &&
-                            layout.Content.Find("Section 声音与触感"), "All basket settings are exposed in one sheet");
-                        var selection = layout.Content.Find(BakeryThemeCatalog.Get(page.ActiveTheme).Title).GetComponent<Button>();
-                        layout.Reveal((RectTransform)selection.transform);
-                        selection.onClick.Invoke();
-                        Require((GameObject)type.GetField("modal", members).GetValue(shell) == modal,
-                            "Selecting the current basket theme keeps the same settings sheet");
-                    }
-                    DialogScreenshotAudit.CaptureCurrent(modal.transform);
-                    DialogScreenshotAudit.TapBackdrop(modal.transform, "回到当前抓大鹅场景",
-                        () => (GameObject)type.GetField("modal", members).GetValue(shell) == null);
-                    Object.DestroyImmediate(modal);
-                }
+                var button = ButtonIn(text);
+                settings.GetComponentInChildren<DialogSheetLayout>().Reveal((RectTransform)button.transform);
+                Require(button.interactable, stem + " settings action is enabled: " + text);
+                button.onClick.Invoke();
             }
-            finally { Object.DestroyImmediate(host); }
+
+            bool SameProgress() => page.Round == round && round.Remaining == round.PieceCount - 4 && round.CollectUsed &&
+                round.ShuffleUsed && round.Reserve.SequenceEqual(new[] { reserved });
+
+            void CheckPending(string message) => Require(host.Modal == settings && SameProgress() &&
+                canvas.GetComponentsInChildren<DialogSheetLayout>().Length == 1 &&
+                host.Preferences.Theme == theme && BakeryPreferences.Load().Theme == theme, stem + " " + message);
+
+            void DismissProgress(GameObject overlay)
+            {
+                DialogScreenshotAudit.TapBackdrop(overlay.transform, "回到同一抓大鹅对局", () => host.Modal == null && SameProgress());
+                Object.DestroyImmediate(overlay);
+            }
+
+            void FinishRestart(string message)
+            {
+                DialogSheetGeometryChecks.CompleteDismissal(settings.transform);
+                Require(!host.Modal && page.Round != round && page.ActiveTheme == theme && page.Round.Remaining == page.Round.PieceCount &&
+                    page.Round.Tray.Count == 0 && page.Round.Reserve.Count == 0 && !page.Round.CollectUsed && !page.Round.ShuffleUsed,
+                    stem + " " + message);
+                Object.DestroyImmediate(settings);
+                page.World.FinishEntrance(false);
+                Advance(page, 1, false);
+            }
+
+            void CapturePanel(GameObject modal, string suffix)
+            {
+                foreach (var child in modal.GetComponentsInChildren<Transform>()) child.gameObject.layer = canvas.gameObject.layer;
+                DialogSheetGeometryChecks.CompletePresentation(modal.transform);
+                Capture(canvas.worldCamera, stem + "-" + suffix + ".png");
+                if (theme == BakeryTheme.Pastry) DialogScreenshotAudit.CaptureCurrent(modal.transform);
+            }
         }
 
         private static void CheckEntrance(BakeryPage page, Camera camera)
@@ -352,13 +527,13 @@ namespace XanaduYonder.EditorTools
                 world.Pieces.All(piece => piece.Visual.gameObject.activeSelf && piece.Visual.localPosition == piece.Centered),
                 "the fountain finishes at the cached poses without simulating the pile");
             page.Enter();
-            Require(!page.Press(new Vector2(.5f, .5f)) && !page.World.IsEntering && page.Round.Remaining == BakeryRound.PieceCount,
+            Require(!page.Press(new Vector2(.5f, .5f)) && !page.World.IsEntering && page.Round.Remaining == page.Round.PieceCount,
                 "touching during the fountain skips it without taking a piece");
         }
 
         private static void CheckReserve(BakeryPage page, Canvas canvas, Camera camera, EventSystem eventSystem)
         {
-            page.StartRound(false);
+            page.StartRound();
             var world = page.World;
             var types = new HashSet<int>();
             var ids = new List<int>();
@@ -398,15 +573,14 @@ namespace XanaduYonder.EditorTools
                 "tapping an occupied reserve cell sends that model back to the tray");
             Advance(page, 54, false);
             Require(page.DisplayedTray.SequenceEqual(new[] { ids[6], ids[0] }), "the returned 3D model lands in the next tray slot");
-            page.StartRound(false);
+            page.StartRound();
             Require(page.Round.Reserve.Count == 0 && !first.interactable, "restarting clears the reserve");
         }
 
         private static void CheckPastryPhysics(BakeryPage page)
         {
-            foreach (bool tapered in new[] { false, true })
             {
-                if (tapered) page.StartRound(true);
+                page.StartRound();
                 var toast = page.World.Pieces.Where(piece => piece.Kind == BakeryFood.Toast).ToArray();
                 var contact = toast[0].Root.GetComponent<Collider>();
                 float opening = toast.Max(piece => piece.Rigidbody.angularVelocity.magnitude);
@@ -431,7 +605,7 @@ namespace XanaduYonder.EditorTools
                         tailTravel = Mathf.Max(tailTravel, Vector3.Distance(restingPosition[id], body.position));
                     }
                 }
-                Debug.Log($"BAKERY_TOAST {(tapered ? "tapered" : "straight")}: collider={contact.GetType().Name}, " +
+                Debug.Log($"BAKERY_TOAST: collider={contact.GetType().Name}, " +
                     $"bounds={contact.bounds.size}, sleep={toast.Count(piece => piece.Rigidbody.IsSleeping())}/{toast.Length}, " +
                     $"openingSpin={opening:F2}, tailSpin={tail:F2}, tailTurn={tailTurn:F2}, tailTravel={tailTravel:F3}");
                 Require(opening <= .95f && tail <= .95f && tailTurn <= 7f && tailTravel <= .06f,
@@ -450,12 +624,21 @@ namespace XanaduYonder.EditorTools
                 foreach (var collider in piece.Root.GetComponents<Collider>()) collider.enabled = false;
                 piece.Root.gameObject.AddComponent<BoxCollider>().size = new Vector3(.8f, .28f, .8f);
                 var body = piece.Rigidbody;
-                body.position = piece.Root.parent.position + Vector3.up * (.15f + id * .29f);
+                // Adding a new collider marks the Transform dirty. Publish the fixture pose to both
+                // sides before the next PhysX sync can reapply the previous baked Transform pose.
+                var position = piece.Root.parent.position + Vector3.up * (.15f + id * .29f);
+                piece.Root.SetPositionAndRotation(position, Quaternion.identity);
+                body.position = position;
                 body.rotation = Quaternion.identity;
                 body.linearVelocity = body.angularVelocity = Vector3.zero;
+                body.WakeUp();
             }
+            Physics.SyncTransforms();
+            Require(Vector3.Distance(world.Pieces[1].Rigidbody.position - world.Pieces[0].Rigidbody.position,
+                Vector3.up * .29f) < .001f, "the two test colliders start vertically stacked");
             Advance(page, 110, false);
             var upper = world.Pieces[1].Rigidbody;
+            Debug.Log($"BAKERY_SUPPORT lower={world.Pieces[0].Rigidbody.position}, upper={upper.position}, sleeping={upper.IsSleeping()}, v={upper.linearVelocity.magnitude:F4}, spin={upper.angularVelocity.magnitude:F4}, center={upper.centerOfMass}, kinematic={upper.isKinematic}");
             Require(upper.IsSleeping(), "stacked fixture has a sleeping piece supported above the floor");
             float height = upper.position.y;
             world.RemoveFromBasket(0);
@@ -470,8 +653,8 @@ namespace XanaduYonder.EditorTools
             page.Enter();
             var drawn = page.ActiveTheme;
             preferences.Theme = BakeryThemeCatalog.All.First(theme => theme.Theme != drawn).Theme;
-            page.StartRound(true);
-            Require(page.ActiveTheme == drawn, "changing the basket keeps the entry theme");
+            page.StartRound();
+            Require(page.ActiveTheme == drawn, "restarting keeps the entry theme");
             preferences.RandomOnEntry = false;
             page.Enter();
             Require(page.ActiveTheme == preferences.Theme, "re-entering with random disabled loads the last manual theme");
@@ -481,7 +664,7 @@ namespace XanaduYonder.EditorTools
         {
             var jadeShader = Resources.Load<Shader>("BakeryBasket/BakeryJade");
             Require(jadeShader != null && jadeShader.isSupported, "the jade finish has a supported shader");
-            var paints = new Color[BakeryRound.KindCount];
+            var paints = new Color[BakeryThemeCatalog.Get(BakeryTheme.Jade).Names.Length];
             var transmission = new float[paints.Length];
             var metal = new float[paints.Length];
             bool completeOptics = true;
@@ -513,8 +696,8 @@ namespace XanaduYonder.EditorTools
             {
                 foreach (string key in keys) PlayerPrefs.DeleteKey(key);
                 var defaults = BakeryPreferences.Load();
-                Require(defaults.ShowBottom && defaults.ShowRemaining && defaults.Theme == BakeryTheme.Pastry && defaults.RandomOnEntry,
-                    "upgrading keeps existing display defaults and enables random entry");
+                Require(!defaults.ShowBottom && defaults.ShowRemaining && defaults.Theme == BakeryTheme.Produce && !defaults.RandomOnEntry,
+                    "a first installation opens the market with stable theme selection");
                 new BakeryPreferences { ShowBottom = false, ShowRemaining = true, Theme = BakeryTheme.Jade, RandomOnEntry = false }.Save();
                 var saved = BakeryPreferences.Load();
                 Require(!saved.ShowBottom && saved.ShowRemaining && saved.Theme == BakeryTheme.Jade && !saved.RandomOnEntry,
@@ -560,10 +743,10 @@ namespace XanaduYonder.EditorTools
             Require(page.DisplayedTray.Count == 0 && page.Round.Tray.SequenceEqual(picked.Skip(6)),
                 "both triples and the next pick can be accepted before the first piece lands");
             Advance(page, 120, false);
-            Require(page.DisplayedTray.SequenceEqual(picked.Skip(6)) && page.Round.Remaining == BakeryRound.PieceCount - 7 &&
+            Require(page.DisplayedTray.SequenceEqual(picked.Skip(6)) && page.Round.Remaining == page.Round.PieceCount - 7 &&
                 picked.Take(6).All(id => !world.Pieces[id].Root.gameObject.activeSelf), "rapid consecutive matches resolve in tap order");
 
-            page.StartRound(false);
+            page.StartRound();
             world = page.World;
             int first = Tap(groups[0]);
             var differentKinds = new HashSet<int> { groups[0] };
@@ -605,12 +788,11 @@ namespace XanaduYonder.EditorTools
             var labels = canvas.GetComponentsInChildren<Text>(true);
             var bottom = labels.Single(label => label.text.StartsWith("篮底小件", StringComparison.Ordinal));
             var remaining = labels.Single(label => label.text.StartsWith("篮中 ", StringComparison.Ordinal));
-            var shakeResult = labels.Single(label => label.text.StartsWith("颠前篮底", StringComparison.Ordinal));
             var round = page.Round;
             preferences.ShowBottom = false;
             page.ApplyDisplay();
-            Require(!bottom.gameObject.activeSelf && remaining.gameObject.activeSelf && !shakeResult.text.Contains("件"),
-                "the bottom count switch also hides the count in the shake summary");
+            Require(!bottom.gameObject.activeSelf && remaining.gameObject.activeSelf && page.Round == round,
+                "the bottom count can be hidden independently of the remaining count");
             preferences.ShowBottom = true;
             preferences.ShowRemaining = false;
             page.ApplyDisplay();
@@ -620,47 +802,39 @@ namespace XanaduYonder.EditorTools
             page.ApplyDisplay();
         }
 
-        private static void CheckTheme(BakeryPage page, Camera camera, int[] pastryDeal, BakeryThemeCatalog theme)
+        private static void CheckTheme(BakeryPage page, Camera camera, int[] pastryDeal, BakeryThemeCatalog theme, MarketResultHost resultHost)
         {
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
             page.ChangeTheme(theme.Theme);
+            page.World.FinishEntrance(false);
+            page.World.Render();
             Debug.Log($"BAKERY_THEME_SWITCH {theme.Theme}: {elapsed.ElapsedMilliseconds} ms");
             string stem = theme.Theme.ToString().ToLowerInvariant();
-            foreach (bool tapered in new[] { false, true })
+            CheckToolsAndMenus(page, resultHost, page.GetComponentInParent<Canvas>());
+            var pieces = page.World.Pieces;
+            Capture(camera, stem + ".png");
+            if (theme.Theme == BakeryTheme.Jade) CheckContactShadows(page.World, "jade");
+            Require(pieces.Select(piece => piece.Surfaces[0].sharedMesh).Distinct().Count() == page.Round.KindCount &&
+                pieces.All(piece => piece.Root.name.StartsWith(theme.Names[piece.Kind] + " ", StringComparison.Ordinal)),
+                stem + " loads distinct named meshes for every dealt kind");
+            CaptureModels(pieces, stem);
+            if (theme.Theme == BakeryTheme.Produce)
             {
-                elapsed.Restart();
-                page.StartRound(tapered);
-                Debug.Log($"BAKERY_BASKET_SWITCH {theme.Theme} tapered={tapered}: {elapsed.ElapsedMilliseconds} ms");
-                string name = stem + (tapered ? "-tapered" : "-straight");
-                Capture(camera, name + ".png");
-                if (tapered && theme.Theme == BakeryTheme.Jade) CheckContactShadows(page.World, "jade");
-                var pieces = page.World.Pieces;
-                Require(pieces.Select(piece => piece.Surfaces[0].sharedMesh).Distinct().Count() == BakeryRound.KindCount &&
-                    pieces.All(piece => piece.Root.name.StartsWith(theme.Names[piece.Kind] + " ", StringComparison.Ordinal)) &&
-                    pastryDeal.SequenceEqual(Enumerable.Range(0, BakeryRound.PieceCount).Select(page.Round.KindOf)),
-                    name + " loads 15 theme-specific shapes with the same deal");
-                if (theme.Theme == BakeryTheme.Produce)
-                {
-                    float apple = pieces.First(piece => piece.Kind == 3).Length;
-                    float pineapple = pieces.First(piece => piece.Kind == 2).Length;
-                    float grapes = pieces.First(piece => piece.Kind == 8).Length;
-                    Require(pineapple >= 1.8f * apple && grapes >= 1.3f * apple,
-                        "a pineapple and a full grape bunch are bigger than an apple in the basket");
-                }
-                if (!tapered) CaptureModels(pieces, stem);
-                float coverage = Coverage(page.World, 2.7f, page.World.Depth * .5f);
-                float highest = pieces.Max(piece => piece.Renderers[0].bounds.max.y - piece.Root.parent.position.y);
-                Debug.Log($"BAKERY_COVERAGE {name} opening: {coverage:P1}, highest={highest:F2}, recoveries={page.World.Recoveries}");
-                Require(coverage >= .86f && page.World.Recoveries == 0, name + " starts with a dense physical pile");
-                CheckShake(page, name);
-                int visible = Enumerable.Range(0, pieces.Length).First(id => page.World.TryFindVisiblePoint(id, out _));
-                Require(page.World.TryFindVisiblePoint(visible, out var point) && page.Press(point) && page.World.Selected == visible,
-                    name + " picks the visible model surface");
-                page.Release(true);
-                Advance(page, 55, false);
-                Require(page.DisplayedTray.SequenceEqual(new[] { visible }), name + " flies into the tray");
-                CheckAfterSixty(page, camera, tapered, name);
+                Require(page.Round.PieceCount == 300 && page.Round.KindCount == 22, "market has the observed 300 pieces in 22 kinds");
+                CheckMarketPlaythrough(page, camera, resultHost);
+                return;
             }
+            Require(pastryDeal.SequenceEqual(Enumerable.Range(0, page.Round.PieceCount).Select(page.Round.KindOf)),
+                stem + " retains its legacy deal");
+            CheckOpening(page.World, stem);
+            var visible = Enumerable.Range(0, pieces.Length).First(id => page.World.TryFindVisiblePoint(id, out _));
+            Require(page.World.TryFindVisiblePoint(visible, out var point) && page.Press(point) && page.World.Selected == visible,
+                stem + " picks the visible model surface");
+            page.Release(true);
+            Advance(page, 55, false);
+            Require(page.DisplayedTray.SequenceEqual(new[] { visible }), stem + " flies into the tray");
+            CheckAfterSixty(page, camera, stem);
+            CheckClassicResults(page, camera, resultHost, stem);
         }
 
         private static void CaptureModels(BakeryWorld.Piece[] pieces, string stem)
@@ -679,14 +853,17 @@ namespace XanaduYonder.EditorTools
             camera.targetTexture = new RenderTexture(1000, 600, 24) { antiAliasing = 2 };
             try
             {
-                var models = new Transform[BakeryRound.KindCount];
+                var models = new Transform[pieces.Select(piece => piece.Kind).Distinct().Count()];
+                int columns = models.Length > 15 ? 6 : 5;
+                int rows = (models.Length + columns - 1) / columns;
+                camera.orthographicSize = models.Length > 15 ? rows * 1.03f : rows * .83f;
                 foreach (var piece in pieces.GroupBy(piece => piece.Kind).Select(group => group.First()))
                 {
                     int kind = piece.Kind;
                     var model = new GameObject(piece.Root.name).transform;
                     model.SetParent(gallery.transform, false);
-                    model.position = camera.transform.right * ((kind % 5 - 2) * 1.56f) +
-                        camera.transform.up * ((1 - kind / 5) * 1.52f);
+                    model.position = camera.transform.right * ((kind % columns - (columns - 1) * .5f) * 1.56f) +
+                        camera.transform.up * (((rows - 1) * .5f - kind / columns) * 1.52f);
                     model.rotation = Quaternion.Euler(0, 22, 8);
                     model.localScale = Vector3.one * (stem == "produce" ? 1 : 1.20f / piece.Length);
                     Object.Instantiate(piece.Root.GetChild(0).gameObject, model, false);
@@ -788,12 +965,11 @@ namespace XanaduYonder.EditorTools
             Require(coverage >= .88f && piecesOverRim >= 3, name + " opening fills the basket projection and reaches the rim");
         }
 
-        private static void CheckAfterSixty(BakeryPage page, Camera camera, bool tapered, string name)
+        private static void CheckAfterSixty(BakeryPage page, Camera camera, string name)
         {
-            page.StartRound(tapered);
+            page.StartRound();
             var world = page.World;
-            var ids = Enumerable.Range(0, BakeryRound.PieceCount).ToArray();
-            int shakes = 0;
+            var ids = Enumerable.Range(0, page.Round.PieceCount).ToArray();
             while (page.Round.Remaining > 120)
             {
                 int kind = page.Round.Tray.Count > 0 ? page.Round.KindOf(page.Round.Tray[0]) : -1;
@@ -803,13 +979,7 @@ namespace XanaduYonder.EditorTools
                     .Where(group => group.Count() >= 3)
                     .OrderByDescending(group => world.Pieces[group.First()].Length)
                     .Select(group => group.First()).DefaultIfEmpty(-1).First();
-                if (selected < 0)
-                {
-                    Require(shakes++ < 8, name + " still offers playable triples before 60 removals");
-                    page.Shake();
-                    Advance(page, 120, false);
-                    continue;
-                }
+                Require(selected >= 0, name + " offers a visible matching surface during the first 60 unaided removals");
                 int remaining = page.Round.Remaining;
                 Require(world.TryFindVisiblePoint(selected, out var point) && page.Press(point) && world.Selected == selected,
                     name + " surface tap takes the intended piece");
@@ -821,7 +991,7 @@ namespace XanaduYonder.EditorTools
             world.Render();
             Capture(camera, name + "-after-60.png");
             float coverage = Coverage(world, 1.5f, .6f);
-            Debug.Log($"BAKERY_COVERAGE {name} after 60: {coverage:P1}, shakes={shakes}, recoveries={world.Recoveries}");
+            Debug.Log($"BAKERY_COVERAGE {name} after 60: {coverage:P1}, recoveries={world.Recoveries}");
             Require(page.Round.Remaining == 120 && page.Round.Tray.Count == 0 && world.Pieces.Count(piece => piece.InBasket) == 120 &&
                 coverage >= .86f && world.Recoveries == 0, name + " has a crowded center after 20 complete triples");
         }
@@ -840,53 +1010,6 @@ namespace XanaduYonder.EditorTools
                     sample++;
                 }
             return (float)hit / sample;
-        }
-
-        private static int CheckShake(BakeryPage page, string name)
-        {
-            var world = page.World;
-            var before = world.BottomSmall();
-            int[] hidden = before.Where(id => !world.TryFindVisiblePoint(id, out _)).ToArray();
-            int recoveries = world.Recoveries;
-            Transform pan = world.Pieces[0].Root.parent.Find("Bakery basket");
-            Vector3 start = pan.position;
-            var positions = world.Pieces.Select(piece => piece.Root.position).ToArray();
-            page.Shake();
-            float top = 0, drift = 0, flight = 0, tilt = 0;
-            for (int frame = 0; frame < Mathf.CeilToInt(1.32f / BakeryWorld.Step); frame++)
-            {
-                Advance(page, 1);
-                Vector3 travel = pan.position - start;
-                top = Mathf.Max(top, travel.y);
-                drift = Mathf.Max(drift, new Vector2(travel.x, travel.z).magnitude);
-                tilt = Mathf.Max(tilt, Quaternion.Angle(pan.rotation, Quaternion.identity));
-                for (int id = 0; id < positions.Length; id++)
-                    flight = Mathf.Max(flight, world.Pieces[id].Root.position.y - positions[id].y);
-            }
-            Debug.Log($"BAKERY_TOSS {name}: panLift={top:F3}, panDrift={drift:F3}, tilt={tilt:F2}, maximumPieceLift={flight:F3}");
-            Require(top > .15f && drift < .025f && tilt < 3 && flight > .36f && flight < world.Depth * .8f &&
-                Vector3.Distance(start, pan.position) < .01f,
-                name + " pan lifts the pieces vertically and returns to its starting position");
-            int revealed = hidden.Count(id => world.TryFindVisiblePoint(id, out _));
-            Require(before.Count > 0 && page.Round.Remaining == BakeryRound.PieceCount && world.Pieces.All(piece => piece.InBasket) && world.Recoveries == 0,
-                name + " shake preserves the entire deal without repositioning escaped objects");
-            Debug.Log($"BAKERY_MEASURE {name}: bottom={before.Count}, visible={before.Count - hidden.Length}->{world.VisibleCount(before)}, newlyVisible={revealed}, recoveries={recoveries}+{world.Recoveries - recoveries}");
-            Debug.Log($"BAKERY_PEAK {name}: {page.NewlyVisibleDuringShake}");
-            return page.NewlyVisibleDuringShake;
-        }
-
-        private static void CheckTaperedFloorMovement(BakeryPage page)
-        {
-            var world = page.World;
-            var bottom = world.BottomSmall();
-            var positions = bottom.Select(id => world.Pieces[id].Root.position).ToArray();
-            int recoveries = world.Recoveries;
-            page.Shake();
-            Advance(page, 170, false);
-            float displacement = bottom.Select((id, i) => Vector3.Distance(positions[i], world.Pieces[id].Root.position)).DefaultIfEmpty(0).Max();
-            Debug.Log($"BAKERY_FLOOR after 60: bottom={bottom.Count}, displacement={displacement:F3}, exposed={page.NewlyVisibleDuringShake}");
-            Require(bottom.Count > 0 && displacement > .07f && world.Recoveries == recoveries,
-                "the deeper basket redistributes floor pieces after 20 complete triples without forcing any position");
         }
 
         private static void Advance(BakeryPage page, int steps, bool render = true)

@@ -67,7 +67,7 @@ namespace XanaduYonder.Runtime
                 Screen.autorotateToPortraitUpsideDown = false;
                 Screen.orientation = ScreenOrientation.AutoRotation;
             }
-            else Screen.orientation = (game == "level-devil" || game == "bomb-it") ? ScreenOrientation.LandscapeLeft : ScreenOrientation.Portrait;
+            else Screen.orientation = (game == "level-devil" || game == "bomb-it" || game == "mojiang") ? ScreenOrientation.LandscapeLeft : ScreenOrientation.Portrait;
             try
             {
                 var root = Path.Combine(Application.streamingAssetsPath, "web-games", game);

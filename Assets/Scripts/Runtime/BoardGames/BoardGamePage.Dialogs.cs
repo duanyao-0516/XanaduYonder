@@ -12,13 +12,13 @@ namespace XanaduYonder.Runtime.BoardGames
         private Action dismissSheet;
         private DialogSheetLayout activeSheet;
         private RectTransform settingsBody;
-        private bool confirmSettingsUndo, showSettingsResult;
+        private bool confirmSettingsUndo, showSettingsResult, showSetupInSettings;
         private float settingsPosition = 1;
 
         private void DrawPanel()
         {
             var block = DialogUi.ModalOverlay(view, "Board modal backdrop");
-            if (panel == PanelKind.Settings || panel == PanelKind.Lessons || panel == PanelKind.Rules || panel == PanelKind.Result)
+            if (panel == PanelKind.Setup || panel == PanelKind.Settings || panel == PanelKind.Lessons || panel == PanelKind.Rules || panel == PanelKind.Result)
             {
                 const float sheetWidth = 540;
                 Action back = panel == PanelKind.Result ? () => result.Inspect(ClosePanelImmediately) : (Action)ClosePanelImmediately;
@@ -27,6 +27,10 @@ namespace XanaduYonder.Runtime.BoardGames
                 dismissSheet = DialogSheetLayout.AfterClose(body, back);
                 switch (panel)
                 {
+                    case PanelKind.Setup:
+                        settingsBody = body;
+                        DrawSetupSheet();
+                        break;
                     case PanelKind.Settings:
                         settingsBody = body;
                         DrawSettings();
@@ -48,8 +52,10 @@ namespace XanaduYonder.Runtime.BoardGames
             {
                 case PanelKind.Replace:
                     DialogTitle(sheet, width, "开始新一局？");
-                    DialogText(sheet, width, 108, 92, store.ProtectDamaged ? "确认后，该棋种将开始新的存档。" :
-                        "新局会替换同模式的棋局。其他模式仍可继续。");
+                    string replacement = store.ProtectDamaged ? "确认后，该棋种将开始新的存档。" :
+                        profile.Matches.ContainsKey(draft.Slot) ? "新局会替换同模式的棋局。其他模式仍可继续。" : "";
+                    if (HasFormationProgress) replacement = "当前布阵将清空。" + replacement;
+                    DialogText(sheet, width, 108, 92, replacement);
                     DialogPair(sheet, width, height, "取消", ClosePanel, "确认新局", BeginNew);
                     break;
                 case PanelKind.Promote:
@@ -94,15 +100,74 @@ namespace XanaduYonder.Runtime.BoardGames
             rows.Finish();
         }
 
-        private void DrawSettings()
+        private void DrawSetupSheet()
         {
-            const float width = 540;
-            var sheet = settingsBody;
-            var layout = sheet.GetComponentInParent<DialogSheetLayout>();
-            var events = EventSystem.current;
-            var selection = events != null ? events.currentSelectedGameObject : null;
-            string focused = selection != null && selection.transform.IsChildOf(sheet) ? selection.name : null;
-            if (sheet.childCount > 0) settingsPosition = layout.NormalizedPosition;
+            var body = settingsBody;
+            DialogTitle(body, 540, "开局设置");
+            var rows = new DialogSheetSections(body, 96, 30, 66, 8);
+            DrawSetupOptions(rows, body, "取消", ClosePanel);
+            rows.Finish();
+        }
+
+        private void DrawSetupOptions(DialogSheetSections rows, RectTransform sheet, string cancelLabel, Action cancel)
+        {
+            void RefreshOptions() { if (panel == PanelKind.Settings) DrawSettings(); else RedrawSetupSheet(); }
+            void Choices(string title, string[] options, int selected, Action<int> select)
+            {
+                rows.Heading(title);
+                const float height = 66;
+                DialogChoices.Create(sheet, title + "选项", rows.Inset, rows.Reserve(height), rows.Width, height,
+                    options, selected, select, 19);
+            }
+            Choices("对战模式", new[] { "人机对战", "本地双人" }, draft.Local ? 1 : 0, choice =>
+            {
+                bool local = choice == 1;
+                int seats = local || game != BoardGameId.Checkers ? 2 : profile.Options.Seats;
+                draft = new BoardMatchOptions(local, draft.Difficulty, seats);
+                RefreshOptions();
+            });
+            if (!draft.Local)
+            {
+                Choices("电脑难度", new[] { "简单", "普通", "困难" }, (int)draft.Difficulty, choice =>
+                {
+                    draft = new BoardMatchOptions(false, (BoardDifficulty)choice, draft.Seats, draft.Human);
+                    RefreshOptions();
+                });
+                rows.Body(DifficultyHint(game, draft.Difficulty));
+                if (game == BoardGameId.Checkers)
+                {
+                    Choices("电脑人数", new[] { "1 台", "2 台", "3 台", "5 台" }, Array.IndexOf(BoardCatalog.CheckersSeats, draft.Seats), choice =>
+                    {
+                        draft = new BoardMatchOptions(false, draft.Difficulty, BoardCatalog.CheckersSeats[choice]);
+                        RefreshOptions();
+                    });
+                }
+                string[] sides = game == BoardGameId.Checkers ? Enumerable.Range(1, draft.Seats).Select(i => i.ToString()).ToArray() :
+                    game == BoardGameId.Chess ? new[] { "白方", "黑方" } : game == BoardGameId.Army ? new[] { "红方", "绿方" } : new[] { "红方", "黑方" };
+                Choices(game == BoardGameId.Checkers ? "你的席位" : "你的执棋", sides, draft.Human,
+                    choice => draft = new BoardMatchOptions(false, draft.Difficulty, draft.Seats, choice));
+            }
+            else if (HasOpposingSeatLabels)
+                Choices("双人棋盘方向", new[] { "固定方向", "随回合翻转" }, draft.Flip ? 1 : 0,
+                    choice => draft = new BoardMatchOptions(true, draft.Difficulty, 2, 0, choice == 1));
+            else rows.Body(game == BoardGameId.Army ? "两位玩家依次秘密布阵，换手时遮住整盘。" : "两位玩家从对角营出发。");
+            var actions = rows.ActionGroup(2);
+            actions.Add(game == BoardGameId.Army ? "开始布阵" : "开始对弈", DialogSheetLayout.AfterClose(sheet, RequestNew), true);
+            actions.Add(cancelLabel, cancel);
+        }
+
+        private void RedrawSetupSheet()
+        {
+            float position = activeSheet.NormalizedPosition;
+            string focus = FocusedRow(settingsBody);
+            ClearRows(settingsBody);
+            DrawSetupSheet();
+            activeSheet.NormalizedPosition = position;
+            RestoreFocusedRow(settingsBody, focus);
+        }
+
+        private static void ClearRows(RectTransform sheet)
+        {
             for (int index = sheet.childCount - 1; index >= 0; index--)
             {
                 var previous = sheet.GetChild(index).gameObject;
@@ -110,6 +175,16 @@ namespace XanaduYonder.Runtime.BoardGames
                 previous.transform.SetParent(null, false);
                 Destroy(previous);
             }
+        }
+
+        private void DrawSettings()
+        {
+            const float width = 540;
+            var sheet = settingsBody;
+            var layout = sheet.GetComponentInParent<DialogSheetLayout>();
+            string focused = FocusedRow(sheet);
+            if (sheet.childCount > 0) settingsPosition = layout.NormalizedPosition;
+            ClearRows(sheet);
             DialogTitle(sheet, width, "对局设置");
             var rows = new DialogSheetSections(sheet, 96, 30, 66, 8);
             rows.Heading("落子与显示");
@@ -140,7 +215,12 @@ namespace XanaduYonder.Runtime.BoardGames
                 rows.Action(title, DialogSheetLayout.AfterClose(sheet, execute), enabled: enabled);
             }
             rows.Heading("对局管理");
-            Command("新一局", OpenSetup);
+            if (showSetupInSettings)
+            {
+                rows.Heading("开局设置");
+                DrawSetupOptions(rows, sheet, "取消开局", () => { showSetupInSettings = false; DrawSettings(); });
+            }
+            else rows.Action("新一局", OpenSetup);
             if (InMatch)
             {
                 if (game != BoardGameId.Army)
@@ -157,7 +237,7 @@ namespace XanaduYonder.Runtime.BoardGames
                 }
                 if (match.Terminal)
                 {
-                    rows.Entry(showSettingsResult ? "收起结算" : "查看结算", () =>
+                    rows.Action(showSettingsResult ? "收起结算" : "查看结算", () =>
                     {
                         showSettingsResult = !showSettingsResult;
                         DrawSettings();
@@ -192,11 +272,21 @@ namespace XanaduYonder.Runtime.BoardGames
             rows.Action("完成", ClosePanel, primary: true);
             rows.Finish();
             layout.NormalizedPosition = settingsPosition;
-            if (focused != null && events != null && !events.alreadySelecting)
-            {
-                var next = sheet.GetComponentsInChildren<Button>().FirstOrDefault(button => button.name == focused && button.IsInteractable());
-                if (next != null) events.SetSelectedGameObject(next.gameObject);
-            }
+            RestoreFocusedRow(sheet, focused);
+        }
+
+        private static string FocusedRow(RectTransform sheet)
+        {
+            var selection = EventSystem.current?.currentSelectedGameObject;
+            return selection != null && selection.transform.IsChildOf(sheet) ? selection.name : null;
+        }
+
+        private static void RestoreFocusedRow(RectTransform sheet, string focused)
+        {
+            var events = EventSystem.current;
+            if (focused == null || events == null || events.alreadySelecting) return;
+            var next = sheet.GetComponentsInChildren<Button>().FirstOrDefault(button => button.name == focused && button.IsInteractable());
+            if (next != null) events.SetSelectedGameObject(next.gameObject);
         }
 
         private string MoveHelp(bool immediate)

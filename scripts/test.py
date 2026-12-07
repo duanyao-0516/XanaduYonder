@@ -29,6 +29,7 @@ PLATFORM_CHECKS = {
     "cut-the-rope-web": ["node", "--test", "Tests/CutTheRopeContent/offline-contract.test.cjs",
                          "Tests/CutTheRopeContent/english-only.test.cjs",
                          "Tests/CutTheRopeContent/original-game-regressions.test.cjs"],
+    "mojiang-package": [sys.executable, "scripts/mojiang/build-content.py", "--verify"],
     "level-devil-package": [sys.executable, "scripts/level-devil/build-content.py", "--verify"],
     "zhaoyun-apk-verifier": [sys.executable, "scripts/zhaoyun-adou/test-apk-verifier.py"],
     "zhaoyun-build-gates": [sys.executable, "scripts/zhaoyun-adou/test-build-gates.py"],

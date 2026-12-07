@@ -49,7 +49,6 @@ namespace XanaduYonder.Runtime.BoardGames
                 Navigation();
                 switch (screen)
                 {
-                    case ScreenKind.Setup: DrawSetup(); break;
                     case ScreenKind.Formation: DrawFormation(); break;
                     case ScreenKind.Match: DrawMatch(); break;
                     case ScreenKind.Tutorial: DrawTutorial(); break;
@@ -84,7 +83,7 @@ namespace XanaduYonder.Runtime.BoardGames
             var slots = ContentColumn.Navigation();
             string title = BoardCatalog.Name(game) + (screen == ScreenKind.Replay ? "复盘" : "");
             UiFactory.Label(nav, title, (Width - 268) / 2, 34, 268, 58, 36, UiFactory.Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
-            if (screen == ScreenKind.Setup || screen == ScreenKind.Tutorial || screen == ScreenKind.Replay || trainingFormation)
+            if (screen == ScreenKind.Tutorial || screen == ScreenKind.Replay || trainingFormation)
             {
                 UiFactory.NavigationButton(nav, UiIconKind.Back, () => Back(() => true), slots);
                 if (screen == ScreenKind.Tutorial)
@@ -92,70 +91,9 @@ namespace XanaduYonder.Runtime.BoardGames
                 return;
             }
             UiFactory.NavigationButton(nav, UiIconKind.Home, RequestLeave, slots);
+            UiFactory.NavigationButton(nav, UiIconKind.Restart, OpenSetup, slots);
             UiFactory.NavigationButton(nav, UiIconKind.Book, () => OpenPanel(PanelKind.Rules), slots);
             UiFactory.NavigationButton(nav, UiIconKind.Settings, () => OpenPanel(PanelKind.Settings), slots);
-        }
-
-        private void DrawSetup()
-        {
-            float y = 116;
-            Section("开局设置", ref y);
-            GridOptions(new[] { "人机对战", "本地双人" }, draft.Local ? 1 : 0, y, choice =>
-            {
-                bool local = choice == 1;
-                draft = new BoardMatchOptions(local, draft.Difficulty, local || game != BoardGameId.Checkers ? 2 : profile.Options.Seats, 0);
-                Render();
-            });
-            y += 98;
-            if (!draft.Local)
-            {
-                Section("电脑难度", ref y);
-                GridOptions(new[] { "▂  简单", "▂▅  普通", "▂▅▇  困难" }, (int)draft.Difficulty, y, choice =>
-                { draft = new BoardMatchOptions(false, (BoardDifficulty)choice, draft.Seats, draft.Human); Render(); });
-                y += 91;
-                Label(DifficultyHint(game, draft.Difficulty), Margin, y, ContentWidth, 55, 21, UiFactory.Muted, TextAnchor.MiddleLeft);
-                y += 63;
-                if (game == BoardGameId.Checkers)
-                {
-                    Section("电脑人数", ref y);
-                    GridOptions(new[] { "1 台", "2 台", "3 台", "5 台" }, Array.IndexOf(BoardCatalog.CheckersSeats, draft.Seats), y, choice =>
-                    { draft = new BoardMatchOptions(false, draft.Difficulty, BoardCatalog.CheckersSeats[choice]); Render(); });
-                    y += 93;
-                }
-                Section(game == BoardGameId.Checkers ? "你的席位" : "你的执棋", ref y);
-                string[] labels = game == BoardGameId.Checkers ? Enumerable.Range(1, draft.Seats).Select(i => i.ToString()).ToArray() :
-                    game == BoardGameId.Chess ? new[] { "白方", "黑方" } : game == BoardGameId.Army ? new[] { "红方", "绿方" } : new[] { "红方", "黑方" };
-                GridOptions(labels, draft.Human, y, choice =>
-                { draft = new BoardMatchOptions(false, draft.Difficulty, draft.Seats, choice); Render(); });
-            }
-            else if (game == BoardGameId.Chess || game == BoardGameId.Xiangqi)
-            {
-                Section("双人棋盘方向", ref y);
-                GridOptions(new[] { "固定方向", "随回合翻转" }, draft.Flip ? 1 : 0, y, choice =>
-                { draft = new BoardMatchOptions(true, draft.Difficulty, 2, 0, choice == 1); Render(); });
-            }
-            else
-            {
-                Label(game == BoardGameId.Army ? "两位玩家依次秘密布阵，换手时遮住整盘。" : "两位玩家从对角营出发。",
-                    Margin, y, ContentWidth, 70, 24, UiFactory.Muted, TextAnchor.MiddleLeft);
-            }
-            BottomPair("取消", CancelSetup, game == BoardGameId.Army ? "开始布阵" : "开始对弈", RequestNew);
-        }
-
-        private void Section(string title, ref float y)
-        {
-            Label(title, Margin, y, ContentWidth, 46, 25, UiFactory.Ink, TextAnchor.MiddleLeft);
-            y += 48;
-        }
-
-        private void GridOptions(string[] labels, int active, float y, Action<int> select)
-        {
-            float gap = 8, width = (ContentWidth - gap * (labels.Length - 1)) / labels.Length;
-            for (int i = 0; i < labels.Length; i++)
-            {
-                int chosen = i;
-                GameButton(view, labels[i], Margin + i * (width + gap), y, width, 82, () => select(chosen), i == active);
-            }
         }
 
         private void DrawFormation()

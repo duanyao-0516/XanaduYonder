@@ -5,17 +5,17 @@ namespace XanaduYonder.Runtime.BakeryBasket
     internal sealed class BakeryPreferences
     {
         private const string Prefix = "xanadu.bakery.v1.";
-        internal bool ShowBottom = true;
+        internal bool ShowBottom;
         internal bool ShowRemaining = true;
-        internal bool RandomOnEntry = true;
-        internal BakeryTheme Theme;
+        internal bool RandomOnEntry;
+        internal BakeryTheme Theme = BakeryTheme.Produce;
 
         internal static BakeryPreferences Load() => new BakeryPreferences
         {
-            ShowBottom = PlayerPrefs.GetInt(Prefix + "showBottom", 1) != 0,
+            ShowBottom = PlayerPrefs.GetInt(Prefix + "showBottom", 0) != 0,
             ShowRemaining = PlayerPrefs.GetInt(Prefix + "showRemaining", 1) != 0,
-            RandomOnEntry = PlayerPrefs.GetInt(Prefix + "randomOnEntry", 1) != 0,
-            Theme = BakeryThemeCatalog.FromSavedValue(PlayerPrefs.GetInt(Prefix + "theme", 0))
+            RandomOnEntry = PlayerPrefs.GetInt(Prefix + "randomOnEntry", 0) != 0,
+            Theme = BakeryThemeCatalog.FromSavedValue(PlayerPrefs.GetInt(Prefix + "theme", (int)BakeryTheme.Produce))
         };
 
         internal void Save()
